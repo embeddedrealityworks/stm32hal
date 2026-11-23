@@ -1,0 +1,101 @@
+ENTRY(_reset)
+/* Nothing references the device table, so pull its object out of the archive */
+EXTERN(device_vector_table)
+
+MEMORY
+{
+  flash (rx) : ORIGIN = @flash_origin@, LENGTH = @flash_kb@K
+  ram (xrw) : ORIGIN = @ram_origin@, LENGTH = @ram_kb@K
+}
+
+_estack = ORIGIN(ram) + LENGTH(ram);
+
+SECTIONS
+{
+  /* interrupt vector tables */
+  /* .isr_vector - ARM core exceptions */
+  .isr_vector :
+  {
+    . = ALIGN(4);
+    _sisr_vector = .;
+    KEEP(*(.isr_vector))
+    KEEP(*(.isr_vector.device))
+    . = ALIGN(4);
+    _eisr_vector = .;
+} >flash
+
+.text :
+{
+  . = ALIGN(4);
+  _stext = .;
+  *(.text)
+  *(.text*)
+  *(.glue_7)
+  *(.glue_7t)
+  *(.eh_frame)
+  KEEP(*(.init))
+  KEEP(*(.fini))
+  . = ALIGN(4);
+  _etext = .;
+} >flash
+
+.rodata :
+{
+  . = ALIGN(4);
+  _srodata = .;
+  *(.rodata)
+  *(.rodata*)
+  . = ALIGN(4);
+  _erodata = .;
+} >flash
+
+.init_array :
+{
+  . = ALIGN(4);
+  __init_array_start = .;
+  KEEP(*(SORT(.init_array.*)))
+  KEEP(*(.init_array))
+  __init_array_end = .;
+} >flash
+
+.data :
+{
+  . = ALIGN(4);
+  _sdata = .;
+  *(.data)
+  *(.data*)
+  . = ALIGN(4);
+  _edata = .;
+} >ram AT>flash
+
+__data_start_flash = LOADADDR(.data);
+__data_start_ram = ADDR(.data);
+__data_size = SIZEOF(.data);
+
+.bss :
+{
+  . = ALIGN(4);
+  _sbss = .;
+  *(.bss)
+  *(.bss*)
+  *(COMMON)
+  . = ALIGN(4);
+  _ebss = .;
+} >ram
+
+__heap_start = _ebss;
+__heap_end = _estack - @stack_size@;
+
+/DISCARD/ :
+{
+  libc.a:* ( * )
+  libm.a:* ( * )
+  libgcc.a:* ( * )
+}
+
+}
+
+/* LTO can silently drop the table: the image would link but never boot */
+ASSERT(SIZEOF(.isr_vector) > 0, "vector table missing from .isr_vector")
+ASSERT(SIZEOF(.isr_vector) > 16 * 4, "device vector table missing from .isr_vector")
+ASSERT(__heap_end >= __heap_start, "RAM too small for .data, .bss and the stack")
