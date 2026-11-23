@@ -15,10 +15,14 @@ stm32_dep = stm32_sub.get_variable('stm32_dep')
 part = stm32_sub.get_variable('part')
 
 subdir('linker')
+subdir('src') # startup, vector tables, clockconfig()
+
+stm32hal_lib = static_library('stm32hal', stm32hal_src, dependencies: stm32_dep)
 
 stm32hal_dep = declare_dependency(
   include_directories: include_directories('include'),
   dependencies: [hal_dep, stm32_dep],
+  link_with: stm32hal_lib,
   link_args: ['-T' + ld_script.full_path()],
 )
 

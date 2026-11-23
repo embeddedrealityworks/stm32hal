@@ -1,6 +1,7 @@
 # stm32hal
 STM32 implementation of the portable `hal` interfaces: `<hal/platform/...>`
-headers, register definitions from the `stm32` subproject, and a linker script.
+headers, register definitions from the `stm32` subproject, and the runtime:
+startup code, vector tables (`src/`), `clockconfig()` and the linker script.
 
 ## Part and clocks
 
