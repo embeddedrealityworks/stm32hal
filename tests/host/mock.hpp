@@ -1,0 +1,31 @@
+#pragma once
+// Force-included before every header in the host tests: stm32's mock bus
+// (registers in a map, every access logged, on_store hooks play the hardware),
+// swapped in for the groups the HAL tests touch.
+#include <groov/test.hpp>
+
+#include <async/just_result_of.hpp>
+
+// shortcut: renames stm32's group list so this one can replace it; give
+// stm32's mock_bus.hpp an opt-out macro and drop this.
+#define test_bus_list stm32_test_bus_list
+#include "../../subprojects/stm32/tests/host/mock_bus.hpp"
+#undef test_bus_list
+
+namespace groov::test {
+template <stdx::ct_string... Names>
+using mocks = make_test_bus_list<test_bus<Names, mock::bus<Names>>...>;
+
+using test_bus_list = mocks<"rcc",
+                            "flash",
+                            "pwr",
+                            "afio",
+                            "gpioa",
+                            "gpiob",
+                            "gpioc",
+                            "gpiod",
+                            "i2c1",
+                            "spi1",
+                            "usart2",
+                            "can1">;
+} // namespace groov::test

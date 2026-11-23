@@ -1,0 +1,25 @@
+#pragma once
+
+// stm32 implementation of <hal/can.hpp>, picked by the registers the
+// instance has.
+#include <hal/can.hpp>
+#include <hal/platform/ip/bxcan.hpp>
+
+namespace erworks::hal {
+
+namespace detail {
+  template <auto G, can_config C>
+  auto select_can() {
+    if constexpr (has_reg<"can", "btr", G>) {
+      return ip::bxcan<G, C>{};
+    } else {
+      static_assert(group<G>, "hal: CAN not in the stm32 peripherals option");
+      static_assert(!group<G>, "hal: CAN IP (FDCAN) not implemented yet");
+    }
+  }
+} // namespace detail
+
+template <auto G, can_config C = can_config{}>
+struct can : decltype(detail::select_can<G, C>()) {};
+
+} // namespace erworks::hal

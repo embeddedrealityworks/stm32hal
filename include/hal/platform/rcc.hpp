@@ -1,0 +1,124 @@
+#pragma once
+
+// Peripheral clock enable and bus frequency, found by name in the part's RCC:
+// "i2c1" is apb1enr.i2c1en on F1 and F4, "gpioa" is apb2enr.iopaen on F1 and
+// ahb1enr.gpioaen on F4.
+#include <hal/platform/detail/regs.hpp>
+
+#include <stm32/clock.hpp>
+#include <stm32/mcu.hpp>
+
+#include <stdx/ct_string.hpp>
+#include <stdx/type_traits.hpp>
+
+#include <cstdint>
+#include <string_view>
+
+namespace erworks::hal {
+namespace detail {
+
+  using rcc_t = decltype(mcu::rcc);
+
+  enum class Bus : std::uint8_t { ahb, apb1, apb2, none };
+
+  struct enable_bit {
+    Bus bus;
+    int reg;   // index into enable_regs
+    int field; // index into the candidate names
+  };
+
+  // Enable registers, F1 and F4. Add a family's names here.
+  inline constexpr std::string_view enable_regs[] = {"apb1enr", "apb2enr",
+                                                     "ahb1enr", "ahbenr"};
+  inline constexpr Bus enable_buses[] = {Bus::apb1, Bus::apb2, Bus::ahb,
+                                         Bus::ahb};
+
+  template <int I>
+  constexpr auto enable_reg = [] {
+    constexpr auto                s = enable_regs[I];
+    stdx::ct_string<s.size() + 1> out{s.data(), s.size()};
+    return out;
+  }();
+
+  // <name>en, and the F1 spellings: GPIO ports are iop<x>en, the single CAN
+  // is canen.
+  template <stdx::ct_string Name>
+  constexpr auto enable_names() {
+    constexpr std::string_view n{Name};
+    constexpr auto             en = Name + stdx::ct_string{"en"};
+    if constexpr (n.starts_with("gpio") and n.size() == 5) {
+      char const s[] = {'i', 'o', 'p', n[4], 'e', 'n', 0};
+      return std::pair{
+        en, stdx::ct_string<7>{s, 6}
+      };
+    } else if constexpr (n == "can1") {
+      return std::pair{en, stdx::ct_string{"canen"}};
+    } else {
+      return std::pair{en, en};
+    }
+  }
+
+  template <stdx::ct_string Name, int Reg = 0>
+  constexpr auto find_enable() -> enable_bit {
+    if constexpr (Reg == std::size(enable_regs)) {
+      return {Bus::none, -1, -1};
+    } else {
+      constexpr auto names = enable_names<Name>();
+      if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>,
+                                   names.first>) {
+        return {enable_buses[Reg], Reg, 0};
+      } else if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>,
+                                          names.second>) {
+        return {enable_buses[Reg], Reg, 1};
+      } else {
+        return find_enable<Name, Reg + 1>();
+      }
+    }
+  }
+
+  template <auto G>
+  constexpr auto enable_of = [] {
+    static_assert(group<G>, "hal: peripheral not in the stm32 peripherals "
+                            "option (see <stm32/config.hpp>)");
+    constexpr auto e = find_enable<decltype(G)::name>();
+    static_assert(e.bus != Bus::none, "hal: no RCC enable bit found for this "
+                                      "peripheral (add its register to "
+                                      "enable_regs in hal/rcc.hpp)");
+    return e;
+  }();
+
+} // namespace detail
+
+// Turns on the peripheral's clock. The read back gives the two cycles the
+// clock needs before the first access (F4 errata 2.2.12).
+template <auto G>
+void enable_clock() {
+  constexpr auto e     = detail::enable_of<G>;
+  constexpr auto reg   = detail::enable_reg<e.reg>;
+  constexpr auto names = detail::enable_names<decltype(G)::name>();
+  constexpr auto field = [&] {
+    if constexpr (e.field == 0) {
+      return names.first;
+    } else {
+      return names.second;
+    }
+  }();
+  detail::set<"rcc", reg>(mcu::rcc, detail::value<field>{1});
+  static_cast<void>(detail::get<"rcc", reg, field>(mcu::rcc));
+}
+
+// Frequency of the bus clocking G, from the clock options.
+template <auto G>
+constexpr std::uint32_t bus_hz = [] {
+  using clocks = mcu::config::clocks;
+  switch (detail::enable_of<G>.bus) {
+  case detail::Bus::apb1:
+    return std::uint32_t{clocks::pclk1_hz};
+  case detail::Bus::apb2:
+    return std::uint32_t{clocks::pclk2_hz};
+  default:
+    return std::uint32_t{clocks::hclk_hz};
+  }
+}();
+
+} // namespace erworks::hal

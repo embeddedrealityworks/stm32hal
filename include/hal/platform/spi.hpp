@@ -1,0 +1,26 @@
+#pragma once
+
+// stm32 implementation of <hal/spi.hpp>, picked by the registers the
+// instance has.
+#include <hal/platform/ip/spi_v1.hpp>
+#include <hal/spi.hpp>
+
+namespace erworks::hal {
+
+namespace detail {
+  template <auto G, spi_config C>
+  auto select_spi() {
+    if constexpr (has_field<"spi", "cr1", "dff", G>) {
+      return ip::spi_v1<G, C>{};
+    } else {
+      static_assert(group<G>, "hal: SPI not in the stm32 peripherals option");
+      static_assert(!group<G>,
+                    "hal: SPI IP (CR2.DS, FIFO) not implemented yet");
+    }
+  }
+} // namespace detail
+
+template <auto G, spi_config C = spi_config{}>
+struct spi : decltype(detail::select_spi<G, C>()) {};
+
+} // namespace erworks::hal

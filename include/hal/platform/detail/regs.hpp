@@ -1,0 +1,92 @@
+#pragma once
+
+// stm32 register access for the implementations: stm32's clock helpers resolve
+// a register by SVD name at compile time ("mcr" or "can_mcr") and write fields
+// as numbers.
+#include <hal/detail/names.hpp>
+#include <hal/error.hpp>
+
+#include <stm32/clock/tree.hpp>
+
+#include <async/sync_wait.hpp>
+#include <groov/groov.hpp>
+#include <stdx/ct_string.hpp>
+
+#include <bit>
+#include <cstdint>
+
+namespace erworks::hal::detail {
+
+namespace clk = erworks::stm32::clock;
+using clk::value;
+
+// A groov group (a disabled instance is not one).
+template <auto G>
+concept group = requires { decltype(G)::name; };
+
+template <stdx::ct_string P, stdx::ct_string R, auto G>
+constexpr bool has_reg = [] {
+  if constexpr (group<G>) {
+    return clk::has_reg<decltype(G), P, R>;
+  } else {
+    return false;
+  }
+}();
+
+template <stdx::ct_string P, stdx::ct_string R, stdx::ct_string F, auto G>
+constexpr bool has_field = [] {
+  if constexpr (group<G>) {
+    return clk::has_field<decltype(G), P, R, F>;
+  } else {
+    return false;
+  }
+}();
+
+using clk::set; // set<"i2c", "cr1">(g, value<"pe">{1}, ...): one
+                // read-modify-write
+
+template <stdx::ct_string P, stdx::ct_string R, class G>
+void set_reg(G g, std::uint32_t v) {
+  clk::set_reg<P, R>(g, v);
+}
+
+// Reads go straight to the group's bus, one load each: groov::sync_read's
+// checks format the whole group into a message, which on large groups
+// (F4 bxCAN) crashes GCC 14.
+template <stdx::ct_string P, stdx::ct_string R, class G>
+auto get_reg(G /*g*/) -> std::uint32_t {
+  using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
+  using T   = typename reg::type_t;
+  auto r    = G::bus_t::template read<reg::name, static_cast<T>(~T{})>(
+                groov::get_address<reg>()) |
+              async::sync_wait();
+  return static_cast<std::uint32_t>(stdx::get<0>(*r));
+}
+
+template <stdx::ct_string P, stdx::ct_string R, stdx::ct_string F, class G>
+auto get(G g) -> std::uint32_t {
+  using field = decltype(G::resolve(clk::field_path<G, P, R, F>{}));
+  constexpr std::uint32_t mask = field::template mask<std::uint32_t>;
+  return (get_reg<P, R>(g) & mask) >> std::countr_zero(mask);
+}
+
+// shortcut: a loop count, not time; at 168 MHz about 10 ms. Use a timer
+// when a peripheral needs a real deadline.
+inline constexpr std::uint32_t poll_limit = 20'0000;
+
+// Calls f until it returns true, an Error, or poll_limit runs out.
+template <typename F>
+auto poll(F f) -> result<> {
+  for (std::uint32_t i = 0; i < poll_limit; ++i) {
+    result<bool> const r = f();
+    if (!r) {
+      return std::unexpected(r.error());
+    }
+    if (*r) {
+      return {};
+    }
+  }
+  return std::unexpected(Error::timeout);
+}
+
+} // namespace erworks::hal::detail
