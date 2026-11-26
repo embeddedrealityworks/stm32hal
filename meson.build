@@ -17,11 +17,19 @@ part = stm32_sub.get_variable('part')
 subdir('linker')
 subdir('src') # startup, vector tables
 
-stm32hal_lib = static_library('stm32hal', stm32hal_src, dependencies: stm32_dep)
+# fmt (cib logging): its assert prints to stderr, which bare metal lacks;
+# startup.cpp defines a trapping fmt::assert_fail instead.
+fmt_args = ['-DFMT_CUSTOM_ASSERT_FAIL', '-DFMT_OPTIMIZE_SIZE=2', '-DFMT_BUILTIN_TYPES=0', '-DFMT_THROW(x)=(static_cast<void>(sizeof((x))), __builtin_trap())']
+
+stm32hal_lib = static_library('stm32hal', stm32hal_src,
+  dependencies: [hal_dep, stm32_dep],
+  cpp_args: fmt_args,
+)
 
 stm32hal_dep = declare_dependency(
   include_directories: include_directories('include'),
   dependencies: [hal_dep, stm32_dep],
+  compile_args: fmt_args,
   link_with: stm32hal_lib,
   link_args: ['-T' + ld_script.full_path()],
 )

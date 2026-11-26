@@ -7,6 +7,11 @@ Applications run through `cib::top` with the `hal::system` component
 (`<hal/platform/system.hpp>`), which applies the clock tree in
 `cib::EarlyRuntimeInit`; see `examples/empty.cpp`.
 
+`hal::clock` (`<hal/platform/time.hpp>`) adds SysTick at 1 kHz and `delay()`;
+`hal::swo<Hz>` (`<hal/platform/swo.hpp>`) sends cib logs out on SWO (ITM port 0,
+NRZ, `Hz` from HCLK, default 2 MHz) for `hal::log::config`. Both are cib
+components listed next to `hal::system`.
+
 ## Part and clocks
 
 The part, the peripherals to instantiate and the clock tree come from the

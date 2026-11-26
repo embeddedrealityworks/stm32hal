@@ -4,6 +4,8 @@
 #endif
 #include <cstdint>
 
+#include <fmt/base.h>
+
 // Linker-provided symbols
 
 // NOLINTBEGIN:(*-identifier-naming)
@@ -115,5 +117,10 @@ std::__libcpp_verbose_abort(char const *, ...) noexcept {
 // newlib's raises a signal, which needs _kill and _getpid.
 extern "C" [[noreturn]] void abort() { __builtin_trap(); }
 #endif
+
+// fmt's assert (FMT_CUSTOM_ASSERT_FAIL, set by meson): no stderr here.
+[[noreturn]] void fmt::assert_fail(char const *, int, char const *) {
+  __builtin_trap();
+}
 
 // NOLINTEND:(*-identifier-naming)
