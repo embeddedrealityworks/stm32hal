@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<IP xmlns:ns0="http://www.w3.org/2001/XMLSchema-instance"
+    ns0:schemaLocation="http://mcd.rou.st.com/modules.php?name=mcu ../../../../../../../doc/V4/Development/Specifications/db/IP_Modes.xsd"
+    xmlns="http://mcd.rou.st.com/modules.php?name=mcu"
+    DBVersion="V4.0"
+    IPType="service"
+    IpGroup="Security"
+    Name="PKA"
+    Version="pka32_v1_0_Cube">
+
+    <About>PKA: Public Key Accelerator</About>
+
+	<!-- RefModes for PKA -->
+	<RefMode Name="PKA_Activate" HalMode ="PKA">
+		<ConfigForMode>PKA_Init</ConfigForMode>
+	</RefMode>
+
+		<!-- ModeLogicOperator for PKA -->
+		<ModeLogicOperator Name="OR">
+			<Mode Name="PKA_State" UserName="Activated">
+				<ModeLogicOperator Name="XOR">
+					<Mode Name="PKA_Activate" UserName="Activated">
+						<SignalLogicalOp Name="AND">
+							<Signal Name="VS_PKA" />
+						</SignalLogicalOp>
+	                    <Semaphore>PKA_Activated</Semaphore>
+	                    <Semaphore>PKA_Activated$noContext</Semaphore>
+					</Mode>
+				</ModeLogicOperator>
+	            <Condition Expression="(( DIE454 | DIE47A | DIE42B | DIE47C) &amp; !CCB_Used &amp; S_RNG) | (!S_KMS &amp; (((DIE482 | DIE481 | DIE474 | DIE484 | DIE492 | DIE455 | DIE476 | DIE501 | DIE478 | DIE485  | DIE486 | DIE454 | DIE42B | DIE47C | DIE505 | DIE503 | DIE4B0 | DIE42A | DIE47A | DIE4B2 | DIE49A) &amp; S_RNG )) | !(DIE482 | DIE481 | DIE474 | DIE484 | DIE455 | DIE476 | DIE501 | DIE478 | DIE485 | DIE486 | DIE505 | DIE454 | DIE42B | DIE492 | DIE503 | DIE4B0 | DIE42A | DIE47A | DIE4B2 | DIE47C | DIE49A)) " Diagnostic="RNG must be also activated."/>
+			</Mode>
+		</ModeLogicOperator>
+
+	<!-- RefSignal for PKA -->
+	<RefSignal Name="VS_PKA" Virtual="true"/>
+</IP>

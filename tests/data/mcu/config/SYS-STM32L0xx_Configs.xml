@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="ISO-8859-1" standalone="no"?>
+<IP xmlns="http://mcd.rou.st.com/modules.php?name=mcu" xmlns:ns0="http://www.w3.org/2001/XMLSchema-instance" DBVersion="V4.0" Name="SYS" Version="STM32Cube FW_L0 V1.1.0" ns0:schemaLocation="http://mcd.rou.st.com/modules.php?name=mcu ../../../../../../../doc/V4/Development/Specifications/db/IP_Configs.xsd">
+    <RefConfig Comment="PVD Configuration" Name="PVDConfig">
+		<CallLibMethod Name="HAL_PWR_ConfigPVD"  ReturnHAL="false"/>
+	</RefConfig>
+	<RefConfig Comment="Enable the PVD Output" Name="PVDEnable">
+		<CallLibMethod Name="HAL_PWR_EnablePVD" ReturnHAL="false"/>
+	</RefConfig>
+	
+	<RefConfig Comment="Smart Run Domain Config" Name="Configsmartrun">
+		<IFCondition Expression="S_LPBAM_CONF &amp; !nosramCodegenSys">
+			<CallLibMethod Name="HAL_PWREx_ConfigSRDDomain" ReturnHAL="false">
+				<MethodArg Name="SmartRun" ParameterName="SmartRun" />
+			</CallLibMethod>
+		</IFCondition>
+	</RefConfig>
+	
+    <RefConfig Comment="Select which pad is connected to VREFINT_ADC" Name="SYS_VREFINT_ADC">
+        <CallLibMethod Name="HAL_SYSCFG_VREFINT_OutputSelect" ReturnHAL="false"/>
+    </RefConfig>
+     <RefConfig Comment="TIM is the Timing delay source" Name="TimSource">
+        <ConfigFile Name="timebase_TIM_c"/>                    
+    </RefConfig>
+    <RefConfig Comment="TIM is the Timing delay source" Name="RTCWKPSource">
+        <ConfigFile Name="timebase_RTCWKP_c"/>                    
+    </RefConfig>
+    <RefConfig Comment="TIM is the Timing delay source" Name="RTCALARMSource">
+        <ConfigFile Name="timebase_RTCALARM_c"/>                    
+    </RefConfig>
+    
+            
+	<RefConfig Comment="Disable the internal Pull-Up in Dead Battery pins of UCPD peripheral" Name="DisableDeadBatterySignals">
+		<IFCondition Expression="DisableDeadBatterySignalsConfig=Disable &amp; !SEM_M33NS &amp; !nopwrCodegenSys">
+			<CallLibMethod Name="HAL_PWREx_DisableUCPDDeadBattery" ReturnHAL="false"/>
+		</IFCondition>
+		<Component Name="HAL:UCPD"/>
+	</RefConfig>
+    <RefConfigFile Description="Header file for #define" Name="timebase_TIM_c" Template="stm32xx_hal_timebase_TIM_c.ftl">      
+        <File Category="source" Condition="all" Name="stm32l0xx_hal_timebase_tim.c" Version=""/>
+        <!-- Parameters for Function and Buffer Configurations -->
+        <Argument Comment="" GenericType="simple" Name="instance" ParamName="instance"/>     
+        
+    </RefConfigFile>
+    <RefConfigFile Description="Header file for #define" Name="timebase_RTCWKP_c" Template="stm32fxx_hal_timebase_RTC_WKUP_c.ftl">      
+        <File Category="source" Condition="all" Name="stm32l0xx_hal_timebase_RTC_WKUP.c" Version=""/>
+        <!-- Parameters for Function and Buffer Configurations -->
+        <Argument Comment="" GenericType="simple" Name="instance" ParamName="instance"/>     
+        
+    </RefConfigFile>
+    <RefConfigFile Description="Header file for #define" Name="timebase_RTCALARM_c" Template="stm32fxx_hal_timebase_RTC_ALARM_c.ftl">      
+        <File Category="source" Condition="all" Name="stm32l0xx_hal_timebase_RTC_ALARM.c" Version=""/>
+        <!-- Parameters for Function and Buffer Configurations -->
+        <Argument Comment="" GenericType="simple" Name="instance" ParamName="instance"/>     
+        
+    </RefConfigFile>
+
+   <LibMethod Comment="" Name="HAL_SYSCFG_VREFINT_OutputSelect"> 
+   <Argument AddressOf="false" GenericType="simple" Name="SYSCFG_Vrefint_OUTPUT" OptimizationCondition="equal"/>
+  </LibMethod>
+
+
+    <LibMethod Comment="" Name="HAL_PWR_ConfigPVD">
+		<Argument AddressOf="true" GenericType="struct" Name="sConfigPVD" TypeName="PWR_PVDTypeDef">
+			<Argument AddressOf="false" GenericType="simple" Name="PVDLevel"/>
+			<Argument AddressOf="false" GenericType="simple" Name="Mode"/>
+		</Argument>
+	</LibMethod>
+	<LibMethod Comment="" Name="HAL_PWR_EnablePVD"/>
+	<LibMethod Comment="" Name="HAL_PWREx_DisableUCPDDeadBattery"/>
+	<LibMethod Comment="" Name="HAL_PWREx_ConfigSRDDomain">
+		<Argument AddressOf="false" GenericType="simple" Name="SmartRun" OptimizationCondition="equal" />
+	</LibMethod>       
+</IP>

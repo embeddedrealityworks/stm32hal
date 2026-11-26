@@ -6,16 +6,26 @@ startup code, vector tables (`src/`), `clockconfig()` and the linker script.
 ## Part and clocks
 
 The part, the peripherals to instantiate and the clock tree come from the
-`stm32_*` properties in the board cross file, as `tests/data/nucleo-f411re.ini`
-does. The board file also sets the CPU flags (`cpu_args`) and the memory
+`stm32_*` properties in the board cross file, which `scripts/ioc2cross.py`
+generates (below). The board file also sets the CPU flags (`cpu_args`) and the memory
 layout for the linker script (`stm32_flash_origin`, `stm32_flash_kb`,
 `stm32_ram_origin`, `stm32_ram_kb`, optional `stm32_stack_size`).
+
+Generate the board file from a STM32CubeMX project:
+
+```bash
+python3 scripts/ioc2cross.py board.ioc board.ini
+```
+
+Core, flash and RAM come from `scripts/stm32-mcus.csv`; regenerate it after a
+CubeMX update with `python3 scripts/cubemx2table.py <CubeMX>/db/mcu > scripts/stm32-mcus.csv`.
+Self-check: `python3 tests/ioc2cross_test.py`.
 
 Configure with a toolchain file from the stm32 subproject:
 
 ```bash
 meson setup build --cross-file subprojects/stm32/tests/data/toolchain.txt \
-                  --cross-file tests/data/nucleo-f411re.ini
+                  --cross-file board.ini
 meson test -C build   # host tests on mock registers
 ```
 
