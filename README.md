@@ -24,6 +24,12 @@ logger. Both are cib components listed next to `hal::system`.
 component with its `irq` in `hal::interrupts`. The application sets its pins
 and calls `init()`.
 
+`hal::i2c<G, C>` (`<hal/platform/i2c.hpp>`, I2C v1: SR1/SR2/CCR) and
+`hal::spi<G, C>` (`<hal/platform/spi.hpp>`, SPI with CR1.DFF) are polled
+controllers with timeouts on `hal::clock`, so they need `hal::clock` running.
+The application sets the pins (`alternate()`, open drain for I2C,
+`alternate_input()` for MISO) and calls `init()`.
+
 ## Part and clocks
 
 The part, the peripherals to instantiate and the clock tree come from the

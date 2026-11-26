@@ -1,7 +1,9 @@
 #pragma once
 
 // stm32 implementation of <hal/spi.hpp>, picked by the registers the
-// instance has.
+// instance has. The application sets the pins (SCK and MOSI alternate(),
+// MISO alternate() on F4 or input() on F1, chip select output()) and calls
+// init() in its RuntimeInit step.
 #include <hal/platform/ip/spi_v1.hpp>
 #include <hal/spi.hpp>
 

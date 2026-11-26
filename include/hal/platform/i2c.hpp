@@ -1,7 +1,8 @@
 #pragma once
 
 // stm32 implementation of <hal/i2c.hpp>, picked by the registers the
-// instance has.
+// instance has. The application sets the pins (alternate(), open drain) and
+// calls init() in its RuntimeInit step.
 #include <hal/i2c.hpp>
 #include <hal/platform/ip/i2c_v1.hpp>
 

@@ -1,10 +1,13 @@
 #pragma once
 
-// SPI with CR1.DFF and no FIFO (F1, F2, F4, L1), polled, controller only.
+// SPI with CR1.DFF and no FIFO (F1, F2, F4, L1), polled controller,
+// timeouts on hal::clock.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
-#include <hal/sender.hpp>
+#include <hal/platform/time.hpp>
 #include <hal/spi.hpp>
+
+#include <stdx/utility.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -14,7 +17,7 @@
 namespace erworks::hal::ip {
 
 template <auto G, spi_config C>
-struct spi_v1 : blocking {
+struct spi_v1 : spi_base {
   static constexpr std::uint32_t clk = bus_hz<G>;
   // BR: SCK is clk / 2^(br + 1).
   static constexpr std::uint32_t br  = [] {
@@ -27,9 +30,9 @@ struct spi_v1 : blocking {
   static_assert((clk >> (br + 1)) <= hz<C.max_speed>,
                 "hal: SPI max_speed below APB clock / 256");
 
-  void init() const {
+  static void init() {
     enable_clock<G>();
-    auto const m = static_cast<std::uint32_t>(C.mode);
+    auto const m = std::uint32_t{stdx::to_underlying(C.mode)};
     detail::set<"spi", "cr1">(G, detail::value<"spe">{0});
     detail::set<"spi", "cr1">(
       G, detail::value<"mstr">{1}, detail::value<"br">{br},
@@ -40,44 +43,27 @@ struct spi_v1 : blocking {
     detail::set<"spi", "cr1">(G, detail::value<"spe">{1});
   }
 
-  // Full duplex over the longer of tx and rx.
-  [[nodiscard]] auto transfer(std::span<std::uint8_t const> tx,
-                              std::span<std::uint8_t>       rx) const {
-    return lift([=] {
-      return run(tx, rx);
-    });
-  }
-
-  [[nodiscard]] auto write(std::span<std::uint8_t const> tx) const {
-    return transfer(tx, {});
-  }
-
-  [[nodiscard]] auto read(std::span<std::uint8_t> rx) const {
-    return transfer({}, rx);
-  }
-
-private:
-  static auto flag(auto get) {
-    return detail::poll([get] -> result<bool> {
-      return get() != 0;
-    });
-  }
-
-  static auto run(std::span<std::uint8_t const> tx, std::span<std::uint8_t> rx)
+  static auto transfer(std::span<std::uint8_t const> tx,
+                       std::span<std::uint8_t> rx, milliseconds timeout)
     -> result<> {
+    auto const expired = clock{}.deadline(timeout);
+    auto const wait    = [&](auto ready) -> result<> {
+      while (not ready()) {
+        if (expired()) {
+          return std::unexpected(Error::timeout);
+        }
+      }
+      return {};
+    };
     auto const n = std::max(tx.size(), rx.size());
     for (std::size_t i = 0; i < n; ++i) {
-      if (auto r = flag([] {
-            return detail::get<"spi", "sr", "txe">(G);
-          });
-          !r) {
+      if (auto r = wait([] { return detail::get<"spi", "sr", "txe">(G) != 0; });
+          not r) {
         return r;
       }
       detail::set_reg<"spi", "dr">(G, i < tx.size() ? tx[i] : 0xFFU);
-      if (auto r = flag([] {
-            return detail::get<"spi", "sr", "rxne">(G);
-          });
-          !r) {
+      if (auto r = wait([] { return detail::get<"spi", "sr", "rxne">(G) != 0; });
+          not r) {
         return r;
       }
       auto const b = static_cast<std::uint8_t>(detail::get_reg<"spi", "dr">(G));
@@ -86,9 +72,7 @@ private:
       }
     }
     // Done when the last bit has left, so chip select can go up.
-    return flag([] {
-      return detail::get<"spi", "sr", "bsy">(G) == 0 ? 1 : 0;
-    });
+    return wait([] { return detail::get<"spi", "sr", "bsy">(G) == 0; });
   }
 };
 

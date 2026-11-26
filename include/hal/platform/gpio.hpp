@@ -8,6 +8,8 @@
 #include <hal/platform/ip/gpio_v2.hpp>
 #include <hal/platform/rcc.hpp>
 
+#include <concepts>
+
 namespace erworks::hal {
 
 template <auto Port, unsigned N>
@@ -44,6 +46,17 @@ struct pin : pin_base {
                  Pull     p = Pull::none) const {
     enable_clock<Port>();
     impl::alternate(af, d, s, p);
+  }
+
+  // A peripheral input (USART RX, SPI MISO): alternate(af) on v2 ports; F1
+  // has no input AF, so a plain input() there.
+  void alternate_input(unsigned af, Pull p = Pull::none) const {
+    enable_clock<Port>();
+    if constexpr (std::same_as<impl, ip::gpio_f1<Port, N>>) {
+      impl::input(p);
+    } else {
+      impl::alternate(af, Drive::push_pull, Speed::high, p);
+    }
   }
 
   void analog() const {
