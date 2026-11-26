@@ -2,10 +2,12 @@
 
 // SWO output for cib logging: ITM stimulus port 0 through the TPIU in NRZ
 // (UART) mode at Hz baud, from HCLK. A cib component, listed next to
-// hal::system; its iterator is the sink for hal::log::config:
+// hal::system; it is a destination for cib's binary (string catalog) logger,
+// its iterator a sink for the text logger hal::log::config:
 //
 //   using swo = hal::swo<>;  // 2 MHz
-//   template <> inline auto logging::config<> = hal::log::config{swo::iterator{}};
+//   template <> inline auto logging::config<> = logging::binary::config{swo{}};
+//   // or hal::log::config{swo::iterator{}}
 //   cib::components<hal::system, swo, app>
 //
 // Needs an ITM (Cortex-M3/M4/M7) and the SWO pin (PB3 on F1/F4) left to the
@@ -21,6 +23,7 @@
 #include <cib/cib.hpp>
 #include <flow/flow.hpp>
 #include <groov/groov.hpp>
+#include <stdx/span.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -35,16 +38,37 @@ struct swo {
   static constexpr std::uint32_t prescaler = (hclk / Hz) - 1;
   static_assert(prescaler < (1U << 13U), "hal: SWO baud too slow for HCLK");
 
-  // Drops the character when tracing is off, like CMSIS ITM_SendChar.
-  static void put(char c) {
+  // Tracing on and port 0 enabled; writes are dropped otherwise, like CMSIS
+  // ITM_SendChar.
+  static auto ready() -> bool {
     using namespace groov::literals;
     using stm32::common::bit_enable;
     if (groov::sync_read(mcu::itm / "tcr.itmena"_f) != bit_enable::ENABLE or
         (groov::sync_read(mcu::itm / "ter.ter"_f) & 1U) == 0) {
-      return;
+      return false;
     }
     while (groov::sync_read(mcu::itm / "u8.u8"_f) == 0) {} // FIFOREADY
-    groov::sync_write(mcu::itm("u8.u8"_f = static_cast<std::uint8_t>(c)));
+    return true;
+  }
+
+  static void put(char c) {
+    using namespace groov::literals;
+    if (ready()) {
+      groov::sync_write(mcu::itm("u8.u8"_f = static_cast<std::uint8_t>(c)));
+    }
+  }
+
+  // Binary log destination (logging::binary::config{swo{}}): each MIPI Sys-T
+  // word goes out as one 4-byte ITM packet.
+  template <std::size_t N>
+  auto operator()(stdx::span<std::uint32_t const, N> packet) const -> void {
+    using namespace groov::literals;
+    for (std::uint32_t const w : packet) {
+      if (not ready()) {
+        return;
+      }
+      groov::sync_write(mcu::itm("u32.u32"_f = w));
+    }
   }
 
   // An output iterator writing to SWO, for fmt::format_to.

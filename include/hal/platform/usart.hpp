@@ -1,14 +1,15 @@
 #pragma once
 
-// stm32 implementation of <hal/usart.hpp>, picked by the registers the
-// instance has.
+// stm32 implementation of <hal/serial.hpp>, picked by the registers the
+// instance has. The application sets the pins (TX alternate(), RX alternate()
+// on F4, input() on F1) and calls init() in its RuntimeInit step.
 #include <hal/platform/ip/usart_v1.hpp>
-#include <hal/usart.hpp>
+#include <hal/serial.hpp>
 
 namespace erworks::hal {
 
 namespace detail {
-  template <auto G, usart_config C>
+  template <auto G, serial_config C>
   auto select_usart() {
     if constexpr (has_reg<"usart", "sr", G>) {
       return ip::usart_v1<G, C>{};
@@ -19,7 +20,7 @@ namespace detail {
   }
 } // namespace detail
 
-template <auto G, usart_config C = usart_config{}>
+template <auto G, serial_config C = serial_config{}>
 struct usart : decltype(detail::select_usart<G, C>()) {};
 
 } // namespace erworks::hal

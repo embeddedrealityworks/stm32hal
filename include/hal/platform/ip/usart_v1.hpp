@@ -1,18 +1,18 @@
 #pragma once
 
-// USART with SR/DR/BRR (F1, F2, F4, L1), polled. 16x oversampling.
+// USART with SR/DR/BRR (F1, F2, F4, L1), polled, 8N1, 16x oversampling.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
-#include <hal/sender.hpp>
-#include <hal/usart.hpp>
+#include <hal/platform/time.hpp>
+#include <hal/serial.hpp>
 
 #include <cstdint>
-#include <span>
+#include <optional>
 
 namespace erworks::hal::ip {
 
-template <auto G, usart_config C>
-struct usart_v1 : blocking {
+template <auto G, serial_config C>
+struct usart_v1 : serial_base<clock> {
   static constexpr std::uint32_t baud = hz<C.baud>;
   static constexpr std::uint32_t clk  = bus_hz<G>;
   // BRR holds clk / baud as mantissa.fraction in sixteenths.
@@ -23,7 +23,7 @@ struct usart_v1 : blocking {
                   baud * 2,
                 "hal: baud rate off by 2% or more at this bus clock");
 
-  void init() const {
+  static void init() {
     enable_clock<G>();
     detail::set<"usart", "cr1">(G, detail::value<"ue">{0});
     detail::set<"usart", "brr">(G, detail::value<"div_mantissa">{brr >> 4U},
@@ -34,47 +34,30 @@ struct usart_v1 : blocking {
                                 detail::value<"re">{1}, detail::value<"ue">{1});
   }
 
-  // Completes when the last stop bit has left (TC).
-  [[nodiscard]] auto write(std::span<std::uint8_t const> tx) const {
-    return lift([tx] -> result<> {
-      for (auto const b : tx) {
-        if (auto r = detail::poll([] -> result<bool> {
-              return detail::get<"usart", "sr", "txe">(G) != 0;
-            });
-            !r) {
-          return r;
-        }
-        detail::set_reg<"usart", "dr">(G, b); // whole word: no read of DR
-      }
-      return detail::poll([] -> result<bool> {
-        return detail::get<"usart", "sr", "tc">(G) != 0;
-      });
-    });
+  static auto try_put(std::uint8_t b) -> bool {
+    if (detail::get<"usart", "sr", "txe">(G) == 0) {
+      return false;
+    }
+    detail::set_reg<"usart", "dr">(G, b); // whole word: no read of DR
+    return true;
   }
 
-  // Waits as long as it takes for each byte.
-  [[nodiscard]] auto read(std::span<std::uint8_t> rx) const {
-    return lift([rx] -> result<> {
-      for (auto &b : rx) {
-        while (true) {
-          // Reading SR then DR clears ORE, FE and NE.
-          auto const sr = detail::get_reg<"usart", "sr">(G);
-          if ((sr & (1U << 5U)) != 0) { // RXNE
-            b = static_cast<std::uint8_t>(detail::get_reg<"usart", "dr">(G));
-            break;
-          }
-          if ((sr & (1U << 3U)) != 0) { // ORE
-            static_cast<void>(detail::get_reg<"usart", "dr">(G));
-            return std::unexpected(Error::overrun);
-          }
-          if ((sr & 0b110U) != 0) { // FE, NE
-            static_cast<void>(detail::get_reg<"usart", "dr">(G));
-            return std::unexpected(Error::bus);
-          }
-        }
-      }
-      return {};
-    });
+  static auto flushed() -> bool {
+    return detail::get<"usart", "sr", "tc">(G) != 0;
+  }
+
+  static auto try_get() -> result<std::optional<std::uint8_t>> {
+    // One SR read, then DR: that clears ORE, FE and NE. A byte with FE or NE
+    // also sets RXNE, so errors are checked first.
+    auto const sr = detail::get_reg<"usart", "sr">(G);
+    if ((sr & 0b1110U) != 0) { // ORE, NE, FE
+      static_cast<void>(detail::get_reg<"usart", "dr">(G));
+      return std::unexpected((sr & 0b1000U) != 0 ? Error::overrun : Error::bus);
+    }
+    if ((sr & (1U << 5U)) != 0) { // RXNE
+      return static_cast<std::uint8_t>(detail::get_reg<"usart", "dr">(G));
+    }
+    return std::nullopt;
   }
 };
 
