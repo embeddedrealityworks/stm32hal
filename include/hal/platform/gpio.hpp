@@ -11,7 +11,7 @@
 namespace erworks::hal {
 
 template <auto Port, unsigned N>
-struct pin {
+struct pin : pin_base {
   static_assert(N < 16, "hal: GPIO pins are 0 to 15");
 
   using impl = decltype([] {
@@ -61,6 +61,12 @@ struct pin {
     }
   }
 
+  // output_pin: the level written, from ODR.
+  [[nodiscard]] auto driven() const -> bool {
+    return detail::get<"gpio", "odr", detail::indexed<"odr", N>>(Port) != 0;
+  }
+
+  // input_pin: the level on the pin, from IDR.
   [[nodiscard]] auto read() const -> bool {
     return detail::get<"gpio", "idr", detail::indexed<"idr", N>>(Port) != 0;
   }

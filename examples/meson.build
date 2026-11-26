@@ -4,8 +4,7 @@ objcopy = find_program('objcopy')
 instances = part['instances'].split(',')
 
 examples = {
-  'blinky': ['usart2'],
-  'can_loopback': ['can1'],
+  'empty': [],
 }
 
 foreach name, needs : examples

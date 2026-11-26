@@ -18,9 +18,6 @@ extern "C" std::uint32_t _ebss;
 extern auto main() -> int;
 
 extern "C" void _reset();
-namespace erworks::stm32 {
-void clockconfig(); // src/clockconfig.cpp, from the clock options
-}
 extern "C" void _default();
 
 extern void (*__init_array_start[])();
@@ -71,7 +68,6 @@ extern "C" void _reset() {
   std::copy(&__data_start_flash, &__data_start_flash + (&_edata - &_sdata),
             &_sdata);
   std::fill(&_sbss, &_ebss, 0u);
-  erworks::stm32::clockconfig(); // before constructors, which may use peripherals
   std::for_each(__init_array_start, __init_array_end,
                 [](auto init_func) { init_func(); });
   // Calling main: clang warns under -Wmain, GCC under -Wpedantic.

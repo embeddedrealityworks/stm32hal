@@ -1,7 +1,11 @@
 # stm32hal
 STM32 implementation of the portable `hal` interfaces: `<hal/platform/...>`
 headers, register definitions from the `stm32` subproject, and the runtime:
-startup code, vector tables (`src/`), `clockconfig()` and the linker script.
+startup code, vector tables (`src/`) and the linker script.
+
+Applications run through `cib::top` with the `hal::system` component
+(`<hal/platform/system.hpp>`), which applies the clock tree in
+`cib::EarlyRuntimeInit`; see `examples/empty.cpp`.
 
 ## Part and clocks
 
@@ -26,7 +30,7 @@ Configure with a toolchain file from the stm32 subproject:
 ```bash
 meson setup build --cross-file subprojects/stm32/tests/data/toolchain.txt \
                   --cross-file board.ini
-meson test -C build   # host tests on mock registers
+meson test -C build   # ioc2cross self-check
 ```
 
 ## IP selection

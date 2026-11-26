@@ -3,8 +3,8 @@
 // stm32 register access for the implementations: stm32's clock helpers resolve
 // a register by SVD name at compile time ("mcr" or "can_mcr") and write fields
 // as numbers.
-#include <hal/detail/names.hpp>
 #include <hal/error.hpp>
+#include <hal/platform/detail/names.hpp>
 
 #include <stm32/clock/tree.hpp>
 
