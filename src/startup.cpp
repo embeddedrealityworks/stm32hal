@@ -40,31 +40,8 @@ extern "C" void _debugmon() __attribute__((weak, alias("_default")));
 extern "C" void _pendsv() __attribute__((weak, alias("_default")));
 extern "C" void _systick() __attribute__((weak, alias("_default")));
 
-// Weak aliases for peripheral interrupt handlers
-
-
-// used: nothing references the table, and LTO would otherwise discard it
-extern "C" const volatile std::uintptr_t vector_table[]
-  __attribute__((section(".isr_vector"), used)) = {
-    reinterpret_cast<std::uintptr_t>(&_estack),    // 0: Initial stack pointer
-    reinterpret_cast<std::uintptr_t>(&_reset),     // 1: Reset handler
-    reinterpret_cast<std::uintptr_t>(&_nmi),       // 2: NMI handler
-    reinterpret_cast<std::uintptr_t>(&_hardfault), // 3: Hard fault handler
-    reinterpret_cast<std::uintptr_t>(
-      &_memmanage), // 4: Memory management fault handler
-    reinterpret_cast<std::uintptr_t>(&_busfault),   // 5: Bus fault handler
-    reinterpret_cast<std::uintptr_t>(&_usagefault), // 6: Usage fault handler
-    0,                                              // 7: Reserved / SecureFault
-    0,                                              // 8: Reserved
-    0,                                              // 9: Reserved
-    0,                                              // 10: Reserved
-    reinterpret_cast<std::uintptr_t>(&_svcall),     // 11: SVCall handler
-    reinterpret_cast<std::uintptr_t>(&_debugmon),   // 12: Debug monitor handler
-    0,                                              // 13: Reserved
-    reinterpret_cast<std::uintptr_t>(&_pendsv),     // 14: PendSV handler
-    reinterpret_cast<std::uintptr_t>(
-      &_systick) // 15: SysTick handler (entry point)
-};
+// The vector table is generated in the application from its cib interrupt
+// manager: hal::interrupts in <hal/platform/interrupt.hpp>.
 
 extern "C" void _reset() {
   std::copy(&__data_start_flash, &__data_start_flash + (&_edata - &_sdata),
@@ -82,8 +59,8 @@ extern "C" void _reset() {
 }
 
 extern "C" void _default() {
-  // The asm keeps the loop: an empty infinite loop is UB, and under LTO the
-  // weak IRQ handlers calling this compiled to nothing and ran into the next
+  // The asm keeps the loop: an empty infinite loop is UB, and under LTO
+  // handlers aliased to this compiled to nothing and ran into the next
   // function.
   while (true) {
     asm volatile("");

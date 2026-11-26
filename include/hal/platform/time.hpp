@@ -1,8 +1,10 @@
 #pragma once
 
 // stm32 implementation of <hal/time.hpp>: SysTick at 1 kHz from HCLK.
-// A cib component, listed next to hal::system:
-//   cib::components<hal::system, hal::clock, app>
+// A cib component, listed next to hal::system with its IRQ:
+//   cib::components<hal::system, hal::clock, hal::interrupts<hal::clock::irq>, app>
+// tick_flow runs every millisecond; components may extend it.
+#include <hal/platform/interrupt.hpp>
 #include <hal/platform/system.hpp>
 #include <hal/time.hpp>
 
@@ -18,7 +20,7 @@
 
 namespace erworks::hal {
 namespace detail {
-  extern std::uint32_t volatile ms_ticks; // src/time.cpp, counted by _systick
+  extern std::uint32_t volatile ms_ticks; // src/time.cpp
 } // namespace detail
 
 struct clock : clock_base {
@@ -29,6 +31,15 @@ struct clock : clock_base {
   constexpr static std::uint32_t reload =
     (mcu::config::clocks::hclk_hz / 1000) - 1;
   static_assert(reload < (1U << 24U), "hal: HCLK too fast for a 1 ms SysTick");
+
+  // Unlogged: a named flow logs start, steps and end on every run.
+  struct tick_flow : flow::service<"hal_tick", flow::log_policies::none> {};
+
+  using irq = interrupt::irq<"systick", systick_irq, 0, interrupt::no_field_t,
+                             interrupt::policies<>, tick_flow>;
+
+  constexpr static auto count = flow::action<"hal_count_ms">(
+    [] { detail::ms_ticks = detail::ms_ticks + 1; });
 
   constexpr static auto start = flow::action<"hal_systick">([] {
     using namespace groov::literals;
@@ -43,7 +54,8 @@ struct clock : clock_base {
   // After the clock tree: the reload is for its HCLK. Naming system's step
   // without * also makes hal::system a requirement.
   constexpr static auto config =
-    cib::config(cib::extend<cib::EarlyRuntimeInit>(system::clock_tree >> *start));
+    cib::config(cib::exports<tick_flow>, cib::extend<tick_flow>(*count),
+                cib::extend<cib::EarlyRuntimeInit>(system::clock_tree >> *start));
 };
 
 } // namespace erworks::hal

@@ -27,7 +27,8 @@ stm32hal_lib = static_library('stm32hal', stm32hal_src,
 )
 
 stm32hal_dep = declare_dependency(
-  include_directories: include_directories('include'),
+  include_directories: include_directories('include', 'src'), # src: irq_numbers.hpp
+  sources: irqs_hpp,
   dependencies: [hal_dep, stm32_dep],
   compile_args: fmt_args,
   link_with: stm32hal_lib,
@@ -36,6 +37,7 @@ stm32hal_dep = declare_dependency(
 
 if not meson.is_subproject()
   test('ioc2cross', find_program('python3'), args: files('tests/ioc2cross_test.py'))
+  test('irq_numbers', find_program('python3'), args: files('tests/irq_numbers_test.py'))
 endif
 
 if not meson.is_subproject() and meson.is_cross_build()

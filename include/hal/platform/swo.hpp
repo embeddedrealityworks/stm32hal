@@ -38,8 +38,14 @@ struct swo {
   static constexpr std::uint32_t prescaler = (hclk / Hz) - 1;
   static_assert(prescaler < (1U << 13U), "hal: SWO baud too slow for HCLK");
 
-  // Tracing on and port 0 enabled; writes are dropped otherwise, like CMSIS
-  // ITM_SendChar.
+  // A 4-byte ITM packet is 5 bytes on the wire, 50 bit times; each poll takes
+  // at least one HCLK cycle, so this many polls outlast two packets.
+  static constexpr std::uint32_t ready_polls = 2 * 50 * (hclk / Hz);
+
+  // Tracing on, port 0 enabled and the FIFO taking data; writes are dropped
+  // otherwise. Logging runs with interrupts off (cib's critical section), so
+  // a trace port that stops draining must not hang the program: unlike CMSIS
+  // ITM_SendChar, the FIFOREADY wait is bounded.
   static auto ready() -> bool {
     using namespace groov::literals;
     using stm32::common::bit_enable;
@@ -47,8 +53,12 @@ struct swo {
         (groov::sync_read(mcu::itm / "ter.ter"_f) & 1U) == 0) {
       return false;
     }
-    while (groov::sync_read(mcu::itm / "u8.u8"_f) == 0) {} // FIFOREADY
-    return true;
+    for (std::uint32_t i = 0; i < ready_polls; ++i) {
+      if (groov::sync_read(mcu::itm / "u8.u8"_f) != 0) { // FIFOREADY
+        return true;
+      }
+    }
+    return false;
   }
 
   static void put(char c) {

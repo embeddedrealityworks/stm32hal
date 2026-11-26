@@ -1,20 +1,28 @@
 # stm32hal
 STM32 implementation of the portable `hal` interfaces: `<hal/platform/...>`
 headers, register definitions from the `stm32` subproject, and the runtime:
-startup code, vector tables (`src/`) and the linker script.
+startup code (`src/`) and the linker script.
 
 Applications run through `cib::top` with the `hal::system` component
 (`<hal/platform/system.hpp>`), which applies the clock tree in
-`cib::EarlyRuntimeInit`; see `examples/empty.cpp`.
+`cib::EarlyRuntimeInit`, and `hal::interrupts<Irqs...>`
+(`<hal/platform/interrupt.hpp>`), which generates the vector table from cib's
+`interrupt::manager` and enables the listed IRQs; every image lists it, with no
+IRQs if it needs none. See `examples/empty.cpp`. IRQ numbers come from the
+part's `src/<family>/<part>/irq_vector.cpp` (svd2groov output), turned into
+`irq_numbers.hpp` by `scripts/irq_numbers.py`.
 
-`hal::clock` (`<hal/platform/time.hpp>`) adds SysTick at 1 kHz and `delay()`;
+`hal::clock` (`<hal/platform/time.hpp>`) adds SysTick at 1 kHz (its IRQ is
+`hal::clock::irq`), `delay()` and `deadline()`;
 `hal::swo<Hz>` (`<hal/platform/swo.hpp>`) sends cib logs out on SWO (ITM port 0,
 NRZ, `Hz` from HCLK, default 2 MHz) for `hal::log::config` or cib's binary
 logger. Both are cib components listed next to `hal::system`.
 
-`hal::usart<G, C>` (`<hal/platform/usart.hpp>`) is a polled `hal::serial_base`
-(USART v1: SR/DR/BRR), BRR from the bus clock at compile time; the
-application sets its pins and calls `init()`.
+`hal::usart<G, C>` (`<hal/platform/usart.hpp>`) is a `hal::serial_base`
+(USART v1: SR/DR/BRR), BRR from the bus clock at compile time: polled
+`write`/`read`, and `async_write` on the TXE interrupt when listed as a cib
+component with its `irq` in `hal::interrupts`. The application sets its pins
+and calls `init()`.
 
 ## Part and clocks
 
