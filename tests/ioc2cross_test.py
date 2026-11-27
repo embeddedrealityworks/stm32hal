@@ -31,6 +31,8 @@ assert '-mfpu=fpv5-sp-d16' in ioc2cross.cpu_args('cortex-m7', 'STM32F746ZGTx')
 raw = {'Mcu.IPNb': '5', 'Mcu.IP0': 'NVIC', 'Mcu.IP1': 'CAN', 'Mcu.IP2': 'USB_OTG_FS',
        'Mcu.IP3': 'FREERTOS', 'Mcu.IP4': 'USART3_NS'}
 assert ioc2cross.peripherals(raw) == ['can', 'otg_fs', 'usart3'], ioc2cross.peripherals(raw)
+raw = {'Mcu.IPNb': '2', 'Mcu.IP0': 'I2S3', 'Mcu.IP1': 'SPI2'}
+assert ioc2cross.peripherals(raw) == ['spi2', 'spi3'], ioc2cross.peripherals(raw)
 assert ioc2cross.source('RCC_PLLSOURCE_HSI_DIV2') == 'hsi'
 assert ioc2cross.number('RCC_PLL_MUL9') == 9
 print('ioc2cross: ok')

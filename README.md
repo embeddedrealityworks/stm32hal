@@ -27,6 +27,20 @@ and calls `init()`.
 `hal::i2c<G, C>` (`<hal/platform/i2c.hpp>`, I2C v1: SR1/SR2/CCR) and
 `hal::spi<G, C>` (`<hal/platform/spi.hpp>`, SPI with CR1.DFF) are polled
 controllers with timeouts on `hal::clock`, so they need `hal::clock` running.
+I2C also has `async_write` on its event and error interrupts when listed as a
+cib component with its `ev_irq` and `er_irq` in `hal::interrupts`.
+
+`hal::adc<G, C>` (`<hal/platform/adc.hpp>`, ADC v1: F1, F2/F4) is a
+`hal::adc_device`: `init()` sets the prescaler from the APB2 clock (F1: RCC
+CFGR, 14 MHz at most; F2/F4: the ADC common block, 36 MHz) and calibrates
+(F1); `convert(channel, timeout)` is one software-started 12-bit conversion,
+`read_millivolts` scales by `C.vref`. `hal::dac<G, C>` (`<hal/platform/dac.hpp>`,
+DAC v1: F1 high density, F2, F3, F4, L1) is a `hal::dac_device`, two
+untriggered 12-bit channels. The application sets the pins (`analog()`).
+
+Host tests of the drivers the configured part has (`tests/host/`, on stm32's
+mock registers) run with `meson test` in a cross build: ADC with `adc1`, DAC
+with `dac` in `stm32_peripherals`.
 The application sets the pins (`alternate()`, open drain for I2C,
 `alternate_input()` for MISO) and calls `init()`.
 

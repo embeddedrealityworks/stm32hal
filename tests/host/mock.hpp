@@ -27,5 +27,9 @@ using test_bus_list = mocks<"rcc",
                             "i2c1",
                             "spi1",
                             "usart2",
-                            "can1">;
+                            "can1",
+                            "adc1",
+                            "adc_common",
+                            "c_adc",
+                            "dac">;
 } // namespace groov::test

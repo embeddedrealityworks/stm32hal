@@ -97,6 +97,8 @@ def cpu_args(core: str, part: str) -> list[str]:
 def peripherals(raw: dict[str, str]) -> list[str]:
     ips = {raw[f"Mcu.IP{i}"].lower() for i in range(int(raw.get("Mcu.IPNb", 0)))}
     names = {RENAMES.get(ip, re.sub(r"_n?s$", "", ip)) for ip in ips - NOT_INSTANCES}
+    # I2S runs on an SPI block (i2s3 -> spi3): the headers name the SPI.
+    names = {re.sub(r"^i2s(\d)$", r"spi\1", n) for n in names}
     return sorted(names)
 
 

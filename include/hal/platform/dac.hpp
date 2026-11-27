@@ -1,0 +1,25 @@
+#pragma once
+
+// stm32 implementation of <hal/dac.hpp>, picked by the registers the
+// instance has. The application sets the pins (analog()) and calls init().
+#include <hal/dac.hpp>
+#include <hal/platform/ip/dac_v1.hpp>
+
+namespace erworks::hal {
+
+namespace detail {
+  template <auto G, dac_config C>
+  auto select_dac() {
+    if constexpr (has_reg<"dac", "dhr12r1", G>) {
+      return ip::dac_v1<G, C>{};
+    } else {
+      static_assert(group<G>, "hal: DAC not in the stm32 peripherals option");
+      static_assert(!group<G>, "hal: DAC IP not implemented yet");
+    }
+  }
+} // namespace detail
+
+template <auto G, dac_config C = dac_config{}>
+struct dac : decltype(detail::select_dac<G, C>()) {};
+
+} // namespace erworks::hal

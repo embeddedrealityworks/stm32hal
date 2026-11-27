@@ -43,3 +43,29 @@ endif
 if not meson.is_subproject() and meson.is_cross_build()
   subdir('examples')
 endif
+
+# Host tests of the drivers the configured part has, on stm32's mock
+# registers (tests/host/mock.hpp, force-included before every groov header),
+# built with the native compiler like stm32's own host test.
+host_tests = {'adc': 'adc1', 'dac': 'dac'}
+if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
+  ut_dep = subproject('ut').get_variable('boostut_dep')
+  foreach name, instance : host_tests
+    if instance in part['instances'].split(',')
+      test(name, executable(name + '_test', 'tests/host/' + name + '_test.cpp', irqs_hpp,
+        include_directories: include_directories('include', 'src'),
+        dependencies: [hal_dep, stm32_dep, ut_dep],
+        cpp_args: [
+          '-include', meson.current_source_dir() / 'tests' / 'host' / 'mock.hpp',
+          '-USIMULATE_FREESTANDING',
+          '-Wno-missing-braces',
+          '-U_GLIBCXX_ASSERTIONS',
+        ] + meson.get_compiler('cpp', native: true).get_supported_arguments(
+          '-Wno-subobject-linkage', '-Wno-unused-template',
+        ),
+        override_options: ['b_lto=false', 'cpp_std=c++23'],
+        native: true,
+      ))
+    endif
+  endforeach
+endif
