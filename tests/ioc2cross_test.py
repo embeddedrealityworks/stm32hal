@@ -8,16 +8,34 @@ ioc2cross = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ioc2cross)
 
 data = ROOT / 'tests' / 'data'
-f411 = ioc2cross.properties(ioc2cross.parse_ioc((data / 'nucleo-f411re.ioc').read_text()))
+def board(name):
+    return ioc2cross.properties(ioc2cross.parse_ioc((data / f'{name}.ioc').read_text()))
+
+
+memory = {'flash_origin': '0x08000000', 'ram_origin': '0x20000000', 'stack_size': 1024}
+# F4 PLL from HSI (CubeMX's F4 default, so not in the .ioc): stays hsi.
+f411 = board('nucleo-f411re')
 assert f411 == {
-    'mcu': 'STM32F411RETx', 'peripherals': ['usart2'], 'sysclk_source': 'pll',
-    'pll_n': 336, 'pll_p': 4, 'apb1_div': 2, 'hse_hz': 8000000, 'hse_mode': 'bypass',
-    'flash_origin': '0x08000000', 'flash_kb': 512, 'ram_origin': '0x20000000', 'ram_kb': 128,
-    'stack_size': 1024,
+    'mcu': 'STM32F411RETx', 'peripherals': ['adc1', 'i2c1', 'spi2', 'usart2'],
+    'sysclk_source': 'pll', 'pll_m': 8, 'pll_n': 100, 'apb1_div': 2, 'hse_hz': 8000000,
+    'sysclk_hz': 100000000, 'hse_mode': 'bypass', 'flash_kb': 512, 'ram_kb': 128, **memory,
 }, f411
-f103 = ioc2cross.properties(ioc2cross.parse_ioc((data / 'nucleo-f103rb.ioc').read_text()))
-assert (f103['mcu'], f103['pll_n'], f103['flash_kb'], f103['ram_kb']) == \
-    ('STM32F103RBTx', 16, 128, 20), f103
+# F1: HSE_VALUE left out (8 MHz is CubeMX's F1 default), recovered from PLLCLK / PLLMUL.
+f103 = board('nucleo-f103rb')
+assert f103 == {
+    'mcu': 'STM32F103RBTx',
+    'peripherals': ['adc1', 'adc2', 'can', 'dma', 'i2c1', 'i2c2', 'spi2', 'usart2'],
+    'sysclk_source': 'pll', 'pll_source': 'hse', 'pll_n': 9, 'apb1_div': 2, 'hse_hz': 8000000,
+    'sysclk_hz': 72000000, 'hse_mode': 'bypass', 'flash_kb': 128, 'ram_kb': 20, **memory,
+}, f103
+# F3: the PLL source left out (HSE is CubeMX's F3 default), recovered; I2S3 -> spi3.
+f303 = board('stm32f3discovery')
+assert f303 == {
+    'mcu': 'STM32F303VCTx',
+    'peripherals': ['adc2', 'can', 'dac', 'dma', 'i2c1', 'iwdg', 'spi1', 'spi3', 'usb', 'wwdg'],
+    'sysclk_source': 'pll', 'pll_n': 9, 'apb1_div': 2, 'hse_hz': 8000000, 'pll_source': 'hse',
+    'sysclk_hz': 72000000, 'hse_mode': 'bypass', 'flash_kb': 256, 'ram_kb': 40, **memory,
+}, f303
 
 # Table key: the suffix after the temperature letter changes the RAM.
 assert ioc2cross.mcu_row('STM32G491RETx')['ram_kb'] == '128'
