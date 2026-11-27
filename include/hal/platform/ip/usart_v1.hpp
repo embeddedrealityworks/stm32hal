@@ -1,7 +1,8 @@
 #pragma once
 
-// USART with SR/DR/BRR (F1, F2, F4, L1), 8N1, 16x oversampling: polled
-// write/read, and async_write on the TXE interrupt. A cib component: list it,
+// USART with SR/DR/BRR (F1, F2, F4, L1) or ISR/TDR/RDR/ICR (F0, F3, F7, L4),
+// 8N1, 16x oversampling: polled write/read, and async_write on the TXE
+// interrupt. BRR and the CR1/CR2 bits used are the same on both. A cib component: list it,
 // and its irq in hal::interrupts.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/interrupt.hpp>
@@ -29,6 +30,7 @@ template <auto G, serial_config C>
 struct usart_v1 : serial_base<clock> {
   static constexpr std::uint32_t baud = hz<C.baud>;
   static constexpr std::uint32_t clk  = bus_hz<G>;
+  static constexpr bool          isr  = detail::has_reg<"usart", "isr", G>;
   // BRR holds clk / baud as mantissa.fraction in sixteenths.
   static constexpr std::uint32_t brr  = (clk + baud / 2) / baud;
   static_assert(brr >= 16 and brr <= 0xFFFF,
@@ -72,29 +74,48 @@ struct usart_v1 : serial_base<clock> {
     cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
 
   static auto try_put(std::uint8_t b) -> bool {
-    if (detail::get<"usart", "sr", "txe">(G) == 0) {
+    if ((status() & txe) == 0) {
       return false;
     }
-    detail::set_reg<"usart", "dr">(G, b); // whole word: no read of DR
+    if constexpr (isr) {
+      detail::set_reg<"usart", "tdr">(G, b);
+    } else {
+      detail::set_reg<"usart", "dr">(G, b); // whole word: no read of DR
+    }
     return true;
   }
 
-  static auto flushed() -> bool {
-    return detail::get<"usart", "sr", "tc">(G) != 0;
-  }
+  static auto flushed() -> bool { return (status() & tc) != 0; }
 
   static auto try_get() -> result<std::optional<std::uint8_t>> {
-    // One SR read, then DR: that clears ORE, FE and NE. A byte with FE or NE
-    // also sets RXNE, so errors are checked first.
-    auto const sr = detail::get_reg<"usart", "sr">(G);
+    // SR then DR clears ORE, FE and NE (v1); ICR does (v2). A byte with FE or
+    // NE also sets RXNE, so errors are checked first. The bits are the same.
+    auto const sr = status();
     if ((sr & 0b1110U) != 0) { // ORE, NE, FE
-      static_cast<void>(detail::get_reg<"usart", "dr">(G));
+      if constexpr (isr) {
+        detail::set_reg<"usart", "icr">(G, 0b1110U); // ORECF, NCF, FECF
+      } else {
+        static_cast<void>(detail::get_reg<"usart", "dr">(G));
+      }
       return std::unexpected((sr & 0b1000U) != 0 ? Error::overrun : Error::bus);
     }
-    if ((sr & (1U << 5U)) != 0) { // RXNE
-      return static_cast<std::uint8_t>(detail::get_reg<"usart", "dr">(G));
+    if ((sr & rxne) != 0) {
+      return static_cast<std::uint8_t>(isr ? detail::get_reg<"usart", "rdr">(G)
+                                           : detail::get_reg<"usart", "dr">(G));
     }
     return std::nullopt;
+  }
+
+private:
+  static constexpr std::uint32_t rxne = 1U << 5U, tc = 1U << 6U, txe = 1U << 7U;
+
+  // SR or ISR: the flags used sit at the same bits.
+  static auto status() -> std::uint32_t {
+    if constexpr (isr) {
+      return detail::get_reg<"usart", "isr">(G);
+    } else {
+      return detail::get_reg<"usart", "sr">(G);
+    }
   }
 };
 

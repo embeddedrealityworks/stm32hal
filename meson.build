@@ -47,11 +47,20 @@ endif
 # Host tests of the drivers the configured part has, on stm32's mock
 # registers (tests/host/mock.hpp, force-included before every groov header),
 # built with the native compiler like stm32's own host test.
-host_tests = {'adc': 'adc1', 'dac': 'dac'}
+# name: [instance, families (all when empty)], one IP each.
+host_tests = {
+  'adc': ['adc1', ['f1', 'f2', 'f4']],
+  'adc_v3': ['adc2', ['f3']],
+  'dac': ['dac', []],
+  'i2c_v2': ['i2c1', ['f0', 'f3']],
+  'spi_fifo': ['spi1', ['f0', 'f3']],
+}
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
   ut_dep = subproject('ut').get_variable('boostut_dep')
-  foreach name, instance : host_tests
-    if instance in part['instances'].split(',')
+  foreach name, which : host_tests
+    if which[0] in part['instances'].split(',') and (
+      which[1].length() == 0 or part['mcu_family'] in which[1]
+    )
       test(name, executable(name + '_test', 'tests/host/' + name + '_test.cpp', irqs_hpp,
         include_directories: include_directories('include', 'src'),
         dependencies: [hal_dep, stm32_dep, ut_dep],

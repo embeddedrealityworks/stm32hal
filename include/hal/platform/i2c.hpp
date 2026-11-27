@@ -5,6 +5,7 @@
 // calls init() in its RuntimeInit step.
 #include <hal/i2c.hpp>
 #include <hal/platform/ip/i2c_v1.hpp>
+#include <hal/platform/ip/i2c_v2.hpp>
 
 namespace erworks::hal {
 
@@ -13,9 +14,11 @@ namespace detail {
   auto select_i2c() {
     if constexpr (has_reg<"i2c", "sr1", G>) {
       return ip::i2c_v1<G, C>{};
+    } else if constexpr (has_reg<"i2c", "timingr", G>) {
+      return ip::i2c_v2<G, C>{};
     } else {
       static_assert(group<G>, "hal: I2C not in the stm32 peripherals option");
-      static_assert(!group<G>, "hal: I2C IP (TIMINGR/ISR) not implemented yet");
+      static_assert(!group<G>, "hal: I2C IP not implemented yet");
     }
   }
 } // namespace detail

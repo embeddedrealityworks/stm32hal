@@ -13,6 +13,7 @@
 #include <stdx/ct_string.hpp>
 
 #include <bit>
+#include <concepts>
 #include <cstdint>
 
 namespace erworks::hal::detail {
@@ -61,6 +62,30 @@ auto get_reg(G /*g*/) -> std::uint32_t {
                 groov::get_address<reg>()) |
               async::sync_wait();
   return static_cast<std::uint32_t>(stdx::get<0>(*r));
+}
+
+// One byte at a register's address: on an SPI with a FIFO a wider access
+// moves two frames. Off the hardware (the host tests' mock bus) a full-width
+// access through the bus stands in.
+template <stdx::ct_string P, stdx::ct_string R, class G>
+void set_reg8(G g, std::uint8_t v) {
+  using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
+  if constexpr (std::same_as<typename G::bus_t, groov::mmio_bus<>>) {
+    *reinterpret_cast<std::uint8_t volatile *>(groov::get_address<reg>()) = v;
+  } else {
+    set_reg<P, R>(g, v);
+  }
+}
+
+template <stdx::ct_string P, stdx::ct_string R, class G>
+auto get_reg8(G g) -> std::uint8_t {
+  using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
+  if constexpr (std::same_as<typename G::bus_t, groov::mmio_bus<>>) {
+    return *reinterpret_cast<std::uint8_t volatile *>(
+      groov::get_address<reg>());
+  } else {
+    return static_cast<std::uint8_t>(get_reg<P, R>(g));
+  }
 }
 
 template <stdx::ct_string P, stdx::ct_string R, stdx::ct_string F, class G>

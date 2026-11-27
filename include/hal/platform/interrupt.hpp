@@ -56,12 +56,20 @@ using interrupt::irq_num_t;
 
 inline constexpr irq_num_t systick_irq{15};
 
-// The exception number of the part's device IRQ called Name ("usart2").
+// The exception number of the part's device IRQ called Name ("usart2"), or
+// else the one Name shares with others ("usart1" -> F3 "usart1_exti25").
 template <stdx::ct_string Name>
 constexpr irq_num_t device_irq = [] {
-  constexpr auto it = std::ranges::find(detail::device_irqs,
-                                        std::string_view{Name},
-                                        &detail::irq_entry::name);
+  constexpr std::string_view n{Name};
+  constexpr auto             exact = std::ranges::find(
+    detail::device_irqs, n, &detail::irq_entry::name);
+  constexpr auto it =
+    exact != std::end(detail::device_irqs)
+      ? exact
+      : std::ranges::find_if(detail::device_irqs, [&](auto const &e) {
+          std::string_view const s{e.name};
+          return s.starts_with(n) and s.size() > n.size() and s[n.size()] == '_';
+        });
   static_assert(it != std::end(detail::device_irqs),
                 "hal: no IRQ of this name on the part");
   return irq_num_t{16U + it->number};

@@ -1,7 +1,9 @@
 #pragma once
 
-// SPI with CR1.DFF and no FIFO (F1, F2, F4, L1), polled controller,
-// timeouts on hal::clock.
+// SPI with CR1.DFF and no FIFO (F1, F2, F4, L1), or CR2.DS and a 4-byte
+// FIFO (F0, F3, F7, L4, G4): polled controller, 8-bit frames, timeouts on
+// hal::clock. The FIFO kind takes byte accesses to DR (a wider one moves two
+// frames) and RXNE at one byte (FRXTH).
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
@@ -18,7 +20,8 @@ namespace erworks::hal::ip {
 
 template <auto G, spi_config C>
 struct spi_v1 : spi_base {
-  static constexpr std::uint32_t clk = bus_hz<G>;
+  static constexpr std::uint32_t clk  = bus_hz<G>;
+  static constexpr bool          fifo = detail::has_field<"spi", "cr2", "ds", G>;
   // BR: SCK is clk / 2^(br + 1).
   static constexpr std::uint32_t br  = [] {
     std::uint32_t b = 0;
@@ -38,8 +41,13 @@ struct spi_v1 : spi_base {
       G, detail::value<"mstr">{1}, detail::value<"br">{br},
       detail::value<"cpol">{m >> 1U}, detail::value<"cpha">{m & 1U},
       detail::value<"ssm">{1}, detail::value<"ssi">{1},
-      detail::value<"lsbfirst">{C.lsb_first ? 1U : 0U},
-      detail::value<"dff">{0});
+      detail::value<"lsbfirst">{C.lsb_first ? 1U : 0U});
+    if constexpr (fifo) {
+      detail::set<"spi", "cr2">(G, detail::value<"ds">{7},
+                                detail::value<"frxth">{1});
+    } else {
+      detail::set<"spi", "cr1">(G, detail::value<"dff">{0});
+    }
     detail::set<"spi", "cr1">(G, detail::value<"spe">{1});
   }
 
@@ -61,12 +69,18 @@ struct spi_v1 : spi_base {
           not r) {
         return r;
       }
-      detail::set_reg<"spi", "dr">(G, i < tx.size() ? tx[i] : 0xFFU);
+      std::uint8_t const out = i < tx.size() ? tx[i] : 0xFFU;
+      if constexpr (fifo) {
+        detail::set_reg8<"spi", "dr">(G, out);
+      } else {
+        detail::set_reg<"spi", "dr">(G, out);
+      }
       if (auto r = wait([] { return detail::get<"spi", "sr", "rxne">(G) != 0; });
           not r) {
         return r;
       }
-      auto const b = static_cast<std::uint8_t>(detail::get_reg<"spi", "dr">(G));
+      auto const b = fifo ? detail::get_reg8<"spi", "dr">(G)
+                          : static_cast<std::uint8_t>(detail::get_reg<"spi", "dr">(G));
       if (i < rx.size()) {
         rx[i] = b;
       }

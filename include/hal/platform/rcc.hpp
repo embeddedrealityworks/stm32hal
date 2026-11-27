@@ -41,7 +41,7 @@ namespace detail {
   }();
 
   // <name>en, and the F1 spellings: GPIO ports are iop<x>en, the single CAN
-  // is canen.
+  // is canen; F3 ADC pairs share one bit (adc12en, adc34en).
   template <stdx::ct_string Name>
   constexpr auto enable_names() {
     constexpr std::string_view n{Name};
@@ -53,6 +53,10 @@ namespace detail {
       };
     } else if constexpr (n == "can1") {
       return std::pair{en, stdx::ct_string{"canen"}};
+    } else if constexpr (n == "adc1" or n == "adc2") {
+      return std::pair{en, stdx::ct_string{"adc12en"}};
+    } else if constexpr (n == "adc3" or n == "adc4") {
+      return std::pair{en, stdx::ct_string{"adc34en"}};
     } else {
       return std::pair{en, en};
     }

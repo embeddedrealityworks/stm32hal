@@ -11,11 +11,11 @@ namespace erworks::hal {
 namespace detail {
   template <auto G, serial_config C>
   auto select_usart() {
-    if constexpr (has_reg<"usart", "sr", G>) {
+    if constexpr (has_reg<"usart", "sr", G> or has_reg<"usart", "isr", G>) {
       return ip::usart_v1<G, C>{};
     } else {
       static_assert(group<G>, "hal: USART not in the stm32 peripherals option");
-      static_assert(!group<G>, "hal: USART IP (ISR/TDR) not implemented yet");
+      static_assert(!group<G>, "hal: USART IP not implemented yet");
     }
   }
 } // namespace detail

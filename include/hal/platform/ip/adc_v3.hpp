@@ -1,0 +1,92 @@
+#pragma once
+
+// ADC with ISR/CR/CFGR (F3), 12 bits, one software-started conversion at a
+// time, timeouts on hal::clock. init() runs the voltage regulator start-up,
+// the single-ended calibration and the enable, RM0316 15.3.
+#include <hal/adc.hpp>
+#include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/adc_v1.hpp> // adc_config
+#include <hal/platform/rcc.hpp>
+#include <hal/platform/time.hpp>
+
+#include <stm32/mcu.hpp>
+
+#include <cstdint>
+
+namespace erworks::hal::ip {
+
+template <auto G, adc_config C>
+struct adc_v3 : adc_base {
+  static constexpr unsigned   bits       = 12;
+  static constexpr millivolts full_scale = C.vref;
+
+  // ADC clock HCLK / 2 (CKMODE 2): synchronous, needs no RCC prescaler, at
+  // 36 MHz under the 72 MHz limit.
+  // shortcut: mcu::adc_common is ADC1/2's common block (adc1_2): ADC3/4 need
+  // adc3_4.
+  static constexpr std::uint32_t ckmode = 2;
+
+  // shortcut: the longest sample time on every channel (601.5 cycles, about
+  // 17 us a conversion at 36 MHz); add a sample time to adc_config when a
+  // fast scan needs it.
+  static constexpr std::uint32_t smpr1 = 0x3FFF'FFF8; // channels 1 to 9
+  static constexpr std::uint32_t smpr2 = 0x07FF'FFFF; // channels 10 to 18
+
+  // tADCVREG_STUP is 10 us: register reads take a cycle or more.
+  static constexpr std::uint32_t vreg_polls =
+    10 * (mcu::config::clocks::hclk_hz / 1'000'000);
+
+  // Calibration and enable can time out.
+  static auto init() -> result<> {
+    static_assert(detail::group<mcu::adc_common>,
+                  "hal: no ADC common block on this part");
+    enable_clock<G>();
+    detail::set<"adc", "ccr">(mcu::adc_common, detail::value<"ckmode">{ckmode});
+    // ADVREGEN: reset 10 (off), through 00 to 01 (on).
+    detail::set<"adc", "cr">(G, detail::value<"advregen">{0});
+    detail::set<"adc", "cr">(G, detail::value<"advregen">{1});
+    for (std::uint32_t i = 0; i < vreg_polls; ++i) {
+      static_cast<void>(detail::get_reg<"adc", "isr">(G));
+    }
+    auto const expired =
+      clock{}.deadline(10 * mp_units::si::milli<mp_units::si::second>);
+    detail::set<"adc", "cr">(G, detail::value<"adcaldif">{0},
+                             detail::value<"adcal">{1});
+    while (detail::get<"adc", "cr", "adcal">(G) != 0) {
+      if (expired()) {
+        return std::unexpected(Error::timeout);
+      }
+    }
+    detail::set_reg<"adc", "smpr1">(G, smpr1);
+    detail::set_reg<"adc", "smpr2">(G, smpr2);
+    // ADEN no sooner than 4 ADC clocks after ADCAL clears: the writes above
+    // take that long.
+    detail::set<"adc", "cr">(G, detail::value<"aden">{1});
+    while (detail::get<"adc", "isr", "adrdy">(G) == 0) {
+      if (expired()) {
+        return std::unexpected(Error::timeout);
+      }
+    }
+    detail::set_reg<"adc", "isr">(G, 1U); // ADRDY is write 1 to clear
+    return {};
+  }
+
+  // Channel 1 to 18; 16 and up are internal (temperature, VBAT, VREFINT)
+  // and need their enable bit in the common block.
+  static auto convert(unsigned channel, milliseconds timeout)
+    -> result<std::uint16_t> {
+    auto const expired = clock{}.deadline(timeout);
+    detail::set_reg<"adc", "sqr1">(G, (channel & 0x1FU) << 6U); // SQ1, L = 0
+    detail::set<"adc", "cr">(G, detail::value<"adstart">{1});
+    while (detail::get<"adc", "isr", "eoc">(G) == 0) {
+      if (expired()) {
+        return std::unexpected(Error::timeout);
+      }
+    }
+    // Reading DR clears EOC.
+    return static_cast<std::uint16_t>(detail::get_reg<"adc", "dr">(G) &
+                                      0xFFFFU);
+  }
+};
+
+} // namespace erworks::hal::ip

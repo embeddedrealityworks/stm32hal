@@ -19,28 +19,31 @@ NRZ, `Hz` from HCLK, default 2 MHz) for `hal::log::config` or cib's binary
 logger. Both are cib components listed next to `hal::system`.
 
 `hal::usart<G, C>` (`<hal/platform/usart.hpp>`) is a `hal::serial_base`
-(USART v1: SR/DR/BRR), BRR from the bus clock at compile time: polled
+(USART v1: SR/DR/BRR, or ISR/TDR/RDR on F0/F3), BRR from the bus clock at compile time: polled
 `write`/`read`, and `async_write` on the TXE interrupt when listed as a cib
 component with its `irq` in `hal::interrupts`. The application sets its pins
 and calls `init()`.
 
-`hal::i2c<G, C>` (`<hal/platform/i2c.hpp>`, I2C v1: SR1/SR2/CCR) and
-`hal::spi<G, C>` (`<hal/platform/spi.hpp>`, SPI with CR1.DFF) are polled
-controllers with timeouts on `hal::clock`, so they need `hal::clock` running.
-I2C also has `async_write` on its event and error interrupts when listed as a
-cib component with its `ev_irq` and `er_irq` in `hal::interrupts`.
+`hal::i2c<G, C>` (`<hal/platform/i2c.hpp>`: I2C v1, SR1/SR2/CCR, F1/F2/F4;
+I2C v2, TIMINGR/ISR, F0/F3 at 100 or 400 kHz from HSI) and `hal::spi<G, C>`
+(`<hal/platform/spi.hpp>`: SPI with CR1.DFF, or with CR2.DS and a FIFO, F0/F3)
+are polled controllers with timeouts on `hal::clock`, so they need
+`hal::clock` running. I2C v1 also has `async_write` on its event and error
+interrupts when listed as a cib component with its `ev_irq` and `er_irq` in
+`hal::interrupts`.
 
-`hal::adc<G, C>` (`<hal/platform/adc.hpp>`, ADC v1: F1, F2/F4) is a
-`hal::adc_device`: `init()` sets the prescaler from the APB2 clock (F1: RCC
-CFGR, 14 MHz at most; F2/F4: the ADC common block, 36 MHz) and calibrates
-(F1); `convert(channel, timeout)` is one software-started 12-bit conversion,
+`hal::adc<G, C>` (`<hal/platform/adc.hpp>`, ADC v1: F1, F2/F4; ADC v3: F3)
+is a `hal::adc_device`: `init()` sets the ADC clock (F1: RCC CFGR, 14 MHz at
+most; F2/F4: the ADC common block, 36 MHz; F3: HCLK / 2) and calibrates (F1,
+F3, which also starts its voltage regulator); `convert(channel, timeout)` is one software-started 12-bit conversion,
 `read_millivolts` scales by `C.vref`. `hal::dac<G, C>` (`<hal/platform/dac.hpp>`,
 DAC v1: F1 high density, F2, F3, F4, L1) is a `hal::dac_device`, two
 untriggered 12-bit channels. The application sets the pins (`analog()`).
 
 Host tests of the drivers the configured part has (`tests/host/`, on stm32's
-mock registers) run with `meson test` in a cross build: ADC with `adc1`, DAC
-with `dac` in `stm32_peripherals`.
+mock registers) run with `meson test` in a cross build: ADC v1 with `adc1`
+(F1/F2/F4), ADC v3 with `adc2` (F3), DAC with `dac`, I2C v2 with `i2c1` and
+the SPI FIFO with `spi1` (F0/F3) in `stm32_peripherals`.
 The application sets the pins (`alternate()`, open drain for I2C,
 `alternate_input()` for MISO) and calls `init()`.
 
@@ -74,6 +77,7 @@ meson test -C build   # ioc2cross self-check
 
 The implementation is picked from the registers the
 part has, not from the family name: F1 and F4 share I2C v1 (SR1/SR2), SPI v1
-(CR1.DFF), USART v1 (SR/DR/BRR) and bxCAN, and differ in GPIO (CRL/CRH or
+(CR1.DFF), USART v1 (SR/DR/BRR) and bxCAN; F3 has I2C v2, the SPI FIFO,
+the ISR/TDR USART and ADC v3, and differ in GPIO (CRL/CRH or
 MODER) and RCC names. A family with another IP fails to compile with
 `hal: ... not implemented yet`.

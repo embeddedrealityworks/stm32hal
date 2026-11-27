@@ -8,8 +8,11 @@ The board file holds what the toolchain file does not: the CPU flags
 (cpu_args, appended to the toolchain's common_args/link_args), the stm32_*
 properties (part, peripherals, clock tree) and the memory layout for the linker
 script. Core, flash and RAM come from scripts/stm32-mcus.csv (cubemx2table.py).
-Clock settings the .ioc leaves out (CubeMX omits reset values) are left out, so
-the stm32 subproject takes the family default.
+Clock settings the .ioc leaves out (CubeMX omits its defaults) are left out, so
+the stm32 subproject takes the family default, except the PLL source and the HSE
+frequency: their CubeMX default differs from the reset value (F3: HSE), so they
+are recovered from the PLL input frequency CubeMX writes. stm32_sysclk_hz carries
+CubeMX's SYSCLK, which the stm32 subproject checks against its own result.
 
 Peripherals use the stm32 header naming: the lowercased CubeMX IP name
 (USART2 -> usart2); the stm32 subproject resolves numberless and split
@@ -116,6 +119,18 @@ def source(value: str) -> str:
     return "pll" if tail.startswith("pll") else next((s for s in SOURCES if tail.startswith(s)), "")
 
 
+def pll_input_hz(raw: dict[str, str], props: dict[str, object]) -> int:
+    """The PLL source frequency before the M/PREDIV divider, from the frequencies
+    CubeMX writes: VCO input x M (F2/F4/F7...) or PLL output / PLLMUL (F0/F1/F3).
+    0 when the .ioc does not say."""
+    m = int(props.get("pll_m", 1))
+    if (vco_in := raw.get("RCC.VCOInputFreq_Value")) and "pll_m" in props:
+        return int(vco_in) * m
+    if "RCC.PLLMUL" in raw and (pll := raw.get("RCC.PLLCLKFreq_Value")):
+        return int(pll) // int(props["pll_n"]) * m
+    return 0
+
+
 def secure_value(value: str) -> str:
     """TrustZone .ioc files give one value per context (M33S-0x400,M33NS-0x400);
     a single-image build runs secure."""
@@ -136,6 +151,13 @@ def properties(raw: dict[str, str]) -> dict[str, object]:
     for prop, keys in CLOCK_KEYS.items():
         if value := next((raw[f"RCC.{k}"] for k in keys if f"RCC.{k}" in raw), None):
             props[prop] = number(value)
+    if props["sysclk_source"] == "pll" and (pll_in := pll_input_hz(raw, props)):
+        if "pll_source" not in props and pll_in == props.get("hse_hz"):
+            props["pll_source"] = "hse"
+        if props.get("pll_source") == "hse" and "hse_hz" not in props:
+            props["hse_hz"] = pll_in
+    if sysclk_hz := raw.get("RCC.SYSCLKFreq_VALUE"):
+        props["sysclk_hz"] = int(sysclk_hz)
     hse = {v for k, v in raw.items() if k.endswith(".Mode") and v.startswith("HSE-")}
     if hse:
         props["hse_mode"] = "bypass" if any("Clock-Source" in v for v in hse) else "crystal"
