@@ -83,6 +83,30 @@ MODER) and RCC names. DMA v1 (CCRx channels, F1/F3) and v2 (SxCR
 streams, F4) likewise. A family with another IP fails to compile with
 `hal: ... not implemented yet`.
 
+## CAN
+
+`hal::can<G, {.bitrate, .mode}>` is bxCAN (F1 `can1`, F3 `can`, F4 `can1`):
+an exact bit timing from APB1 at compile time, one filter bank taking every
+frame, blocking `send(frame, timeout)` (done when acknowledged, aborted
+otherwise) and `receive(timeout)` (0 ms polls once). `CanMode::silent_loopback`
+self-tests without a bus; a second type with another mode on the same
+instance switches by calling its `init()`.
+
+## Watchdogs
+
+`hal::iwdg<G, {.timeout}>` (LSI, up to about 26 s; F3's has the window too)
+and `hal::wwdg<G, {.timeout, .window}>` (PCLK1, at most 64 counts: about
+58 ms at 36 MHz): `start()`, then `kick()` within the timeout, and not
+before `window`. Neither can be stopped. `hal::reset_cause()` reads and
+clears the RCC reset flags; call it once at start. Add `iwdg`/`wwdg` to
+`stm32_peripherals`.
+
+```cpp
+using dog = hal::iwdg<mcu::iwdg, {.timeout = 2000 * ms}>;
+if (hal::reset_cause() == hal::ResetCause::iwdg) { /* hung last time */ }
+dog::start();  // then dog::kick() each loop
+```
+
 ## DMA
 
 `hal::dma<G, N, Request>` is a channel (F1/F3, N 1 to 7) or a stream (F4, N 0

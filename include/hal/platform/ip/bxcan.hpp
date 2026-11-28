@@ -1,11 +1,14 @@
 #pragma once
 
-// bxCAN (F1, F2, F4, F7, L4), polled. Register names resolve with or without
-// the "can_" prefix some SVDs (F1) use.
+// bxCAN (F0, F1, F2, F3, F4, F7, L4), polled, timeouts on hal::clock.
+// Register names resolve with or without the "can_" prefix some SVDs (F1)
+// use. One filter bank takes every frame into FIFO 0. Whole-register access
+// only (bits named below): groov's field writes on this large group take
+// GCC gigabytes.
 #include <hal/can.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
-#include <hal/sender.hpp>
+#include <hal/platform/time.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -30,109 +33,109 @@ namespace bxcan_detail {
     }
     return {0, 0, 0};
   }
-
-  template <stdx::ct_string Pre, unsigned I>
-  constexpr auto mailbox = detail::indexed<Pre, I> + stdx::ct_string{"r"};
 } // namespace bxcan_detail
 
 template <auto G, can_config C>
-struct bxcan : blocking {
+struct bxcan {
   static constexpr auto t = bxcan_detail::find_timing(bus_hz<G>, hz<C.bitrate>);
   static_assert(t.brp != 0,
                 "hal: no exact CAN bit timing for this bitrate at "
                 "this APB1 clock");
 
-  // Leaving init mode waits for 11 recessive bits: with no transceiver or a
-  // dead bus this ends in Error::timeout.
-  [[nodiscard]] auto init() const -> result<> {
+  // Also switches mode: a second init with another config re-enters init
+  // mode. Leaving init mode waits for 11 recessive bits: a bus held
+  // dominant (or a floating RX pin) ends in Error::timeout.
+  static auto init() -> result<> {
     enable_clock<G>();
-    detail::set<"can", "mcr">(G, detail::value<"sleep">{0},
-                              detail::value<"inrq">{1});
+    modify<"mcr">(sleep, inrq);
     if (auto r = detail::poll([] -> result<bool> {
           return detail::get<"can", "msr", "inak">(G) != 0;
         });
         !r) {
       return r;
     }
+    // SILM 31, LBKM 30, SJW 25:24 (1 tq), TS2 22:20, TS1 19:16, BRP 9:0.
     auto const m = static_cast<std::uint32_t>(C.mode);
-    detail::set<"can", "btr">(
-      G, detail::value<"silm">{m >> 1U}, detail::value<"lbkm">{m & 1U},
-      detail::value<"sjw">{0}, detail::value<"ts1">{t.ts1 - 1},
-      detail::value<"ts2">{t.ts2 - 1}, detail::value<"brp">{t.brp - 1});
+    detail::set_reg<"can", "btr">(G, (m >> 1U) << 31U | (m & 1U) << 30U |
+                                       (t.ts2 - 1) << 20U | (t.ts1 - 1) << 16U |
+                                       (t.brp - 1));
     // Recover from bus-off by itself; send in request order.
-    detail::set<"can", "mcr">(G, detail::value<"abom">{1},
-                              detail::value<"txfp">{1});
+    modify<"mcr">(0, abom | txfp);
     accept_all();
-    detail::set<"can", "mcr">(G, detail::value<"inrq">{0});
+    modify<"mcr">(inrq, 0);
     return detail::poll([] -> result<bool> {
       return detail::get<"can", "msr", "inak">(G) == 0;
     });
   }
 
-  // Completes when the frame is acknowledged; a frame nobody acknowledges is
-  // aborted with Error::timeout.
-  [[nodiscard]] auto send(can_frame const &f) const {
-    return lift([f] -> result<> {
-      if (auto r = detail::poll([] -> result<bool> {
-            return (detail::get_reg<"can", "tsr">(G) >> 26U) != 0; // TME0..2
-          });
-          !r) {
-        return r;
+  // send waits for each frame to finish, so mailbox 0 is the only one used.
+  static auto send(can_frame const &f, milliseconds timeout) -> result<> {
+    auto const expired = clock{}.deadline(timeout);
+    while (detail::get<"can", "tsr", "tme0">(G) == 0) {
+      if (expired()) {
+        return std::unexpected(Error::timeout);
       }
-      switch (detail::get<"can", "tsr", "code">(G)) {
-      case 0:
-        return transmit<0>(f);
-      case 1:
-        return transmit<1>(f);
-      default:
-        return transmit<2>(f);
-      }
-    });
+    }
+    return transmit(f, expired);
   }
 
-  // Next frame from FIFO 0; waits as long as it takes.
-  [[nodiscard]] auto receive() const {
-    return lift([] -> result<can_frame> {
-      while (detail::get<"can", "rf0r", "fmp0">(G) == 0) {}
-      auto const ri = detail::get_reg<"can", "ri0r">(G);
-      auto const lo = detail::get_reg<"can", "rdl0r">(G);
-      auto const hi = detail::get_reg<"can", "rdh0r">(G);
-      can_frame  f{};
-      f.extended = (ri & 4U) != 0;
-      f.remote   = (ri & 2U) != 0;
-      f.id       = f.extended ? ri >> 3U : ri >> 21U;
-      f.dlc      = static_cast<std::uint8_t>(
-        std::min(detail::get_reg<"can", "rdt0r">(G) & 0xFU, 8U));
-      for (unsigned i = 0; i < 4; ++i) {
-        f.data[i]     = static_cast<std::uint8_t>(lo >> (8 * i));
-        f.data[i + 4] = static_cast<std::uint8_t>(hi >> (8 * i));
+  static auto receive(milliseconds timeout) -> result<can_frame> {
+    auto const expired = clock{}.deadline(timeout);
+    while (detail::get<"can", "rf0r", "fmp0">(G) == 0) {
+      if (expired()) {
+        return std::unexpected(Error::timeout);
       }
-      detail::set<"can", "rf0r">(G, detail::value<"rfom0">{1}); // release
-      return f;
-    });
+    }
+    auto const ri = detail::get_reg<"can", "ri0r">(G);
+    auto const lo = detail::get_reg<"can", "rdl0r">(G);
+    auto const hi = detail::get_reg<"can", "rdh0r">(G);
+    can_frame  f{};
+    f.extended = (ri & 4U) != 0;
+    f.remote   = (ri & 2U) != 0;
+    f.id       = f.extended ? ri >> 3U : ri >> 21U;
+    f.dlc      = static_cast<std::uint8_t>(
+      std::min(detail::get_reg<"can", "rdt0r">(G) & 0xFU, 8U));
+    for (unsigned i = 0; i < 4; ++i) {
+      f.data[i]     = static_cast<std::uint8_t>(lo >> (8 * i));
+      f.data[i + 4] = static_cast<std::uint8_t>(hi >> (8 * i));
+    }
+    detail::set_reg<"can", "rf0r">(G, 1U << 5U); // RFOM0: release
+    return f;
   }
 
 private:
+  static constexpr std::uint32_t inrq = 1U << 0U, sleep = 1U << 1U,
+                                 txfp = 1U << 2U, abom = 1U << 6U; // MCR
+
+  template <stdx::ct_string R>
+  static void modify(std::uint32_t clear, std::uint32_t set) {
+    detail::set_reg<"can", R>(G, (detail::get_reg<"can", R>(G) & ~clear) | set);
+  }
+
   // Filter bank 0: one 32-bit mask of zeros, every frame to FIFO 0.
   // shortcut: banks belong to CAN1; CAN2 (F105/F107, F4) needs CAN2SB and
   // the CAN1 registers, add when a board uses it.
   static void accept_all() {
-    static_assert(std::string_view{decltype(G)::name} == "can1",
+    static_assert(std::string_view{decltype(G)::name} != "can2",
                   "hal: CAN2 filters are not set up yet");
-    detail::set<"can", "fmr">(G, detail::value<"finit">{1});
-    detail::set<"can", "fa1r">(G, detail::value<"fact0">{0});
-    detail::set<"can", "fs1r">(G, detail::value<"fsc0">{1});
-    detail::set<"can", "fm1r">(G, detail::value<"fbm0">{0});
+    // Bit 0 of each is bank 0: FINIT, FACT0, FSC0 (32-bit), FBM0 (mask
+    // mode), FFA0 (FIFO 0).
+    modify<"fmr">(0, 1);
+    modify<"fa1r">(1, 0);
+    modify<"fs1r">(0, 1);
+    modify<"fm1r">(1, 0);
     detail::set_reg<"can", "f0r1">(G, 0);
     detail::set_reg<"can", "f0r2">(G, 0);
-    detail::set<"can", "ffa1r">(G, detail::value<"ffa0">{0});
-    detail::set<"can", "fa1r">(G, detail::value<"fact0">{1});
-    detail::set<"can", "fmr">(G, detail::value<"finit">{0});
+    modify<"ffa1r">(1, 0);
+    modify<"fa1r">(0, 1);
+    modify<"fmr">(1, 0);
   }
 
-  template <unsigned I>
-  static auto transmit(can_frame const &f) -> result<> {
-    using bxcan_detail::mailbox;
+  // TSR bits are write-1-to-clear: whole-register writes, no read first.
+  static constexpr std::uint32_t rqcp0 = 1U << 0U, txok0 = 1U << 1U,
+                                 alst0 = 1U << 2U, abrq0 = 1U << 7U;
+
+  static auto transmit(can_frame const &f, auto const &expired) -> result<> {
     std::uint32_t const id =
       (f.extended ? (f.id & 0x1FFF'FFFFU) << 3U | 4U : (f.id & 0x7FFU) << 21U) |
       (f.remote ? 2U : 0U);
@@ -141,27 +144,28 @@ private:
       lo |= std::uint32_t{f.data[i]} << (8 * i);
       hi |= std::uint32_t{f.data[i + 4]} << (8 * i);
     }
-    detail::set_reg<"can", mailbox<"ti", I>>(G, id);
-    detail::set_reg<"can", mailbox<"tdt", I>>(G, std::min<unsigned>(f.dlc, 8));
-    detail::set_reg<"can", mailbox<"tdl", I>>(G, lo);
-    detail::set_reg<"can", mailbox<"tdh", I>>(G, hi);
-    detail::set_reg<"can", mailbox<"ti", I>>(G, id | 1U); // TXRQ
+    detail::set_reg<"can", "ti0r">(G, id);
+    detail::set_reg<"can", "tdt0r">(G, std::min<unsigned>(f.dlc, 8));
+    detail::set_reg<"can", "tdl0r">(G, lo);
+    detail::set_reg<"can", "tdh0r">(G, hi);
+    detail::set_reg<"can", "ti0r">(G, id | 1U); // TXRQ
 
-    auto r = detail::poll([] -> result<bool> {
-      return detail::get<"can", "tsr", detail::indexed<"rqcp", I>>(G) != 0;
-    });
-    if (!r) {
-      detail::set<"can", "tsr">(G,
-                                detail::value<detail::indexed<"abrq", I>>{1});
-      return r;
+    // RQCP: sent, or given up (error, or lost arbitration with NART).
+    auto tsr = detail::get_reg<"can", "tsr">(G);
+    while ((tsr & rqcp0) == 0) {
+      if (expired()) {
+        // Nobody acknowledged: the controller would retry for ever.
+        detail::set_reg<"can", "tsr">(G, abrq0);
+        return std::unexpected(Error::timeout);
+      }
+      tsr = detail::get_reg<"can", "tsr">(G);
     }
-    auto const tsr = detail::get_reg<"can", "tsr">(G) >> (8 * I);
-    detail::set<"can", "tsr">(G, detail::value<detail::indexed<"rqcp", I>>{1});
-    if ((tsr & 2U) != 0) { // TXOK
+    detail::set_reg<"can", "tsr">(G, rqcp0); // clears TXOK, ALST, TERR too
+    if ((tsr & txok0) != 0) {
       return {};
     }
-    return std::unexpected((tsr & 4U) != 0 ? Error::arbitration // ALST
-                                           : Error::bus);       // TERR
+    return std::unexpected((tsr & alst0) != 0 ? Error::arbitration
+                                              : Error::bus); // TERR
   }
 };
 

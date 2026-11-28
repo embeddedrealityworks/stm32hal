@@ -1,5 +1,4 @@
-// CAN1 on mock registers (APB1 32 MHz on the F103 board, 42 MHz on the F407
-// board). Hooks play the
+// bxCAN on mock registers (CAN1 on F1/F4, CAN on F3). Hooks play the
 // hardware: INAK follows INRQ, a requested mailbox completes with TXOK.
 #include <hal/platform/can.hpp>
 
@@ -13,20 +12,22 @@ namespace hal = erworks::hal;
 namespace d   = erworks::hal::detail;
 using namespace hal::units;
 
+namespace erworks::hal::detail {
+std::uint32_t volatile ms_ticks{};
+} // namespace erworks::hal::detail
+
 namespace {
-constexpr hal::can<mcu::can1,
-                   {.bitrate = 500 * kHz, .mode = hal::can_mode::loopback}>
-  can{};
+constexpr auto g = mcu::HOST_INSTANCE;
+using G          = decltype(g);
+constexpr hal::can<g, {.bitrate = 500 * kHz, .mode = hal::CanMode::loopback}> can{};
 
 template <stdx::ct_string R>
 auto reg() -> std::uint32_t & {
-  using G = decltype(mcu::can1);
   return mock::regs[d::clk::reg_address<G, "can", R>];
 }
 
 template <stdx::ct_string R>
 auto hook(auto f) {
-  using G                                          = decltype(mcu::can1);
   mock::on_store[d::clk::reg_address<G, "can", R>] = f;
 }
 
@@ -52,12 +53,13 @@ auto main() -> int {
   "init: 500 kbit/s, exact divider, sample point near 87.5%"_test = [] {
     hardware();
     expect(can.init().has_value());
-    // LBKM; F1 32 MHz: 4 x 16 tq, TS1 13, TS2 2 (87.5%)
-    //       F4 42 MHz: 6 x 14 tq, TS1 11, TS2 2 (85.7%); fields hold n - 1
-    auto const timing = mcu::config::mcu_family == "f4"
-                          ? (1U << 20U | 10U << 16U | 5U)
-                          : (1U << 20U | 12U << 16U | 3U);
-    expect(reg<"btr">() == (1U << 30U | timing));
+    auto const btr = reg<"btr">();
+    expect((btr >> 30U) == 1U); // LBKM, not SILM
+    // Fields hold n - 1: 1 + TS1 + TS2 quanta of (BRP) APB1 clocks a bit.
+    auto const brp = (btr & 0x3FFU) + 1, ts1 = ((btr >> 16U) & 0xFU) + 1,
+               ts2 = ((btr >> 20U) & 7U) + 1, n = 1 + ts1 + ts2;
+    expect(brp * n * 500'000U == hal::bus_hz<mcu::HOST_INSTANCE>);
+    expect((1 + ts1) * 100 / n >= 80U and (1 + ts1) * 100 / n <= 92U);
     expect((reg<"mcr">() & 1U) == 0U); // left init mode
     expect(reg<"fa1r">() == 1U and reg<"fs1r">() == 1U);
   };
@@ -75,7 +77,7 @@ auto main() -> int {
     hal::can_frame const f{
       .id = 0x123, .dlc = 2, .data = {0xAA, 0xBB}
     };
-    expect(can.send_now(f).has_value());
+    expect(can.send(f, 0 * ms).has_value());
     expect(reg<"ti0r">() == 0x123U << 21U);
     expect(reg<"tdt0r">() == 2U and reg<"tdl0r">() == 0xBBAAU);
   };
@@ -83,7 +85,7 @@ auto main() -> int {
   "an unacknowledged frame is aborted"_test = [] {
     hardware(false);
     hal::can_frame const f{.id = 0x1AB'CDEF, .extended = true};
-    expect(can.send_now(f).error() == hal::Error::timeout);
+    expect(can.send(f, 0 * ms).error() == hal::Error::timeout);
     expect((reg<"tsr">() & (1U << 7U)) != 0U); // ABRQ0
   };
 
@@ -93,7 +95,7 @@ auto main() -> int {
     reg<"ri0r">()  = 0x7FFU << 21U;
     reg<"rdt0r">() = 3U;
     reg<"rdl0r">() = 0x0003'0201U;
-    auto const f   = can.receive_now();
+    auto const f   = can.receive(0 * ms);
     expect(f.has_value());
     expect(*f == hal::can_frame{
                    .id = 0x7FF, .dlc = 3, .data = {1, 2, 3}

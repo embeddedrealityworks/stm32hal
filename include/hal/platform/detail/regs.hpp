@@ -46,14 +46,19 @@ constexpr bool has_field = [] {
 using clk::set; // set<"i2c", "cr1">(g, value<"pe">{1}, ...): one
                 // read-modify-write
 
+// Whole-register reads and writes go straight to the group's bus, one
+// access each: groov::sync_read/sync_write's checks format the whole group
+// into a message, which on large groups (bxCAN) takes GCC 14 gigabytes.
 template <stdx::ct_string P, stdx::ct_string R, class G>
-void set_reg(G g, std::uint32_t v) {
-  clk::set_reg<P, R>(g, v);
+void set_reg(G /*g*/, std::uint32_t v) {
+  using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
+  using T   = typename reg::type_t;
+  static_cast<void>(
+    G::bus_t::template write<reg::name, static_cast<T>(~T{}), T{}, T{}>(
+      groov::get_address<reg>(), static_cast<T>(v)) |
+    async::sync_wait());
 }
 
-// Reads go straight to the group's bus, one load each: groov::sync_read's
-// checks format the whole group into a message, which on large groups
-// (F4 bxCAN) crashes GCC 14.
 template <stdx::ct_string P, stdx::ct_string R, class G>
 auto get_reg(G /*g*/) -> std::uint32_t {
   using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));

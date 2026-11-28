@@ -32,10 +32,13 @@ using test_bus_list = mocks<"rcc",
                             "dma2",
                             "usart2",
                             "can1",
+                            "can",
                             "adc1",
                             "adc2",
                             "adc_common",
                             "c_adc",
                             "adc1_2",
-                            "dac">;
+                            "dac",
+                            "iwdg",
+                            "wwdg">;
 } // namespace groov::test

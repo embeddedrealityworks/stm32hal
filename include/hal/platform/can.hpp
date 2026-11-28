@@ -1,7 +1,9 @@
 #pragma once
 
 // stm32 implementation of <hal/can.hpp>, picked by the registers the
-// instance has.
+// instance has. The application sets the pins (TX alternate(), RX
+// alternate_input(); F1 PA11/PA12 without a remap) and calls init() once
+// hal::clock runs.
 #include <hal/can.hpp>
 #include <hal/platform/ip/bxcan.hpp>
 

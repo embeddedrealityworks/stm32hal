@@ -47,27 +47,35 @@ endif
 # Host tests of the drivers the configured part has, on stm32's mock
 # registers (tests/host/mock.hpp, force-included before every groov header),
 # built with the native compiler like stm32's own host test.
-# name: [instance, families (all when empty)], one IP each.
+# name: [instance, families (all when empty)], one IP each; 'a|b' takes the
+# first instance the part has, as HOST_INSTANCE in the test.
 host_tests = {
+  'can': ['can1|can', []],
   'adc': ['adc1', ['f1', 'f2', 'f4']],
   'adc_v3': ['adc2', ['f3']],
   'dac': ['dac', []],
   'dma': ['dma1', []],
   'i2c_v2': ['i2c1', ['f0', 'f3']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
+  'watchdog': ['iwdg', []], # and wwdg
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
   ut_dep = subproject('ut').get_variable('boostut_dep')
   foreach name, which : host_tests
-    if which[0] in part['instances'].split(',') and (
-      which[1].length() == 0 or part['mcu_family'] in which[1]
-    )
+    inst = ''
+    foreach alt : which[0].split('|')
+      if inst == '' and alt in part['instances'].split(',')
+        inst = alt
+      endif
+    endforeach
+    if inst != '' and (which[1].length() == 0 or part['mcu_family'] in which[1])
       test(name, executable(name + '_test', 'tests/host/' + name + '_test.cpp', irqs_hpp,
         include_directories: include_directories('include', 'src'),
         dependencies: [hal_dep, stm32_dep, ut_dep],
         cpp_args: [
           '-include', meson.current_source_dir() / 'tests' / 'host' / 'mock.hpp',
           '-USIMULATE_FREESTANDING',
+          '-DHOST_INSTANCE=' + inst,
           '-Wno-missing-braces',
           '-U_GLIBCXX_ASSERTIONS',
         ] + meson.get_compiler('cpp', native: true).get_supported_arguments(
