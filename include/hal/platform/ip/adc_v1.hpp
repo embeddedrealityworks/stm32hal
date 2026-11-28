@@ -3,14 +3,18 @@
 // ADC with SR/CR1/CR2/SQR (F1, F2, F4), 12 bits, one software-started
 // conversion at a time, timeouts on hal::clock. F1 calibrates at init and
 // has its prescaler in RCC CFGR; F2/F4 have it in the ADC common block.
+// With a DMA channel, scan() converts up to 16 channels in one sequence.
 #include <hal/adc.hpp>
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/dma_v1.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 
 #include <stm32/mcu.hpp>
 
 #include <cstdint>
+#include <span>
+#include <type_traits>
 
 namespace erworks::hal {
 
@@ -20,7 +24,7 @@ struct adc_config {
 
 namespace ip {
 
-template <auto G, adc_config C>
+template <auto G, adc_config C, typename Dma = no_dma>
 struct adc_v1 : adc_base {
   static constexpr unsigned   bits       = 12;
   static constexpr millivolts full_scale = C.vref;
@@ -62,9 +66,19 @@ struct adc_v1 : adc_base {
       detail::set<"adc", "ccr">(mcu::adc_common,
                                 detail::value<"adcpre">{adcpre});
     }
+    if constexpr (not std::is_same_v<Dma, no_dma>) {
+      Dma::init();
+    }
     detail::set_reg<"adc", "smpr2">(G, smpr2);
     detail::set_reg<"adc", "smpr1">(G, smpr1);
     detail::set<"adc", "cr2">(G, detail::value<"adon">{1});
+    // shortcut: the temperature sensor and VREFINT (channels 16, 17) always
+    // on, a few uA; enable them on demand if that matters.
+    if constexpr (f1) {
+      detail::set<"adc", "cr2">(G, detail::value<"tsvrefe">{1});
+    } else {
+      detail::set<"adc", "ccr">(mcu::adc_common, detail::value<"tsvrefe">{1});
+    }
     // tSTAB (1 us F1, 3 us F4): an SR read takes a cycle or more.
     for (std::uint32_t i = 0; i < stab_polls; ++i) {
       static_cast<void>(detail::get_reg<"adc", "sr">(G));
@@ -108,6 +122,39 @@ struct adc_v1 : adc_base {
     // Reading DR clears EOC.
     return static_cast<std::uint16_t>(detail::get_reg<"adc", "dr">(G) &
                                       0xFFFFU);
+  }
+
+  // One conversion of each channel in order, codes into out (same size, 1 to
+  // 16), moved by the DMA channel. F1: ADC1 only (ADC2 has no DMA request).
+  static auto scan(std::span<std::uint8_t const> channels,
+                   std::span<std::uint16_t> out, milliseconds timeout)
+    -> result<>
+    requires(not std::is_same_v<Dma, no_dma>)
+  {
+    auto const n = static_cast<std::uint32_t>(channels.size());
+    if (n == 0 or n > 16 or out.size() != channels.size()) {
+      return std::unexpected(Error::bus);
+    }
+    // SQ1-6 in SQR3, SQ7-12 in SQR2, SQ13-16 and the length L in SQR1.
+    std::uint32_t sqr[3] = {(n - 1U) << 20U, 0, 0};
+    for (std::uint32_t i = 0; i < n; ++i) {
+      sqr[2 - i / 6] |= (channels[i] & 0x1FU) << (5U * (i % 6));
+    }
+    detail::set_reg<"adc", "sqr1">(G, sqr[0]);
+    detail::set_reg<"adc", "sqr2">(G, sqr[1]);
+    detail::set_reg<"adc", "sqr3">(G, sqr[2]);
+    Dma::template start<2>(DmaDir::to_memory, detail::reg_address<"adc", "dr">(G),
+                           out.data(), static_cast<std::uint16_t>(n));
+    detail::set<"adc", "cr1">(G, detail::value<"scan">{1});
+    detail::set<"adc", "cr2">(G, detail::value<"dma">{1});
+    detail::set<"adc", "cr2">(G, detail::value<"swstart">{1});
+    auto const r = Dma::wait(timeout);
+    // Back to single conversions (convert() sets SQ1 only); F4 needs DMA
+    // cleared before the next scan anyway.
+    detail::set<"adc", "cr2">(G, detail::value<"dma">{0});
+    detail::set<"adc", "cr1">(G, detail::value<"scan">{0});
+    detail::set_reg<"adc", "sqr1">(G, 0);
+    return r;
   }
 };
 

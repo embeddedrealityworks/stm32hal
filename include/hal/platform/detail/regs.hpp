@@ -64,6 +64,13 @@ auto get_reg(G /*g*/) -> std::uint32_t {
   return static_cast<std::uint32_t>(stdx::get<0>(*r));
 }
 
+// A register's bus address, for a DMA channel's peripheral side.
+template <stdx::ct_string P, stdx::ct_string R, class G>
+constexpr auto reg_address(G /*g*/) -> std::uint32_t {
+  using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
+  return static_cast<std::uint32_t>(groov::get_address<reg>());
+}
+
 // One byte at a register's address: on an SPI with a FIFO a wider access
 // moves two frames. Off the hardware (the host tests' mock bus) a full-width
 // access through the bus stands in.

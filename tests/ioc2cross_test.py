@@ -32,7 +32,8 @@ assert f103 == {
 f303 = board('stm32f3discovery')
 assert f303 == {
     'mcu': 'STM32F303VCTx',
-    'peripherals': ['adc2', 'can', 'dac', 'dma', 'i2c1', 'iwdg', 'spi1', 'spi3', 'usb', 'wwdg'],
+    'peripherals': ['adc1', 'adc2', 'can', 'dac', 'dma', 'i2c1', 'iwdg', 'spi1', 'spi3', 'usart1',
+                    'usb', 'wwdg'],
     'sysclk_source': 'pll', 'pll_n': 9, 'apb1_div': 2, 'hse_hz': 8000000, 'pll_source': 'hse',
     'sysclk_hz': 72000000, 'hse_mode': 'bypass', 'flash_kb': 256, 'ram_kb': 40, **memory,
 }, f303

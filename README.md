@@ -79,5 +79,24 @@ The implementation is picked from the registers the
 part has, not from the family name: F1 and F4 share I2C v1 (SR1/SR2), SPI v1
 (CR1.DFF), USART v1 (SR/DR/BRR) and bxCAN; F3 has I2C v2, the SPI FIFO,
 the ISR/TDR USART and ADC v3, and differ in GPIO (CRL/CRH or
-MODER) and RCC names. A family with another IP fails to compile with
+MODER) and RCC names. DMA v1 (CCRx channels, F1/F3) and v2 (SxCR
+streams, F4) likewise. A family with another IP fails to compile with
 `hal: ... not implemented yet`.
+
+## DMA
+
+`hal::dma<G, N, Request>` is a channel (F1/F3, N 1 to 7) or a stream (F4, N 0
+to 7, Request its channel select), from the reference manual's request
+table. A driver takes it as its last parameter and uses it for bulk
+transfers, polled to the end:
+
+```cpp
+using spi2_t = hal::spi<mcu::spi2, {}, hal::dma<mcu::dma1, 4, 0>>;        // F4 SPI2 TX
+using adc1_t = hal::adc<mcu::adc1, {}, hal::dma<mcu::dma1, 1>>;           // F1 ADC1
+std::array<std::uint8_t, 2> const ch{0, 17};
+std::array<std::uint16_t, 2>      codes{};
+auto r = adc1_t::scan(ch, codes, 2 * ms);  // then adc1_t{}.to_millivolts(codes[i])
+```
+
+`hal::spi` sends writes without a read by DMA (reads stay polled);
+`hal::adc` v1 scans up to 16 channels. Add `dma` to `stm32_peripherals`.

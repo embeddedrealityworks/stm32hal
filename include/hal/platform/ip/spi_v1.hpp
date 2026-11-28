@@ -3,8 +3,11 @@
 // SPI with CR1.DFF and no FIFO (F1, F2, F4, L1), or CR2.DS and a 4-byte
 // FIFO (F0, F3, F7, L4, G4): polled controller, 8-bit frames, timeouts on
 // hal::clock. The FIFO kind takes byte accesses to DR (a wider one moves two
-// frames) and RXNE at one byte (FRXTH).
+// frames) and RXNE at one byte (FRXTH). With a TxDma, a write without a read
+// goes by DMA: the bytes leave back to back, and the received ones are
+// dropped.
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/dma_v1.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 #include <hal/spi.hpp>
@@ -15,11 +18,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 
 namespace erworks::hal::ip {
 
-template <auto G, spi_config C>
+template <auto G, spi_config C, typename TxDma = no_dma>
 struct spi_v1 : spi_base {
+  static constexpr bool dma = not std::is_same_v<TxDma, no_dma>;
   static constexpr std::uint32_t clk  = bus_hz<G>;
   static constexpr bool          fifo = detail::has_field<"spi", "cr2", "ds", G>;
   // BR: SCK is clk / 2^(br + 1).
@@ -49,6 +54,9 @@ struct spi_v1 : spi_base {
       detail::set<"spi", "cr1">(G, detail::value<"dff">{0});
     }
     detail::set<"spi", "cr1">(G, detail::value<"spe">{1});
+    if constexpr (dma) {
+      TxDma::init();
+    }
   }
 
   static auto transfer(std::span<std::uint8_t const> tx,
@@ -63,6 +71,11 @@ struct spi_v1 : spi_base {
       }
       return {};
     };
+    if constexpr (dma) {
+      if (rx.empty() and not tx.empty()) {
+        return dma_write(tx, timeout, wait);
+      }
+    }
     auto const n = std::max(tx.size(), rx.size());
     for (std::size_t i = 0; i < n; ++i) {
       if (auto r = wait([] { return detail::get<"spi", "sr", "txe">(G) != 0; });
@@ -87,6 +100,38 @@ struct spi_v1 : spi_base {
     }
     // Done when the last bit has left, so chip select can go up.
     return wait([] { return detail::get<"spi", "sr", "bsy">(G) == 0; });
+  }
+
+private:
+  // shortcut: polled to the end (the CPU waits as before, the bus does not);
+  // complete from the DMA interrupt when a caller has other work to do.
+  static auto dma_write(std::span<std::uint8_t const> tx, milliseconds timeout,
+                        auto const &wait) -> result<> {
+    auto r = result<>{};
+    // NDTR is 16 bits.
+    for (std::size_t at = 0; r and at < tx.size(); at += 0xFFFF) {
+      auto const n = std::min<std::size_t>(tx.size() - at, 0xFFFF);
+      detail::set<"spi", "cr2">(G, detail::value<"txdmaen">{1});
+      TxDma::template start<1>(DmaDir::to_peripheral,
+                               detail::reg_address<"spi", "dr">(G),
+                               tx.data() + at, static_cast<std::uint16_t>(n));
+      r = TxDma::wait(timeout);
+      detail::set<"spi", "cr2">(G, detail::value<"txdmaen">{0});
+    }
+    if (r) {
+      r = wait([] {
+        return detail::get<"spi", "sr", "txe">(G) != 0 and
+               detail::get<"spi", "sr", "bsy">(G) == 0;
+      });
+    }
+    // Drop what came in (the FIFO kind holds up to 4 bytes) and clear OVR:
+    // a DR read, then an SR read.
+    while (detail::get<"spi", "sr", "rxne">(G) != 0) {
+      static_cast<void>(fifo ? detail::get_reg8<"spi", "dr">(G)
+                             : detail::get_reg<"spi", "dr">(G));
+    }
+    static_cast<void>(detail::get_reg<"spi", "sr">(G));
+    return r;
   }
 };
 

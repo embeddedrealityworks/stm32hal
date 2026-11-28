@@ -52,6 +52,7 @@ host_tests = {
   'adc': ['adc1', ['f1', 'f2', 'f4']],
   'adc_v3': ['adc2', ['f3']],
   'dac': ['dac', []],
+  'dma': ['dma1', []],
   'i2c_v2': ['i2c1', ['f0', 'f3']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
 }
