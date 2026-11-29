@@ -1,8 +1,9 @@
 #pragma once
 
-// ADC with ISR/CR/CFGR (F3), 12 bits, one software-started conversion at a
-// time, timeouts on hal::clock. init() runs the voltage regulator start-up,
-// the single-ended calibration and the enable, RM0316 15.3.
+/// @file
+/// ADC with ISR/CR/CFGR (F3), 12 bits, one software-started conversion at a
+/// time, timeouts on hal::clock. init() runs the voltage regulator start-up,
+/// the single-ended calibration and the enable, RM0316 15.3.
 #include <hal/adc.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/adc_v1.hpp> // adc_config
@@ -15,28 +16,32 @@
 
 namespace erworks::hal::ip {
 
+/// ADC v3 (F3): hal::adc_device.
+/// @tparam G the instance (`mcu::adc1`...`adc4`).
+/// @tparam C its configuration.
 template <auto G, adc_config C>
 struct adc_v3 : adc_base {
-  static constexpr unsigned   bits       = 12;
-  static constexpr millivolts full_scale = C.vref;
+  static constexpr unsigned   bits       = 12;     ///< Resolution.
+  static constexpr millivolts full_scale = C.vref; ///< The voltage of code 2^bits: VREF+.
 
-  // ADC clock HCLK / 2 (CKMODE 2): synchronous, needs no RCC prescaler, at
-  // 36 MHz under the 72 MHz limit.
-  // shortcut: mcu::adc_common is ADC1/2's common block (adc1_2): ADC3/4 need
-  // adc3_4.
+  /// ADC clock HCLK / 2 (CKMODE 2): synchronous, needs no RCC prescaler, at
+  /// 36 MHz under the 72 MHz limit.
+  /// shortcut: mcu::adc_common is ADC1/2's common block (adc1_2): ADC3/4 need
+  /// adc3_4.
   static constexpr std::uint32_t ckmode = 2;
 
   // shortcut: the longest sample time on every channel (601.5 cycles, about
   // 17 us a conversion at 36 MHz); add a sample time to adc_config when a
   // fast scan needs it.
-  static constexpr std::uint32_t smpr1 = 0x3FFF'FFF8; // channels 1 to 9
-  static constexpr std::uint32_t smpr2 = 0x07FF'FFFF; // channels 10 to 18
+  static constexpr std::uint32_t smpr1 = 0x3FFF'FFF8; ///< Channels 1 to 9: longest sample time.
+  static constexpr std::uint32_t smpr2 = 0x07FF'FFFF; ///< Channels 10 to 18: longest sample time.
 
-  // tADCVREG_STUP is 10 us: register reads take a cycle or more.
+  /// tADCVREG_STUP is 10 us: register reads take a cycle or more.
   static constexpr std::uint32_t vreg_polls =
     10 * (mcu::config::clocks::hclk_hz / 1'000'000);
 
-  // Calibration and enable can time out.
+  /// Regulator start-up, single-ended calibration, enable (RM0316 15.3).
+  /// @return nothing, or Error::timeout when calibration or enable never ends.
   static auto init() -> result<> {
     static_assert(detail::group<mcu::adc_common>,
                   "hal: no ADC common block on this part");
@@ -71,8 +76,11 @@ struct adc_v3 : adc_base {
     return {};
   }
 
-  // Channel 1 to 18; 16 and up are internal (temperature, VBAT, VREFINT)
-  // and need their enable bit in the common block.
+  /// One software-started conversion.
+  /// @param channel 1 to 18; 16 and up are internal (temperature, VBAT,
+  /// VREFINT) and need their enable bit in the common block.
+  /// @param timeout for the conversion.
+  /// @return the 12-bit code, or Error::timeout.
   static auto convert(unsigned channel, milliseconds timeout)
     -> result<std::uint16_t> {
     auto const expired = clock{}.deadline(timeout);

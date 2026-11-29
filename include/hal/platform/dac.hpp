@@ -1,7 +1,8 @@
 #pragma once
 
-// stm32 implementation of <hal/dac.hpp>, picked by the registers the
-// instance has. The application sets the pins (analog()) and calls init().
+/// @file
+/// stm32 implementation of <hal/dac.hpp>, picked by the registers the
+/// instance has. The application sets the pins (analog()) and calls init().
 #include <hal/dac.hpp>
 #include <hal/platform/ip/dac_v1.hpp>
 
@@ -19,6 +20,9 @@ namespace detail {
   }
 } // namespace detail
 
+/// A DAC: ip::dac_v1.
+/// @tparam G the instance (`mcu::dac`).
+/// @tparam C reference voltage and channels.
 template <auto G, dac_config C = dac_config{}>
 struct dac : decltype(detail::select_dac<G, C>()) {};
 

@@ -1,8 +1,9 @@
 #pragma once
 
-// Peripheral clock enable and bus frequency, found by name in the part's RCC:
-// "i2c1" is apb1enr.i2c1en on F1 and F4, "gpioa" is apb2enr.iopaen on F1 and
-// ahb1enr.gpioaen on F4.
+/// @file
+/// Peripheral clock enable and bus frequency, found by name in the part's RCC:
+/// "i2c1" is apb1enr.i2c1en on F1 and F4, "gpioa" is apb2enr.iopaen on F1 and
+/// ahb1enr.gpioaen on F4.
 #include <hal/platform/detail/regs.hpp>
 
 #include <stm32/clock.hpp>
@@ -23,11 +24,11 @@ namespace detail {
 
   struct enable_bit {
     Bus bus;
-    int reg;   // index into enable_regs
-    int field; // index into the candidate names
+    int reg;   ///< index into enable_regs
+    int field; ///< index into the candidate names
   };
 
-  // Enable registers, F1 and F4. Add a family's names here.
+  /// Enable registers, F1 and F4. Add a family's names here.
   inline constexpr std::string_view enable_regs[] = {"apb1enr", "apb2enr",
                                                      "ahb1enr", "ahbenr"};
   inline constexpr Bus enable_buses[] = {Bus::apb1, Bus::apb2, Bus::ahb,
@@ -40,8 +41,8 @@ namespace detail {
     return out;
   }();
 
-  // <name>en, and the F1 spellings: GPIO ports are iop<x>en, the single CAN
-  // is canen; F3 ADC pairs share one bit (adc12en, adc34en).
+  /// <name>en, and the F1 spellings: GPIO ports are iop<x>en, the single CAN
+  /// is canen; F3 ADC pairs share one bit (adc12en, adc34en).
   template <stdx::ct_string Name>
   constexpr auto enable_names() {
     constexpr std::string_view n{Name};
@@ -93,8 +94,9 @@ namespace detail {
 
 } // namespace detail
 
-// Turns on the peripheral's clock. The read back gives the two cycles the
-// clock needs before the first access (F4 errata 2.2.12).
+/// Turns on the peripheral's clock. The read back gives the two cycles the
+/// clock needs before the first access (F4 errata 2.2.12).
+/// @tparam G the instance (`mcu::i2c1`...).
 template <auto G>
 void enable_clock() {
   constexpr auto e     = detail::enable_of<G>;
@@ -111,7 +113,8 @@ void enable_clock() {
   static_cast<void>(detail::get<"rcc", reg, field>(mcu::rcc));
 }
 
-// Frequency of the bus clocking G, from the clock options.
+/// Frequency of the bus clocking G, from the clock options.
+/// @tparam G the instance.
 template <auto G>
 constexpr std::uint32_t bus_hz = [] {
   using clocks = mcu::config::clocks;

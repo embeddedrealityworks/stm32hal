@@ -44,6 +44,10 @@ if not meson.is_subproject() and meson.is_cross_build()
   subdir('examples')
 endif
 
+if not meson.is_subproject()
+  subdir('docs')
+endif
+
 # Host tests of the drivers the configured part has, on stm32's mock
 # registers (tests/host/mock.hpp, force-included before every groov header),
 # built with the native compiler like stm32's own host test.
@@ -57,6 +61,7 @@ host_tests = {
   'dma': ['dma1', []],
   'i2c_v2': ['i2c1', ['f0', 'f3']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
+  'tsc': ['tsc', []],
   'watchdog': ['iwdg', []], # and wwdg
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)

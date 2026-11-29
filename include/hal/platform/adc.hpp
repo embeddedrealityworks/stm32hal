@@ -1,10 +1,11 @@
 #pragma once
 
-// stm32 implementation of <hal/adc.hpp>, picked by the registers the
-// instance has. The application sets the pins (analog()) and calls init()
-// in its RuntimeInit step, after hal::clock starts. With a DMA channel
-// (hal::dma, the one the request table gives for the ADC) it also scans a
-// list of channels in one go (adc_v1).
+/// @file
+/// stm32 implementation of <hal/adc.hpp>, picked by the registers the
+/// instance has. The application sets the pins (analog()) and calls init()
+/// in its RuntimeInit step, after hal::clock starts. With a DMA channel
+/// (hal::dma, the one the request table gives for the ADC) it also scans a
+/// list of channels in one go (adc_v1).
 #include <hal/adc.hpp>
 #include <hal/platform/dma.hpp>
 #include <hal/platform/ip/adc_v1.hpp>
@@ -30,6 +31,10 @@ namespace detail {
   }
 } // namespace detail
 
+/// An ADC: ip::adc_v1 (F1/F2/F4) or ip::adc_v3 (F3), by the instance's registers.
+/// @tparam G the instance (`mcu::adc1`...).
+/// @tparam C its configuration.
+/// @tparam Dma a hal::dma channel for scan(), or no_dma (adc_v1 only).
 template <auto G, adc_config C = adc_config{}, typename Dma = no_dma>
 struct adc : decltype(detail::select_adc<G, C, Dma>()) {};
 

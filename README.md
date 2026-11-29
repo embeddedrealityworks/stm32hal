@@ -107,6 +107,22 @@ if (hal::reset_cause() == hal::ResetCause::iwdg) { /* hung last time */ }
 dog::start();  // then dog::kick() each loop
 ```
 
+## Touch sensing
+
+`hal::touch_key<G, Group, SamplingIo, ChannelIo>` is one TSC key: the group
+and IOs of the datasheet's `TSC_Gx_IOy` pins, a sampling capacitor (10 to
+47 nF to GND) on one IO and the electrode on another. The app sets the pins
+(sampling IO alternate open drain, key alternate push-pull; AF3 on F3).
+`acquire(timeout)` returns the charge-transfer count, which falls on touch;
+`Error::bus` means the maximum count (no capacitor). Baseline and threshold
+are the app's. Add `tsc` to `stm32_peripherals`.
+
+```cpp
+using key = hal::touch_key<mcu::tsc, 6, 1, 2>;  // F303: PB11 cap, PB12 pad
+key::init();
+auto c = key::acquire(50 * ms);
+```
+
 ## DMA
 
 `hal::dma<G, N, Request>` is a channel (F1/F3, N 1 to 7) or a stream (F4, N 0
@@ -124,3 +140,8 @@ auto r = adc1_t::scan(ch, codes, 2 * ms);  // then adc1_t{}.to_millivolts(codes[
 
 `hal::spi` sends writes without a read by DMA (reads stay polled);
 `hal::adc` v1 scans up to 16 channels. Add `dma` to `stm32_peripherals`.
+
+## API reference
+
+The headers carry Doxygen comments: in a stm32hal build directory,
+`ninja docs`, then open `docs/html/index.html`.

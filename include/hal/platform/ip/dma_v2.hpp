@@ -1,9 +1,10 @@
 #pragma once
 
-// DMA with streams (SxCR, F2, F4, F7): as dma_v1, the stream taking one of
-// eight request lines (CHSEL) and running in direct mode (no FIFO). The
-// reference manual's request table gives stream and channel (F4: SPI2 TX is
-// DMA1 stream 4 channel 0, ADC1 DMA2 stream 0 channel 0).
+/// @file
+/// DMA with streams (SxCR, F2, F4, F7): as dma_v1, the stream taking one of
+/// eight request lines (CHSEL) and running in direct mode (no FIFO). The
+/// reference manual's request table gives stream and channel (F4: SPI2 TX is
+/// DMA1 stream 4 channel 0, ADC1 DMA2 stream 0 channel 0).
 #include <hal/platform/ip/dma_v1.hpp>
 
 #include <array>
@@ -12,21 +13,35 @@
 
 namespace erworks::hal::ip {
 
+/// DMA v2 stream (F2, F4, F7) in direct mode: as dma_v1, the stream taking
+/// one of eight request lines.
+/// @tparam G the controller (`mcu::dma1`, `mcu::dma2`).
+/// @tparam N the stream, 0 to 7.
+/// @tparam Ch the channel select (CHSEL), 0 to 7.
 template <auto G, unsigned N, unsigned Ch>
 struct dma_v2 {
   static_assert(N <= 7 and Ch <= 7, "hal: DMA stream and channel 0 to 7");
+  /// The controller instance.
   static constexpr auto instance = G;
-  static constexpr bool high     = N >= 4; // HISR/HIFCR
-  static constexpr auto cr   = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"cr"};
-  static constexpr auto ndtr = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"ndtr"};
-  static constexpr auto par  = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"par"};
-  static constexpr auto m0ar = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"m0ar"};
-  // Streams 0-3 in LISR/LIFCR, 4-7 in HISR/HIFCR, six flags each:
-  // FEIF, -, DMEIF, TEIF, HTIF, TCIF.
+  static constexpr bool high     = N >= 4;                                                      ///< Flags in HISR/HIFCR (streams 4-7), else LISR/LIFCR.
+  static constexpr auto cr   = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"cr"};   ///< Stream configuration register name.
+  static constexpr auto ndtr = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"ndtr"}; ///< Item count register name.
+  static constexpr auto par  = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"par"};  ///< Peripheral address register name.
+  static constexpr auto m0ar = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"m0ar"}; ///< Memory address register name.
+  /// Streams 0-3 in LISR/LIFCR, 4-7 in HISR/HIFCR, six flags each:
+  /// FEIF, -, DMEIF, TEIF, HTIF, TCIF.
   static constexpr unsigned shift = std::array{0U, 6U, 16U, 22U}[N % 4];
 
+  /// Turns the controller's clock on.
   static void init() { enable_clock<G>(); }
 
+  /// Starts moving n items between the peripheral register at periph (fixed)
+  /// and mem (incrementing); waits for the stream to be off first.
+  /// @tparam Size bytes per item: 1, 2 or 4.
+  /// @param dir the direction.
+  /// @param periph the peripheral register's bus address (detail::reg_address).
+  /// @param mem the buffer; it must outlive the transfer.
+  /// @param n items, 1 to 65535.
   template <unsigned Size>
   static void start(DmaDir dir, std::uint32_t periph, void const *mem,
                     std::uint16_t n) {
@@ -47,8 +62,11 @@ struct dma_v2 {
                                     1U << 10U | to_p << 6U | 1U);
   }
 
-  // As dma_v1::wait. FEIF and DMEIF are not errors in direct mode: the
-  // stream goes on.
+  /// Until the last item has moved; then the stream is off. FEIF and DMEIF
+  /// are not errors in direct mode: the stream goes on.
+  /// @param timeout for the rest of the transfer.
+  /// @return nothing, Error::bus on a transfer error (TEIF), Error::timeout
+  /// (the stream is stopped).
   static auto wait(milliseconds timeout) -> result<> {
     auto const expired = clock{}.deadline(timeout);
     while (true) {
@@ -66,6 +84,7 @@ struct dma_v2 {
     }
   }
 
+  /// Turns the stream off and clears its flags.
   static void stop() {
     detail::set_reg<"dma", cr>(G, 0);
     clear();

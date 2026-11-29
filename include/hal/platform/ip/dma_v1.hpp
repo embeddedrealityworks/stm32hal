@@ -1,10 +1,11 @@
 #pragma once
 
-// DMA with numbered channels (CCRx, F0, F1, F3, L1): one transfer at a time
-// between a peripheral register and memory, polled to the end. The request
-// mapping is fixed by the part: the reference manual's DMA request table
-// says which channel serves which peripheral (F1: ADC1 is DMA1 channel 1,
-// SPI2 TX channel 5).
+/// @file
+/// DMA with numbered channels (CCRx, F0, F1, F3, L1): one transfer at a time
+/// between a peripheral register and memory, polled to the end. The request
+/// mapping is fixed by the part: the reference manual's DMA request table
+/// says which channel serves which peripheral (F1: ADC1 is DMA1 channel 1,
+/// SPI2 TX channel 5).
 #include <hal/error.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
@@ -15,27 +16,39 @@
 
 namespace erworks::hal {
 
+/// Transfer direction, seen from memory.
 enum class DmaDir : std::uint8_t { to_memory, to_peripheral };
 
-// A driver's DMA parameter when it has none.
+/// A driver's DMA parameter when it has none.
 struct no_dma {};
 
 namespace ip {
 
+/// DMA v1 channel (F0, F1, F3, L1): one polled transfer at a time between a
+/// peripheral register and memory.
+/// @tparam G the controller (`mcu::dma1`, `mcu::dma2`).
+/// @tparam N the channel, 1 to 7.
 template <auto G, unsigned N>
 struct dma_v1 {
   static_assert(N >= 1 and N <= 7, "hal: DMA channel 1 to 7");
+  /// The controller instance.
   static constexpr auto     instance = G;
-  static constexpr auto     ccr   = detail::indexed<"ccr", N>;
-  static constexpr auto     cndtr = detail::indexed<"cndtr", N>;
-  static constexpr auto     cpar  = detail::indexed<"cpar", N>;
-  static constexpr auto     cmar  = detail::indexed<"cmar", N>;
-  static constexpr unsigned shift = 4 * (N - 1); // GIF, TCIF, HTIF, TEIF
+  static constexpr auto     ccr   = detail::indexed<"ccr", N>;   ///< Channel configuration register name.
+  static constexpr auto     cndtr = detail::indexed<"cndtr", N>; ///< Item count register name.
+  static constexpr auto     cpar  = detail::indexed<"cpar", N>;  ///< Peripheral address register name.
+  static constexpr auto     cmar  = detail::indexed<"cmar", N>;  ///< Memory address register name.
+  static constexpr unsigned shift = 4 * (N - 1);                 ///< Flags GIF, TCIF, HTIF, TEIF in ISR/IFCR.
 
+  /// Turns the controller's clock on.
   static void init() { enable_clock<G>(); }
 
-  // n items of Size bytes (1, 2 or 4) between the peripheral register at
-  // periph (fixed) and mem (incrementing).
+  /// Starts moving n items between the peripheral register at periph (fixed)
+  /// and mem (incrementing).
+  /// @tparam Size bytes per item: 1, 2 or 4.
+  /// @param dir the direction.
+  /// @param periph the peripheral register's bus address (detail::reg_address).
+  /// @param mem the buffer; it must outlive the transfer.
+  /// @param n items, 1 to 65535.
   template <unsigned Size>
   static void start(DmaDir dir, std::uint32_t periph, void const *mem,
                     std::uint16_t n) {
@@ -54,7 +67,10 @@ struct dma_v1 {
                                      to_p << 4U | 1U);
   }
 
-  // Until the last item has moved; then the channel is off.
+  /// Until the last item has moved; then the channel is off.
+  /// @param timeout for the rest of the transfer.
+  /// @return nothing, Error::bus on a transfer error (TEIF), Error::timeout
+  /// (the channel is stopped).
   static auto wait(milliseconds timeout) -> result<> {
     auto const expired = clock{}.deadline(timeout);
     while (true) {
@@ -72,6 +88,7 @@ struct dma_v1 {
     }
   }
 
+  /// Turns the channel off and clears its flags.
   static void stop() {
     detail::set_reg<"dma", ccr>(G, 0);
     detail::set_reg<"dma", "ifcr">(G, 0xFU << shift);

@@ -1,8 +1,9 @@
 #pragma once
 
-// stm32 register access for the implementations: stm32's clock helpers resolve
-// a register by SVD name at compile time ("mcr" or "can_mcr") and write fields
-// as numbers.
+/// @file
+/// stm32 register access for the implementations: stm32's clock helpers resolve
+/// a register by SVD name at compile time ("mcr" or "can_mcr") and write fields
+/// as numbers.
 #include <hal/error.hpp>
 #include <hal/platform/detail/names.hpp>
 
@@ -21,7 +22,7 @@ namespace erworks::hal::detail {
 namespace clk = erworks::stm32::clock;
 using clk::value;
 
-// A groov group (a disabled instance is not one).
+/// A groov group (a disabled instance is not one).
 template <auto G>
 concept group = requires { decltype(G)::name; };
 
@@ -43,12 +44,13 @@ constexpr bool has_field = [] {
   }
 }();
 
-using clk::set; // set<"i2c", "cr1">(g, value<"pe">{1}, ...): one
-                // read-modify-write
+/// One read-modify-write of fields by number:
+/// `set<"i2c", "cr1">(g, value<"pe">{1}, ...)`.
+using clk::set;
 
-// Whole-register reads and writes go straight to the group's bus, one
-// access each: groov::sync_read/sync_write's checks format the whole group
-// into a message, which on large groups (bxCAN) takes GCC 14 gigabytes.
+/// Whole-register reads and writes go straight to the group's bus, one
+/// access each: groov::sync_read/sync_write's checks format the whole group
+/// into a message, which on large groups (bxCAN) takes GCC 14 gigabytes.
 template <stdx::ct_string P, stdx::ct_string R, class G>
 void set_reg(G /*g*/, std::uint32_t v) {
   using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
@@ -69,16 +71,16 @@ auto get_reg(G /*g*/) -> std::uint32_t {
   return static_cast<std::uint32_t>(stdx::get<0>(*r));
 }
 
-// A register's bus address, for a DMA channel's peripheral side.
+/// A register's bus address, for a DMA channel's peripheral side.
 template <stdx::ct_string P, stdx::ct_string R, class G>
 constexpr auto reg_address(G /*g*/) -> std::uint32_t {
   using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
   return static_cast<std::uint32_t>(groov::get_address<reg>());
 }
 
-// One byte at a register's address: on an SPI with a FIFO a wider access
-// moves two frames. Off the hardware (the host tests' mock bus) a full-width
-// access through the bus stands in.
+/// One byte at a register's address: on an SPI with a FIFO a wider access
+/// moves two frames. Off the hardware (the host tests' mock bus) a full-width
+/// access through the bus stands in.
 template <stdx::ct_string P, stdx::ct_string R, class G>
 void set_reg8(G g, std::uint8_t v) {
   using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
@@ -111,7 +113,7 @@ auto get(G g) -> std::uint32_t {
 // when a peripheral needs a real deadline.
 inline constexpr std::uint32_t poll_limit = 20'0000;
 
-// Calls f until it returns true, an Error, or poll_limit runs out.
+/// Calls f until it returns true, an Error, or poll_limit runs out.
 template <typename F>
 auto poll(F f) -> result<> {
   for (std::uint32_t i = 0; i < poll_limit; ++i) {

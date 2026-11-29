@@ -1,10 +1,11 @@
 #pragma once
 
-// bxCAN (F0, F1, F2, F3, F4, F7, L4), polled, timeouts on hal::clock.
-// Register names resolve with or without the "can_" prefix some SVDs (F1)
-// use. One filter bank takes every frame into FIFO 0. Whole-register access
-// only (bits named below): groov's field writes on this large group take
-// GCC gigabytes.
+/// @file
+/// bxCAN (F0, F1, F2, F3, F4, F7, L4), polled, timeouts on hal::clock.
+/// Register names resolve with or without the "can_" prefix some SVDs (F1)
+/// use. One filter bank takes every frame into FIFO 0. Whole-register access
+/// only (bits named below): groov's field writes on this large group take
+/// GCC gigabytes.
 #include <hal/can.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
@@ -16,13 +17,14 @@
 
 namespace erworks::hal::ip {
 
+/// @cond INTERNAL
 namespace bxcan_detail {
   struct timing {
-    std::uint32_t brp, ts1, ts2; // as counts, registers take them minus one
+    std::uint32_t brp, ts1, ts2; ///< as counts, registers take them minus one
   };
 
-  // The most time quanta per bit (16 down to 8) the APB clock divides into
-  // exactly, with the sample point near 87.5%.
+  /// The most time quanta per bit (16 down to 8) the APB clock divides into
+  /// exactly, with the sample point near 87.5%.
   constexpr auto find_timing(std::uint32_t clk, std::uint32_t bitrate)
     -> timing {
     for (std::uint32_t n = 16; n >= 8; --n) {
@@ -34,17 +36,24 @@ namespace bxcan_detail {
     return {0, 0, 0};
   }
 } // namespace bxcan_detail
+/// @endcond
 
+/// bxCAN: a hal::can_bus, polled, mailbox 0 and FIFO 0, every frame accepted.
+/// @tparam G the instance (`mcu::can1`, F3 `mcu::can`).
+/// @tparam C bit rate and mode.
 template <auto G, can_config C>
 struct bxcan {
+  /// The bit timing: prescaler and segments, exact for the APB1 clock.
   static constexpr auto t = bxcan_detail::find_timing(bus_hz<G>, hz<C.bitrate>);
   static_assert(t.brp != 0,
                 "hal: no exact CAN bit timing for this bitrate at "
                 "this APB1 clock");
 
-  // Also switches mode: a second init with another config re-enters init
-  // mode. Leaving init mode waits for 11 recessive bits: a bus held
-  // dominant (or a floating RX pin) ends in Error::timeout.
+  /// Clock on, bit timing and mode, the accept-all filter, then normal mode.
+  /// Also switches mode: a second init with another config re-enters init
+  /// mode. Leaving init mode waits for 11 recessive bits: a bus held
+  /// dominant (or a floating RX pin) ends in Error::timeout.
+  /// @return nothing, or Error::timeout.
   static auto init() -> result<> {
     enable_clock<G>();
     modify<"mcr">(sleep, inrq);
@@ -68,7 +77,12 @@ struct bxcan {
     });
   }
 
-  // send waits for each frame to finish, so mailbox 0 is the only one used.
+  /// Sends f and waits until it is acknowledged; not in time: the frame is
+  /// aborted. send waits for each frame to finish, so mailbox 0 is the only one used.
+  /// @param f the frame.
+  /// @param timeout for the mailbox to free and the frame to finish.
+  /// @return nothing, Error::timeout (no ACK: aborted), or Error::arbitration /
+  /// Error::bus for a lost or failed transmission.
   static auto send(can_frame const &f, milliseconds timeout) -> result<> {
     auto const expired = clock{}.deadline(timeout);
     while (detail::get<"can", "tsr", "tme0">(G) == 0) {
@@ -79,6 +93,9 @@ struct bxcan {
     return transmit(f, expired);
   }
 
+  /// The next frame from FIFO 0, released after reading.
+  /// @param timeout how long to wait; 0 ms polls once.
+  /// @return the frame, or Error::timeout.
   static auto receive(milliseconds timeout) -> result<can_frame> {
     auto const expired = clock{}.deadline(timeout);
     while (detail::get<"can", "rf0r", "fmp0">(G) == 0) {
@@ -112,9 +129,9 @@ private:
     detail::set_reg<"can", R>(G, (detail::get_reg<"can", R>(G) & ~clear) | set);
   }
 
-  // Filter bank 0: one 32-bit mask of zeros, every frame to FIFO 0.
-  // shortcut: banks belong to CAN1; CAN2 (F105/F107, F4) needs CAN2SB and
-  // the CAN1 registers, add when a board uses it.
+  /// Filter bank 0: one 32-bit mask of zeros, every frame to FIFO 0.
+  /// shortcut: banks belong to CAN1; CAN2 (F105/F107, F4) needs CAN2SB and
+  /// the CAN1 registers, add when a board uses it.
   static void accept_all() {
     static_assert(std::string_view{decltype(G)::name} != "can2",
                   "hal: CAN2 filters are not set up yet");
@@ -131,7 +148,7 @@ private:
     modify<"fmr">(1, 0);
   }
 
-  // TSR bits are write-1-to-clear: whole-register writes, no read first.
+  /// TSR bits are write-1-to-clear: whole-register writes, no read first.
   static constexpr std::uint32_t rqcp0 = 1U << 0U, txok0 = 1U << 1U,
                                  alst0 = 1U << 2U, abrq0 = 1U << 7U;
 

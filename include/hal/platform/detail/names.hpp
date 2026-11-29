@@ -1,13 +1,14 @@
 #pragma once
 
-// Compile-time register and field names.
+/// @file
+/// Compile-time register and field names.
 #include <stdx/ct_string.hpp>
 
 #include <string_view>
 
 namespace erworks::hal::detail {
 
-// Decimal digits of N as a ct_string: num<12> is "12".
+/// Decimal digits of N as a ct_string: num<12> is "12".
 template <unsigned N>
 constexpr auto num = [] {
   constexpr char d[]  = {static_cast<char>('0' + N % 10), 0};
@@ -19,7 +20,7 @@ constexpr auto num = [] {
   }
 }();
 
-// A numbered field name: indexed<"moder", 5> is "moder5".
+/// A numbered field name: indexed<"moder", 5> is "moder5".
 template <stdx::ct_string S, unsigned N>
 constexpr auto indexed = S + num<N>;
 

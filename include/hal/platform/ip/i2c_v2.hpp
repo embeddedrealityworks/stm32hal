@@ -1,11 +1,12 @@
 #pragma once
 
-// I2C with TIMINGR/ISR/CR2.NBYTES (F0, F3, F7, L4, G4...), polled
-// controller, timeouts on hal::clock. The hardware runs the bytes: CR2 holds
-// the address, count and direction, START begins, AUTOEND sends the STOP.
-// A write then read is a write without AUTOEND, then a repeated START.
-// shortcut: blocking only (no async_write); add the interrupt state machine
-// like i2c_v1's when a driver needs it.
+/// @file
+/// I2C with TIMINGR/ISR/CR2.NBYTES (F0, F3, F7, L4, G4...), polled
+/// controller, timeouts on hal::clock. The hardware runs the bytes: CR2 holds
+/// the address, count and direction, START begins, AUTOEND sends the STOP.
+/// A write then read is a write without AUTOEND, then a repeated START.
+/// shortcut: blocking only (no async_write); add the interrupt state machine
+/// like i2c_v1's when a driver needs it.
 #include <hal/i2c.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
@@ -17,8 +18,13 @@
 
 namespace erworks::hal::ip {
 
+/// I2C v2 (F0, F3, F7, L4, G4...): polled hal::i2c_bus; the hardware runs
+/// the bytes. Needs the I2C clock on HSI (8 MHz).
+/// @tparam G the instance.
+/// @tparam C bus speed: 100 or 400 kHz.
 template <auto G, i2c_config C>
 struct i2c_v2 : i2c_base {
+  /// SCL target, Hz.
   static constexpr std::uint32_t speed = hz<C.speed>;
 
   // shortcut: the F0/F3 reset kernel clock, HSI 8 MHz (RCC CFGR3.I2CxSW = 0),
@@ -28,18 +34,20 @@ struct i2c_v2 : i2c_base {
                 "hal: I2C v2 timing only for F0/F3 (HSI 8 MHz kernel clock)");
   static_assert(speed == 100'000 or speed == 400'000,
                 "hal: I2C v2 runs at 100 or 400 kHz");
-  // RM0316 table 148 (fI2CCLK = 8 MHz): PRESC, SCLDEL, SDADEL, SCLH, SCLL.
+  /// TIMINGR from RM0316 table 148 (fI2CCLK = 8 MHz): PRESC, SCLDEL, SDADEL, SCLH, SCLL.
   static constexpr std::uint32_t timingr =
     speed == 400'000 ? 0x0031'0309U : 0x1042'0F13U;
 
+  /// @cond INTERNAL
   // ISR
   static constexpr std::uint32_t txis = 1U << 1U, rxne = 1U << 2U,
                                  nackf = 1U << 4U, stopf = 1U << 5U,
                                  tc = 1U << 6U, berr = 1U << 8U,
                                  arlo = 1U << 9U;
+  /// @endcond
 
-  // CR1 is written whole: its SWRST bit is write-only, so no
-  // read-modify-write; PE is the only bit this driver sets.
+  /// Clock on, TIMINGR, enable. CR1 is written whole: its SWRST bit is
+  /// write-only, so no read-modify-write; PE is the only bit this driver sets.
   static void init() {
     enable_clock<G>();
     detail::set_reg<"i2c", "cr1">(G, 0);
@@ -47,7 +55,13 @@ struct i2c_v2 : i2c_base {
     detail::set_reg<"i2c", "cr1">(G, 1); // PE
   }
 
-  // Up to 255 bytes each way.
+  /// hal::i2c_bus: writes tx, then reads rx after a repeated start; up to 255
+  /// bytes each way.
+  /// @param addr 7-bit device address.
+  /// @param tx bytes written first.
+  /// @param rx bytes read after.
+  /// @param timeout for the whole transfer.
+  /// @return nothing, or Error::nack, Error::bus, Error::arbitration, Error::timeout.
   static auto transfer(std::uint8_t addr, std::span<std::uint8_t const> tx,
                        std::span<std::uint8_t> rx, milliseconds timeout)
     -> result<> {
@@ -106,8 +120,8 @@ private:
     detail::set_reg<"i2c", "cr1">(G, 1); // PE
   }
 
-  // Waits for an ISR flag. A NACK ends the transfer with a STOP the
-  // hardware sends; a bus error or lost arbitration ends it at once.
+  /// Waits for an ISR flag. A NACK ends the transfer with a STOP the
+  /// hardware sends; a bus error or lost arbitration ends it at once.
   static auto wait(std::uint32_t flag, auto const &expired) -> result<> {
     while (true) {
       auto const isr = detail::get_reg<"i2c", "isr">(G);

@@ -40,5 +40,6 @@ using test_bus_list = mocks<"rcc",
                             "adc1_2",
                             "dac",
                             "iwdg",
+                            "tsc",
                             "wwdg">;
 } // namespace groov::test

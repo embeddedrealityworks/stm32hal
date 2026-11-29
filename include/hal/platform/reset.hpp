@@ -1,8 +1,9 @@
 #pragma once
 
-// What reset the chip, from the RCC CSR flags (bits 26 to 31 on F0 to F4,
-// L4, G4), read and cleared: call it once at start, before a watchdog can
-// fire again.
+/// @file
+/// What reset the chip, from the RCC CSR flags (bits 26 to 31 on F0 to F4,
+/// L4, G4), read and cleared: call it once at start, before a watchdog can
+/// fire again.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/watchdog.hpp>
 
@@ -12,6 +13,10 @@
 
 namespace erworks::hal {
 
+/// What reset the chip last; reads and clears the RCC reset flags. Call it
+/// once at start. A watchdog flag wins over PINRSTF, which every internal
+/// reset also sets.
+/// @return the cause; power_on for a brown-out or anything unflagged.
 inline auto reset_cause() -> ResetCause {
   auto const csr = detail::get_reg<"rcc", "csr">(mcu::rcc);
   detail::set<"rcc", "csr">(mcu::rcc, detail::value<"rmvf">{1});

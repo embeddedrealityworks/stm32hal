@@ -1,11 +1,12 @@
 #pragma once
 
-// SPI with CR1.DFF and no FIFO (F1, F2, F4, L1), or CR2.DS and a 4-byte
-// FIFO (F0, F3, F7, L4, G4): polled controller, 8-bit frames, timeouts on
-// hal::clock. The FIFO kind takes byte accesses to DR (a wider one moves two
-// frames) and RXNE at one byte (FRXTH). With a TxDma, a write without a read
-// goes by DMA: the bytes leave back to back, and the received ones are
-// dropped.
+/// @file
+/// SPI with CR1.DFF and no FIFO (F1, F2, F4, L1), or CR2.DS and a 4-byte
+/// FIFO (F0, F3, F7, L4, G4): polled controller, 8-bit frames, timeouts on
+/// hal::clock. The FIFO kind takes byte accesses to DR (a wider one moves two
+/// frames) and RXNE at one byte (FRXTH). With a TxDma, a write without a read
+/// goes by DMA: the bytes leave back to back, and the received ones are
+/// dropped.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/dma_v1.hpp>
 #include <hal/platform/rcc.hpp>
@@ -22,12 +23,17 @@
 
 namespace erworks::hal::ip {
 
+/// SPI v1 (with or without the FIFO): polled hal::spi_bus, 8-bit frames;
+/// writes without a read go by DMA when TxDma is a channel.
+/// @tparam G the instance.
+/// @tparam C speed, mode, bit order.
+/// @tparam TxDma the TX DMA channel, or no_dma.
 template <auto G, spi_config C, typename TxDma = no_dma>
 struct spi_v1 : spi_base {
-  static constexpr bool dma = not std::is_same_v<TxDma, no_dma>;
-  static constexpr std::uint32_t clk  = bus_hz<G>;
-  static constexpr bool          fifo = detail::has_field<"spi", "cr2", "ds", G>;
-  // BR: SCK is clk / 2^(br + 1).
+  static constexpr bool dma = not std::is_same_v<TxDma, no_dma>;                  ///< Writes go by DMA.
+  static constexpr std::uint32_t clk  = bus_hz<G>;                                ///< The APB clock.
+  static constexpr bool          fifo = detail::has_field<"spi", "cr2", "ds", G>; ///< The FIFO kind (CR2.DS).
+  /// BR: SCK is clk / 2^(br + 1).
   static constexpr std::uint32_t br  = [] {
     std::uint32_t b = 0;
     while (b < 7 and (clk >> (b + 1)) > hz<C.max_speed>) {
@@ -38,6 +44,7 @@ struct spi_v1 : spi_base {
   static_assert((clk >> (br + 1)) <= hz<C.max_speed>,
                 "hal: SPI max_speed below APB clock / 256");
 
+  /// Clock on, controller mode, BR, CPOL/CPHA, bit order, software chip select, enable.
   static void init() {
     enable_clock<G>();
     auto const m = std::uint32_t{stdx::to_underlying(C.mode)};
@@ -59,6 +66,12 @@ struct spi_v1 : spi_base {
     }
   }
 
+  /// hal::spi_bus: full duplex over the longer of tx and rx; a short tx is
+  /// padded with 0xFF. Done when the last bit has left, so chip select can go up.
+  /// @param tx bytes sent.
+  /// @param rx bytes received (may be empty: then tx goes by DMA when there is one).
+  /// @param timeout for the whole transfer.
+  /// @return nothing, or Error::timeout (or the DMA's Error::bus).
   static auto transfer(std::span<std::uint8_t const> tx,
                        std::span<std::uint8_t> rx, milliseconds timeout)
     -> result<> {
