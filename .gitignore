@@ -70,3 +70,5 @@ Testing/
 # meson subprojects
 subprojects/*
 !subprojects/*.wrap
+.meson-subproject-wrap-hash.txt
+.DS_Store
