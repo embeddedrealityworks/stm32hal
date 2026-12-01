@@ -6,13 +6,17 @@
 /// hal::clock. The FIFO kind takes byte accesses to DR (a wider one moves two
 /// frames) and RXNE at one byte (FRXTH). With a TxDma, a write without a read
 /// goes by DMA: the bytes leave back to back, and the received ones are
-/// dropped.
+/// dropped. start_stream() sends 16-bit frames from the TXE interrupt.
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/interrupt.hpp>
 #include <hal/platform/ip/dma_v1.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 #include <hal/spi.hpp>
 
+#include <cib/cib.hpp>
+#include <flow/flow.hpp>
+#include <stdx/ct_string.hpp>
 #include <stdx/utility.hpp>
 
 #include <algorithm>
@@ -115,7 +119,58 @@ struct spi_v1 : spi_base {
     return wait([] { return detail::get<"spi", "sr", "bsy">(G) == 0; });
   }
 
+  /// A continuous bitstream on MOSI: from start_stream(next) on, 16-bit
+  /// frames from next() back to back, refilled from the TXE interrupt, the
+  /// received data dropped, until stop_stream(). transfer() is not for use
+  /// meanwhile. List the bus as a cib component and its irq in
+  /// hal::interrupts.
+  /// shortcut: the kind without a FIFO only; the FIFO kind needs CR2.DS 16
+  /// bits and halfword DR stores.
+  /// @param next gives each frame; runs in the interrupt.
+  static void start_stream(std::uint16_t (*next)()) {
+    static_assert(not fifo, "hal: SPI stream on the FIFO kind not implemented yet");
+    stream_next = next;
+    detail::set<"spi", "cr1">(G, detail::value<"spe">{0});
+    detail::set<"spi", "cr1">(G, detail::value<"dff">{1});
+    detail::set<"spi", "cr1">(G, detail::value<"spe">{1});
+    detail::set<"spi", "cr2">(G, detail::value<"txeie">{1});
+  }
+
+  /// Back to 8-bit frames for transfer(); the frame going out is cut short.
+  static void stop_stream() {
+    detail::set<"spi", "cr2">(G, detail::value<"txeie">{0});
+    detail::set<"spi", "cr1">(G, detail::value<"spe">{0});
+    detail::set<"spi", "cr1">(G, detail::value<"dff">{0});
+    detail::set<"spi", "cr1">(G, detail::value<"spe">{1});
+  }
+
+  static constexpr auto name = decltype(G)::name; ///< The instance name, e.g. "spi1".
+
+  /// The interrupt's flow. Unlogged: a named flow logs start, steps and end on every run.
+  struct irq_flow : flow::service<stdx::ct_string{"hal_"} + name,
+                                  flow::log_policies::none> {};
+
+  static constexpr std::size_t irq_priority = 8; ///< Mid-range of 0 to 15.
+
+  /// The SPI interrupt, for hal::interrupts.
+  using irq = interrupt::irq<name, device_irq<name>, irq_priority,
+                             interrupt::no_field_t, interrupt::policies<>, irq_flow>;
+
 private:
+  // Declared before on_irq: its initializer is not a complete-class context.
+  static inline std::uint16_t (*stream_next)() = nullptr;
+
+public:
+  /// irq_flow's step: the next frame.
+  static constexpr auto on_irq = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_txe"}>(
+    [] { detail::set_reg<"spi", "dr">(G, stream_next()); });
+
+  /// Its cib configuration: the flow and its step.
+  constexpr static auto config =
+    cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
+
+private:
+
   // shortcut: polled to the end (the CPU waits as before, the bus does not);
   // complete from the DMA interrupt when a caller has other work to do.
   static auto dma_write(std::span<std::uint8_t const> tx, milliseconds timeout,

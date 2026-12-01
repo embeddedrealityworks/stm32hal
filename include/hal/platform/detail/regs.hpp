@@ -79,27 +79,23 @@ constexpr auto reg_address(G /*g*/) -> std::uint32_t {
 }
 
 /// One byte at a register's address: on an SPI with a FIFO a wider access
-/// moves two frames. Off the hardware (the host tests' mock bus) a full-width
-/// access through the bus stands in.
+/// moves two frames. A full 8-bit write is a single strb on groov::mmio_bus.
 template <stdx::ct_string P, stdx::ct_string R, class G>
-void set_reg8(G g, std::uint8_t v) {
+void set_reg8(G /*g*/, std::uint8_t v) {
   using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
-  if constexpr (std::same_as<typename G::bus_t, groov::mmio_bus<>>) {
-    *reinterpret_cast<std::uint8_t volatile *>(groov::get_address<reg>()) = v;
-  } else {
-    set_reg<P, R>(g, v);
-  }
+  static_cast<void>(
+    G::bus_t::template write<reg::name, std::uint8_t{0xFF}, std::uint8_t{},
+                             std::uint8_t{}>(groov::get_address<reg>(), v) |
+    async::sync_wait());
 }
 
 template <stdx::ct_string P, stdx::ct_string R, class G>
-auto get_reg8(G g) -> std::uint8_t {
+auto get_reg8(G /*g*/) -> std::uint8_t {
   using reg = decltype(G::resolve(clk::reg_path<G, P, R>{}));
-  if constexpr (std::same_as<typename G::bus_t, groov::mmio_bus<>>) {
-    return *reinterpret_cast<std::uint8_t volatile *>(
-      groov::get_address<reg>());
-  } else {
-    return static_cast<std::uint8_t>(get_reg<P, R>(g));
-  }
+  auto r    = G::bus_t::template read<reg::name, std::uint8_t{0xFF}>(
+                groov::get_address<reg>()) |
+              async::sync_wait();
+  return stdx::get<0>(*r);
 }
 
 template <stdx::ct_string P, stdx::ct_string R, stdx::ct_string F, class G>
