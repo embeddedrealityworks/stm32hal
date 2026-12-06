@@ -2,9 +2,13 @@
 // themselves, SWSTART ends a conversion at once with a code per channel.
 #include <hal/platform/adc.hpp>
 
+#include <hal/platform/dma.hpp>
+
 #include <boost/ut.hpp>
 
 #include <cstdint>
+#include <span>
+#include <type_traits>
 
 using boost::ut::expect;
 using boost::ut::operator""_test;
@@ -39,9 +43,74 @@ void hardware() {
     }
   };
 }
+// The stream's handler: keeps what each consume() got.
+struct pots {
+  static inline std::uint32_t calls = 0;
+  static inline std::uint16_t first = 0, last = 0;
+  static void consume(std::span<hal::frame<std::uint16_t, 3> const> half) {
+    ++calls;
+    first = half.front().ch[0];
+    last  = half.back().ch[2];
+  }
+};
 } // namespace
 
+// A template: on F1 (no circular DMA yet) the body is never instantiated.
+template <bool F1>
+void stream_tests() {
+  if constexpr (not F1) {
+    // Dependent on F1, so F1 never instantiates it (F4: ADC1 is DMA2 stream 0).
+    using dma_t = std::conditional_t<F1, void, hal::dma<mcu::dma2, 0, 0>>;
+    using scan  = hal::adc_scan<mcu::adc1,
+                                {.channels = 3, .rate = 100 * Hz, .order = {0, 17, 5}, .frames = 2},
+                                pots, dma_t>;
+    static_assert(hal::adc_stream<scan>);
+    auto const dma = [](auto r) { return mock::address(mcu::dma2, r); };
+    auto const tim = [](auto r) { return mock::address(mcu::tim3, r); };
+
+    "stream: sequence, TIM3 TRGO trigger, DMA circular from DR"_test = [&] {
+      hardware();
+      scan::start();
+      expect(mock::regs[addr("sqr1"_r)] == 2U << 20U);
+      expect(mock::regs[addr("sqr3"_r)] == (0U | 17U << 5U | 5U << 10U));
+      expect((mock::regs[addr("cr1"_r)] & (1U << 8U)) != 0U); // SCAN
+      auto const cr2 = mock::regs[addr("cr2"_r)];
+      expect(((cr2 >> 24U) & 0xFU) == 8U); // EXTSEL TIM3 TRGO
+      expect(((cr2 >> 28U) & 3U) == 1U);   // EXTEN rising
+      expect((cr2 & (3U << 8U)) == 3U << 8U); // DMA, DDS
+      expect(mock::regs[dma("s0par"_r)] == addr("dr"_r));
+      expect(mock::regs[dma("s0ndtr"_r)] == 12U); // 2 halves x 2 scans x 3
+      // Channel 0, 16-bit both sides, memory increment, circular, to memory,
+      // TCIE, HTIE, enabled.
+      expect(mock::regs[dma("s0cr"_r)] ==
+             (1U << 13U | 1U << 11U | 1U << 10U | 1U << 8U | 1U << 4U | 1U << 3U | 1U));
+      expect(mock::regs[tim("cr2"_r)] == 0x20U); // TRGO on update
+      expect(mock::regs[tim("cr1"_r)] == 1U);
+    };
+
+    "stream: each finished half goes to consume"_test = [&] {
+      hardware();
+      pots::calls = 0;
+      scan::start();
+      for (std::uint16_t i = 0; i < scan::buffer.size(); ++i) {
+        scan::buffer[i].ch = {static_cast<std::uint16_t>(10 * i), 0, static_cast<std::uint16_t>(10 * i + 2)};
+      }
+      mock::regs[dma("lisr"_r)] = 0x10U; // stream 0 HTIF
+      scan::on_half();
+      expect(pots::calls == 1U and pots::first == 0U and pots::last == 12U);
+      mock::regs[dma("lisr"_r)] = 0x20U; // TCIF
+      scan::on_half();
+      expect(pots::calls == 2U and pots::first == 20U and pots::last == 32U);
+      scan::stop();
+      expect(mock::regs[tim("cr1"_r)] == 0U);
+      expect(not scan::running());
+    };
+  }
+}
+
 auto main() -> int {
+  stream_tests<adc_t::f1>();
+
   "init sets the prescaler, sample times and calibrates"_test = [] {
     hardware();
     expect(adc_t::init().has_value());

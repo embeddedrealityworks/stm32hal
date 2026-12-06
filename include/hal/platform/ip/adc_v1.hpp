@@ -4,15 +4,23 @@
 /// ADC with SR/CR1/CR2/SQR (F1, F2, F4), 12 bits, one software-started
 /// conversion at a time, timeouts on hal::clock. F1 calibrates at init and
 /// has its prescaler in RCC CFGR; F2/F4 have it in the ADC common block.
-/// With a DMA channel, scan() converts up to 16 channels in one sequence.
+/// With a DMA channel, scan() converts up to 16 channels in one sequence;
+/// adc_scan_v1 scans continuously on a timer into a circular buffer.
 #include <hal/adc.hpp>
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/interrupt.hpp>
 #include <hal/platform/ip/dma_v1.hpp>
+#include <hal/platform/ip/tim_v1.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 
 #include <stm32/mcu.hpp>
 
+#include <cib/cib.hpp>
+#include <flow/flow.hpp>
+#include <stdx/ct_string.hpp>
+
+#include <array>
 #include <cstdint>
 #include <span>
 #include <type_traits>
@@ -176,6 +184,95 @@ struct adc_v1 : adc_base {
     detail::set_reg<"adc", "sqr1">(G, 0);
     return r;
   }
+};
+
+/// Continuous scans (hal::adc_stream, F2/F4/F7): TIM3's update event (TRGO)
+/// starts each scan of C.order, the DMA moves the codes round a circular
+/// buffer, and the stream's interrupt hands each finished half to
+/// Handler::consume.
+///
+/// shortcut: TIM3 TRGO is the only trigger and DMA streams the only DMA
+/// (dma_v1 has no circular mode yet); pick the trigger when two scans need
+/// different timers, add F1 with dma_v1 circular.
+/// @tparam G the instance (F4: ADC1 is DMA2 stream 0 or 4, channel 0).
+/// @tparam C channels, order, rate, scans per half.
+/// @tparam Handler a stream_sink of frame_type.
+/// @tparam Dma the ADC's DMA stream.
+template <auto G, adc_scan_config C, typename Handler, typename Dma>
+struct adc_scan_v1 {
+  static constexpr adc_scan_config settings = C;           ///< The scan settings (hal::adc_stream).
+  using frame_type = frame<std::uint16_t, C.channels>;    ///< One scan's codes, in order.
+  using trigger    = periodic_v1<mcu::tim3, C.rate>;      ///< Paces the scans.
+
+  static_assert(not detail::has_field<"adc", "cr2", "cal", G>,
+                "hal: ADC stream on F1 needs dma_v1 circular mode (not yet)");
+  static_assert(requires { Dma::irq_name; }, "hal: ADC stream needs a DMA stream (hal::dma<G, stream, channel>)");
+  static_assert(C.channels >= 1 and C.channels <= 16, "hal: ADC scan of 1 to 16 channels");
+  static_assert(stream_sink<Handler, frame_type>,
+                "hal: Handler needs static void consume(std::span<frame_type const>)");
+
+  /// The two halves the DMA fills round, scan by scan.
+  alignas(4) static inline std::array<frame_type, 2 * C.frames> buffer{};
+  static constexpr auto items = sizeof(buffer) / 2; ///< Halfwords in buffer.
+  static_assert(items <= 0xFFFF, "hal: ADC scan buffer over 65535 codes");
+
+  /// The ADC (init as adc_v1), the sequence, DMA circular, then the timer.
+  static void start() {
+    static_cast<void>(adc_v1<G, adc_config{}, Dma>::init());
+    std::uint32_t sqr[3] = {(C.channels - 1U) << 20U, 0, 0};
+    for (std::uint32_t i = 0; i < C.channels; ++i) {
+      sqr[2 - i / 6] |= (C.order[i] & 0x1FU) << (5U * (i % 6));
+    }
+    detail::set_reg<"adc", "sqr1">(G, sqr[0]);
+    detail::set_reg<"adc", "sqr2">(G, sqr[1]);
+    detail::set_reg<"adc", "sqr3">(G, sqr[2]);
+    detail::set<"adc", "cr1">(G, detail::value<"scan">{1});
+    Dma::template start_circular<2>(DmaDir::to_memory, detail::reg_address<"adc", "dr">(G),
+                                    buffer.data(), static_cast<std::uint16_t>(items));
+    // DDS: requests go on after the last one (circular); EXTSEL 8 TIM3 TRGO,
+    // EXTEN rising.
+    detail::set<"adc", "cr2">(G, detail::value<"dma">{1}, detail::value<"dds">{1},
+                              detail::value<"extsel">{8}, detail::value<"exten">{1});
+    trigger::start();
+  }
+
+  /// The timer, the requests and the DMA off.
+  static void stop() {
+    trigger::stop();
+    detail::set<"adc", "cr2">(G, detail::value<"exten">{0}, detail::value<"dma">{0},
+                              detail::value<"dds">{0});
+    Dma::stop();
+  }
+
+  /// Whether the DMA is moving codes.
+  static auto running() -> bool { return Dma::running(); }
+
+  /// What the interrupt does: hand the half just filled to the handler.
+  static void on_half() {
+    if (auto const h = Dma::take_half(); h >= 0) {
+      Handler::consume(std::span<frame_type const>{buffer.data() + h * C.frames, C.frames});
+    }
+  }
+
+  static constexpr auto name = decltype(G)::name; ///< The instance name, e.g. "adc1".
+
+  /// The DMA interrupt's flow. Unlogged: it runs every half buffer.
+  struct irq_flow : flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_scan"},
+                                  flow::log_policies::none> {};
+
+  static constexpr std::size_t irq_priority = 8; ///< Mid-range of 0 to 15.
+
+  /// The DMA stream's interrupt, for hal::interrupts.
+  using irq = interrupt::irq<Dma::irq_name, device_irq<Dma::irq_name>, irq_priority,
+                             interrupt::no_field_t, interrupt::policies<>, irq_flow>;
+
+  /// irq_flow's step: on_half().
+  static constexpr auto on_irq =
+    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_half"}>([] { on_half(); });
+
+  /// Its cib configuration: the flow and its step.
+  constexpr static auto config =
+    cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
 };
 
 } // namespace ip

@@ -38,4 +38,26 @@ namespace detail {
 template <auto G, adc_config C = adc_config{}, typename Dma = no_dma>
 struct adc : decltype(detail::select_adc<G, C, Dma>()) {};
 
+/// Continuous timer-paced scans into a circular buffer (ip::adc_scan_v1,
+/// F2/F4/F7), a hal::adc_stream and a cib component; list its irq in
+/// hal::interrupts. TIM3 paces it.
+/// @code
+/// struct pots { static void consume(std::span<hal::frame<std::uint16_t, 2> const>); };
+/// using scan = hal::adc_scan<mcu::adc1, {.channels = 2, .rate = 100 * Hz, .order = {0, 1}},
+///                            pots, hal::dma<mcu::dma2, 0, 0>>;
+/// @endcode
+/// @tparam G the instance.
+/// @tparam C channels, order, rate, scans per half.
+/// @tparam Handler a stream_sink of its frame_type.
+/// @tparam Dma the ADC's DMA stream.
+template <auto G, adc_scan_config C, typename Handler, typename Dma>
+struct adc_scan : decltype([] {
+  if constexpr (detail::has_reg<"adc", "sr", G>) {
+    return ip::adc_scan_v1<G, C, Handler, Dma>{};
+  } else {
+    static_assert(detail::group<G>, "hal: ADC not in the stm32 peripherals option");
+    static_assert(!detail::group<G>, "hal: ADC stream on this ADC IP not implemented yet");
+  }
+}()) {};
+
 } // namespace erworks::hal

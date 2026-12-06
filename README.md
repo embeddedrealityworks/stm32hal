@@ -160,6 +160,57 @@ out::start();   // after the pins (AF5 on the F411's PB10, PB12, PB15)
 SYSCLK must come from the PLL (PLLI2S shares its input). Host test:
 `i2s` with `spi2` in `stm32_peripherals`.
 
+## Timers
+
+`<hal/platform/timer.hpp>`: one timer (TIMx with capture/compare channels,
+F1, F3, F4) in one role, channels 1 to 4, PSC and ARR picked at compile
+time from the timer clock (`timer_hz<G>`: the APB clock, doubled when its
+prescaler isn't 1). The app sets the pins (alternate function).
+
+```cpp
+using led  = hal::pwm<mcu::tim2, {.frequency = 1'000 * Hz}>;   // hal::pwm_output
+led::init();  led::duty(1, 250);                               // CH1 25 %
+using half = hal::bridge<mcu::tim1, {.dead_time_ns = 500}>;    // CHx + CHxN
+half::init(); half::duty(1, 500); half::outputs(true);
+using knob = hal::encoder<mcu::tim4, {.filter = 6}>;           // 4 counts a detent
+knob::init(); auto n = knob::count();
+using shot = hal::pulse_out<mcu::tim3>;                        // one pulse, CH1
+shot::init(150); shot::fire();                                 // 150 us
+using tick = hal::periodic<mcu::tim3, 100 * Hz>;               // and TRGO
+tick::start(); tick::wait(20 * ms);
+```
+
+Host test: `tim` with `tim1` and `tim3` in `stm32_peripherals`.
+
+## Pin interrupts
+
+`hal::pin_irq<Pin, Edge>` (`<hal/platform/exti.hpp>`) is a pin's EXTI line,
+polled: `enable()`, `disable()`, `wait(timeout)` (0 ms only looks). One pin
+per line number (PA13 and PC13 share line 13). Add `exti` and `afio` (F1)
+or `syscfg` to `stm32_peripherals`; the stm32 subproject names the EXTICR
+block `mcu::exticr`.
+
+```cpp
+constexpr hal::pin<mcu::gpioc, 13> button{};
+using press = hal::pin_irq<button, hal::Edge::falling>;
+press::enable();
+if (press::wait(0 * ms)) { /* pressed since the last look */ }
+```
+
+## ADC stream
+
+`hal::adc_scan<G, {channels, rate, order, frames}, Handler, Dma>` scans
+`order` on every TIM3 update (TRGO) into a circular DMA buffer and calls
+`Handler::consume(half)` for each finished half (F2/F4/F7). A cib
+component; list its `irq` in `hal::interrupts`.
+
+```cpp
+struct pots { static void consume(std::span<hal::frame<std::uint16_t, 2> const>); };
+using scan = hal::adc_scan<mcu::adc1, {.channels = 2, .rate = 100 * Hz, .order = {0, 1}},
+                           pots, hal::dma<mcu::dma2, 0, 0>>;
+scan::start();
+```
+
 ## API reference
 
 The headers carry Doxygen comments: in a stm32hal build directory,

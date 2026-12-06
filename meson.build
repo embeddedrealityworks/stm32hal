@@ -63,6 +63,8 @@ host_tests = {
   'i2s': ['spi2', ['f2', 'f4', 'f7']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
   'tsc': ['tsc', []],
+  'tim': ['tim3', []],    # and tim1 (advanced)
+  'exti': ['exti', []],
   'watchdog': ['iwdg', []], # and wwdg
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)

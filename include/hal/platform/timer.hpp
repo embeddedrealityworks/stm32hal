@@ -1,0 +1,68 @@
+#pragma once
+
+/// @file
+/// Timers in their roles, picked by the registers the instance has (TIMx
+/// with CCMR: ip/tim_v1.hpp, F1, F3, F4). Channels are 1 to 4; the app sets
+/// the pins (alternate function) and calls init() or start().
+///
+/// @code
+/// using led = hal::pwm<mcu::tim2, {.frequency = 1'000 * Hz}>;
+/// led::init();  led::duty(1, 250);                   // CH1 at 25 %
+/// using knob = hal::encoder<mcu::tim4, {.filter = 6}>;
+/// knob::init(); auto n = knob::count();
+/// using tick = hal::periodic<mcu::tim3, 100 * Hz>;   // also an ADC trigger
+/// tick::start(); tick::wait(20 * ms);
+/// @endcode
+#include <hal/platform/ip/tim_v1.hpp>
+
+namespace erworks::hal {
+
+namespace detail {
+  template <auto G>
+  constexpr void check_timer() {
+    static_assert(group<G>, "hal: timer not in the stm32 peripherals option");
+    static_assert(has_reg<"tim", "ccmr1_output", G>,
+                  "hal: this timer has no capture/compare channels (TIM6/7) or its IP is not implemented");
+  }
+} // namespace detail
+
+/// PWM on channels 1 to 4 (ip::pwm_v1), a hal::pwm_output.
+/// @tparam G the timer instance.
+/// @tparam C frequency, polarity.
+template <auto G, pwm_config C = pwm_config{}>
+struct pwm : ip::pwm_v1<G, C> {
+  static_assert((detail::check_timer<G>(), true));
+};
+
+/// Complementary PWM with dead time (ip::bridge_v1), a hal::complementary_pwm.
+/// @tparam G an advanced timer.
+/// @tparam C frequency, dead time.
+template <auto G, complementary_config C = complementary_config{}>
+struct bridge : ip::bridge_v1<G, C> {
+  static_assert((detail::check_timer<G>(), true));
+};
+
+/// A quadrature encoder on channels 1 and 2 (ip::encoder_v1), a hal::quadrature_encoder.
+/// @tparam G the timer instance.
+/// @tparam C direction, filter.
+template <auto G, encoder_config C = encoder_config{}>
+struct encoder : ip::encoder_v1<G, C> {
+  static_assert((detail::check_timer<G>(), true));
+};
+
+/// One pulse on channel 1 (ip::pulse_out_v1), a hal::one_pulse.
+/// @tparam G the timer instance.
+template <auto G>
+struct pulse_out : ip::pulse_out_v1<G> {
+  static_assert((detail::check_timer<G>(), true));
+};
+
+/// An update event at Rate, also on TRGO (ip::periodic_v1), a hal::periodic_timer.
+/// @tparam G the timer instance.
+/// @tparam Rate updates per second.
+template <auto G, hertz_t Rate>
+struct periodic : ip::periodic_v1<G, Rate> {
+  static_assert((detail::check_timer<G>(), true));
+};
+
+} // namespace erworks::hal

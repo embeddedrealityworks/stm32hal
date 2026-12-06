@@ -42,7 +42,8 @@ namespace detail {
   }();
 
   /// <name>en, and the F1 spellings: GPIO ports are iop<x>en, the single CAN
-  /// is canen; F3 ADC pairs share one bit (adc12en, adc34en); F3's usb_fs is usben.
+  /// is canen; F3 ADC pairs share one bit (adc12en, adc34en); F3's usb_fs is usben,
+  /// its syscfg_comp_opamp syscfgen.
   template <stdx::ct_string Name>
   constexpr auto enable_names() {
     constexpr std::string_view n{Name};
@@ -60,6 +61,8 @@ namespace detail {
       return std::pair{en, stdx::ct_string{"adc34en"}};
     } else if constexpr (n == "usb_fs") {
       return std::pair{en, stdx::ct_string{"usben"}};
+    } else if constexpr (n.starts_with("syscfg_")) {
+      return std::pair{en, stdx::ct_string{"syscfgen"}};
     } else {
       return std::pair{en, en};
     }
@@ -128,6 +131,23 @@ constexpr std::uint32_t bus_hz = [] {
   default:
     return std::uint32_t{clocks::hclk_hz};
   }
+}();
+
+} // namespace erworks::hal
+
+namespace erworks::hal {
+
+/// Frequency of the timer clock of G: its APB clock, doubled when that APB's
+/// prescaler isn't 1 (RM: "TIMxCLK = 2 x PCLKx" then).
+/// @tparam G the timer instance.
+template <auto G>
+constexpr std::uint32_t timer_hz = [] {
+  using clocks  = mcu::config::clocks;
+  auto const bus = detail::enable_of<G>.bus;
+  auto const div = bus == detail::Bus::apb1 ? clocks::apb1_div
+                   : bus == detail::Bus::apb2 ? clocks::apb2_div
+                                              : 1U;
+  return div == 1 ? bus_hz<G> : 2 * bus_hz<G>;
 }();
 
 } // namespace erworks::hal
