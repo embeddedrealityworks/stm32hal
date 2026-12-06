@@ -40,6 +40,9 @@ struct usart_v1 : serial_base<clock> {
   static constexpr bool          isr  = detail::has_reg<"usart", "isr", G>; ///< The ISR/TDR/RDR layout.
   /// BRR holds clk / baud as mantissa.fraction in sixteenths.
   static constexpr std::uint32_t brr  = (clk + baud / 2) / baud;
+  static_assert(C.data_bits == 8 and C.parity == parity::none and C.stop == stop_bits::one and
+                  C.mode == serial_mode::uart,
+                "hal: usart_v1 does 8N1 UART only so far (serial_config's other fields: M22)");
   static_assert(brr >= 16 and brr <= 0xFFFF,
                 "hal: baud rate out of range for the bus clock");
   static_assert((clk / brr > baud ? clk / brr - baud : baud - clk / brr) * 100 <
