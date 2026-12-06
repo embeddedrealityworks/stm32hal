@@ -62,6 +62,52 @@ struct dma_v2 {
                                     1U << 10U | to_p << 6U | 1U);
   }
 
+  /// Starts moving n items round and round between periph and mem until
+  /// stop(), raising the stream's interrupt at the half (HTIF) and the end
+  /// (TCIF) of mem; take_half() says which.
+  /// @tparam Size bytes per item: 1, 2 or 4.
+  /// @param dir the direction.
+  /// @param periph the peripheral register's bus address.
+  /// @param mem the buffer, two halves; it must outlive the transfer.
+  /// @param n items in the whole buffer, even, 2 to 65534.
+  template <unsigned Size>
+  static void start_circular(DmaDir dir, std::uint32_t periph, void const *mem,
+                             std::uint16_t n) {
+    start<Size>(dir, periph, mem, n);
+    // CIRC, TCIE, HTIE on top of start()'s; EN stays set.
+    detail::set_reg<"dma", cr>(G, detail::get_reg<"dma", cr>(G) | 1U << 8U |
+                                    1U << 4U | 1U << 3U);
+  }
+
+  /// The half of a circular buffer the stream has just finished, from its
+  /// interrupt: 0 (HTIF), 1 (TCIF) or -1 (neither); clears the flag. A
+  /// transfer error (TEIF) stops the stream and gives -1.
+  /// @return the finished half, or -1.
+  static auto take_half() -> int {
+    auto const isr = isr_bits();
+    if ((isr & 8U) != 0) {
+      stop();
+      return -1;
+    }
+    // Both set: the irq ran late; the second half (TCIF) is the newer one.
+    if ((isr & 0x20U) != 0) {
+      clear_flags(0x20U | 0x10U);
+      return 1;
+    }
+    if ((isr & 0x10U) != 0) {
+      clear_flags(0x10U);
+      return 0;
+    }
+    return -1;
+  }
+
+  /// Whether the stream is moving.
+  static auto running() -> bool { return detail::get<"dma", cr, "en">(G) != 0; }
+
+  /// The stream's interrupt name, as the part's vector table spells it ("dma1_stream4").
+  static constexpr auto irq_name =
+    stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_stream"} + detail::num<N>;
+
   /// Until the last item has moved; then the stream is off. FEIF and DMEIF
   /// are not errors in direct mode: the stream goes on.
   /// @param timeout for the rest of the transfer.
@@ -92,11 +138,13 @@ struct dma_v2 {
   }
 
 private:
-  static void clear() {
+  static void clear() { clear_flags(0x3DU); }
+
+  static void clear_flags(std::uint32_t f) {
     if constexpr (not high) {
-      detail::set_reg<"dma", "lifcr">(G, 0x3DU << shift);
+      detail::set_reg<"dma", "lifcr">(G, f << shift);
     } else {
-      detail::set_reg<"dma", "hifcr">(G, 0x3DU << shift);
+      detail::set_reg<"dma", "hifcr">(G, f << shift);
     }
   }
 

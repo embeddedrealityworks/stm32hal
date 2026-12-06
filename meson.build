@@ -60,6 +60,7 @@ host_tests = {
   'dac': ['dac', []],
   'dma': ['dma1', []],
   'i2c_v2': ['i2c1', ['f0', 'f3']],
+  'i2s': ['spi2', ['f2', 'f4', 'f7']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
   'tsc': ['tsc', []],
   'watchdog': ['iwdg', []], # and wwdg

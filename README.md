@@ -141,6 +141,25 @@ auto r = adc1_t::scan(ch, codes, 2 * ms);  // then adc1_t{}.to_millivolts(codes[
 `hal::spi` sends writes without a read by DMA (reads stay polled);
 `hal::adc` v1 scans up to 16 channels. Add `dma` to `stm32_peripherals`.
 
+## Audio
+
+`hal::audio_out<G, C, Handler, Dma>` is SPI in I2S mode (F2, F4, F7), a
+`hal::audio_port`: transmit, the MCU driving the clocks, PLLI2S and the
+prescaler picked at compile time for `C.rate` (within 0.1% or an error). A
+circular DMA v2 buffer of two halves; the stream's interrupt calls
+`Handler::render(half)` for the one just sent. List the port as a cib
+component and its `irq` in `hal::interrupts`:
+
+```cpp
+struct sine { static void render(std::span<hal::frame<std::int32_t, 2>>); };
+using out = hal::audio_out<mcu::spi2, {.rate = 48'000 * Hz, .bits = 24, .mclk = false},
+                           sine, hal::dma<mcu::dma1, 4, 0>>;       // F4 SPI2 TX
+out::start();   // after the pins (AF5 on the F411's PB10, PB12, PB15)
+```
+
+SYSCLK must come from the PLL (PLLI2S shares its input). Host test:
+`i2s` with `spi2` in `stm32_peripherals`.
+
 ## API reference
 
 The headers carry Doxygen comments: in a stm32hal build directory,
