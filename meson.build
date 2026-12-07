@@ -81,7 +81,7 @@ host_tests = {
   'spi_fifo': ['spi1', ['f0', 'f3']],
   'tsc': ['tsc', []],
   'tim': ['tim3', []],    # and tim1 (advanced)
-  'exti': ['exti', []],
+  'exti': ['exti', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g4', 'h7', 'l0', 'l1', 'l4', 'l5', 'wb', 'wl']], # shortcut: G0/C0/U0 keep EXTICR in EXTI: pin_irq lacks it
   'watchdog': ['iwdg', []], # and wwdg
   'flash': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4']],
   'crc': ['crc', []],
@@ -96,6 +96,7 @@ host_tests = {
   'otg_fs': ['otg_fs_global', []],
   'sd': ['sdio', []],
   'flash_v2': ['flash', ['c0', 'g0', 'g4', 'l4', 'u0', 'wb', 'wl']],
+  'adc_families': ['adc|adc1', ['c0', 'g0', 'g4', 'l4', 'u0', 'wb']],
   'pwr_v2': ['exti', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'wb', 'wl']],
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)

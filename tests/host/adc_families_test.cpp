@@ -1,0 +1,127 @@
+// ADC v2 (CFGR1/CHSELR: C0, G0, U0...) or v3 with deep power-down (G4,
+// L4, WB), whichever the part's HOST_INSTANCE has, on mock registers. Hooks
+// play the hardware: calibration ends at once, ADEN sets ADRDY, a CHSELR
+// write sets CCRDY, ADSTART ends a conversion with a code per channel.
+#include <hal/platform/adc.hpp>
+
+#include <boost/ut.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <vector>
+
+using boost::ut::expect;
+using boost::ut::operator""_test;
+namespace hal = erworks::hal;
+namespace d   = erworks::hal::detail;
+using namespace hal::units;
+
+namespace erworks::hal::detail {
+std::uint32_t volatile ms_ticks{};
+} // namespace erworks::hal::detail
+
+namespace {
+constexpr auto g = mcu::HOST_INSTANCE;
+using adc        = hal::adc<g>;
+static_assert(hal::adc_device<adc>);
+constexpr bool v2 = std::derived_from<adc, hal::ip::adc_v2<g, hal::adc_config{}>>;
+static_assert(v2 or std::derived_from<adc, hal::ip::adc_v3<g, hal::adc_config{}>>);
+
+template <stdx::ct_string R, auto G = g>
+auto addr() {
+  return d::clk::reg_address<decltype(G), "adc", R>;
+}
+auto stores(std::uintptr_t a) {
+  std::vector<std::uint32_t> v;
+  for (auto const &x : mock::log) {
+    if (x.store and x.address == a) {
+      v.push_back(x.value);
+    }
+  }
+  return v;
+}
+
+constexpr std::uint32_t aden = 1U << 0, adstart = 1U << 2, adcal = 1U << 31, deeppwd = 1U << 29;
+constexpr std::uint32_t adrdy = 1U << 0, eoc = 1U << 2, ccrdy = 1U << 13;
+
+// The channel a conversion was started on: v2 from CHSELR's bitmap, v3 from SQR1's SQ1.
+template <bool V2>
+auto channel() -> unsigned {
+  if constexpr (V2) {
+    auto const m = mock::regs[addr<hal::ip::adc_v2_detail::chselr<g>>()];
+    return m == 0 ? 99U : static_cast<unsigned>(__builtin_ctz(m));
+  } else {
+    return (mock::regs[addr<"sqr1">()] >> 6) & 0x1FU;
+  }
+}
+
+void hardware() {
+  mock::reset();
+  if constexpr (not v2) {
+    mock::regs[addr<"cr">()] = deeppwd | 0U; // the reset value: deep power-down
+  }
+  mock::on_store[addr<"cr">()] = [](std::uint32_t &cr) {
+    cr &= ~adcal;
+    if ((cr & aden) != 0) {
+      mock::regs[addr<"isr">()] |= adrdy;
+    }
+    if ((cr & adstart) != 0) {
+      cr &= ~adstart;
+      mock::regs[addr<"isr">()] |= eoc;
+      mock::regs[addr<"dr">()] = 100U + channel<v2>();
+    }
+  };
+  if constexpr (v2) {
+    mock::on_store[addr<hal::ip::adc_v2_detail::chselr<g>>()] = [](std::uint32_t &) {
+      mock::regs[addr<"isr">()] |= ccrdy;
+    };
+  }
+}
+
+template <typename A>
+void init_regs() {
+  if constexpr (v2) {
+    expect(mock::regs[addr<"cfgr2">()] == A::ckmode and mock::regs[addr<"smpr">()] == 7U);
+    expect((mock::regs[addr<"ccr">()] & (A::tsen | A::vrefen)) == (A::tsen | A::vrefen));
+    auto const reg = A::regulator ? A::advregen : 0U;
+    auto const cr  = stores(addr<"cr">());
+    expect(std::find(cr.begin(), cr.end(), reg | adcal) != cr.end());
+    expect(cr.back() == (reg | aden));
+  } else {
+    expect(A::deep_power_down and A::ckmode == 3U);
+    auto const cr = stores(addr<"cr">());
+    expect(not cr.empty() and (cr.front() & deeppwd) == 0U); // out of deep power-down first
+    expect((mock::regs[addr<"cr">()] & deeppwd) == 0U);
+  }
+  expect((mock::regs[addr<"isr">()] & adrdy) == 0U); // cleared after the enable
+}
+} // namespace
+
+auto main() -> int {
+  "init: regulator, calibration, enable"_test = [] {
+    hardware();
+    expect(adc::init().has_value());
+    init_regs<adc>();
+  };
+
+  "convert: the channel selected, started, the code read"_test = [] {
+    hardware();
+    expect(adc::init().has_value());
+    auto const c = adc::convert(5, 10 * ms);
+    expect(c.has_value() and *c == 105U);
+    if constexpr (v2) {
+      expect(mock::regs[addr<hal::ip::adc_v2_detail::chselr<g>>()] == 1U << 5);
+      if constexpr (adc::acknowledged) {
+        expect((mock::regs[addr<"isr">()] & ccrdy) == 0U); // CCRDY cleared
+      }
+    }
+    expect(adc::convert(9, 10 * ms).value() == 109U);
+  };
+
+  "no end of conversion: timeout"_test = [] {
+    hardware();
+    expect(adc::init().has_value());
+    mock::on_store.erase(addr<"cr">());
+    expect(adc::convert(1, 0 * ms).error() == hal::Error::timeout);
+  };
+}
