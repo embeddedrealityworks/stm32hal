@@ -46,7 +46,9 @@ struct adc_v3 : adc_base {
     static_assert(detail::group<mcu::adc_common>,
                   "hal: no ADC common block on this part");
     enable_clock<G>();
-    detail::set<"adc", "ccr">(mcu::adc_common, detail::value<"ckmode">{ckmode});
+    // shortcut: the temperature sensor and VREFINT always on, as on ADC v1.
+    detail::set<"adc", "ccr">(mcu::adc_common, detail::value<"ckmode">{ckmode},
+                              detail::value<"tsen">{1}, detail::value<"vrefen">{1});
     // ADVREGEN: reset 10 (off), through 00 to 01 (on).
     detail::set<"adc", "cr">(G, detail::value<"advregen">{0});
     detail::set<"adc", "cr">(G, detail::value<"advregen">{1});
@@ -77,8 +79,8 @@ struct adc_v3 : adc_base {
   }
 
   /// One software-started conversion.
-  /// @param channel 1 to 18; 16 and up are internal (temperature, VBAT,
-  /// VREFINT) and need their enable bit in the common block.
+  /// @param channel 1 to 18; 16 and up are internal (temperature on ADC1
+  /// only, VBAT, VREFINT); init() turns the temperature sensor and VREFINT on.
   /// @param timeout for the conversion.
   /// @return the 12-bit code, or Error::timeout.
   static auto convert(unsigned channel, milliseconds timeout)
