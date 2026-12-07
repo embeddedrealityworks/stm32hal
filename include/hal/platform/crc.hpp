@@ -5,7 +5,7 @@
 /// (F1/F2/F4 have no others; F0/F3/F7/L4 keep their defaults): CRC-32 poly
 /// 0x04C11DB7, init 0xFFFFFFFF, 32-bit little-endian words MSB first, no
 /// reflection, no final XOR. A tail under 4 bytes is padded with 0xFF, as
-/// fwupdate::soft_crc does.
+/// hal::soft_crc does.
 ///
 /// @code
 /// using crc = hal::crc<mcu::crc>;   // "crc" in stm32_peripherals
