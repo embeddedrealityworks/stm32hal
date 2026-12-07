@@ -69,13 +69,19 @@ constexpr irq_num_t device_irq = [] {
   constexpr std::string_view n{Name};
   constexpr auto             exact = std::ranges::find(
     detail::device_irqs, n, &detail::irq_entry::name);
-  constexpr auto it =
+  constexpr auto prefixed =
     exact != std::end(detail::device_irqs)
       ? exact
       : std::ranges::find_if(detail::device_irqs, [&](auto const &e) {
           std::string_view const s{e.name};
           return s.starts_with(n) and s.size() > n.size() and s[n.size()] == '_';
         });
+  // The name without its number: G4's LPUART1 interrupt is "lpuart".
+  constexpr auto stem = n.substr(0, n.find_last_not_of("0123456789") + 1);
+  constexpr auto it =
+    prefixed != std::end(detail::device_irqs)
+      ? prefixed
+      : std::ranges::find(detail::device_irqs, stem, &detail::irq_entry::name);
   static_assert(it != std::end(detail::device_irqs),
                 "hal: no IRQ of this name on the part");
   return irq_num_t{16U + it->number};

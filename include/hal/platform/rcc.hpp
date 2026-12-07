@@ -74,6 +74,10 @@ namespace detail {
     }
   }
 
+  /// The third try: the name without its number (L4's adc1 is adcen).
+  template <stdx::ct_string Name>
+  constexpr auto stem_en = clk::stem_name<Name> + stdx::ct_string{"en"};
+
   template <stdx::ct_string Name, int Reg = 0>
   constexpr auto find_enable() -> enable_bit {
     if constexpr (Reg == std::size(enable_regs)) {
@@ -86,6 +90,8 @@ namespace detail {
       } else if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>,
                                           names.second>) {
         return {enable_buses[Reg], Reg, 1};
+      } else if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>, stem_en<Name>>) {
+        return {enable_buses[Reg], Reg, 2};
       } else {
         return find_enable<Name, Reg + 1>();
       }
@@ -126,8 +132,10 @@ void enable_clock() {
   constexpr auto field = [&] {
     if constexpr (e.field == 0) {
       return names.first;
-    } else {
+    } else if constexpr (e.field == 1) {
       return names.second;
+    } else {
+      return detail::stem_en<decltype(G)::name>;
     }
   }();
   detail::set<"rcc", reg>(mcu::rcc, detail::value<field>{1});

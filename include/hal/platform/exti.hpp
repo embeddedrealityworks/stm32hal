@@ -44,10 +44,17 @@ namespace detail {
 
   /// EXTI register R, or R1 where the part numbers them (F3, G0, G4, L4...;
   /// has_reg sees registers only, so F4's PR.PR1 field doesn't count).
+  /// Dual-core parts give each core its own masks: C1IMR1 (WB, WL), CPUIMR1
+  /// (H7); this core is CPU1.
   template <stdx::ct_string R>
   constexpr auto exti_reg = [] {
-    if constexpr (has_reg<"exti", R + stdx::ct_string{"1"}, mcu::exti>) {
-      return R + stdx::ct_string{"1"};
+    constexpr auto one = R + stdx::ct_string{"1"};
+    if constexpr (has_reg<"exti", one, mcu::exti>) {
+      return one;
+    } else if constexpr (has_reg<"exti", stdx::ct_string{"c1"} + one, mcu::exti>) {
+      return stdx::ct_string{"c1"} + one;
+    } else if constexpr (has_reg<"exti", stdx::ct_string{"cpu"} + one, mcu::exti>) {
+      return stdx::ct_string{"cpu"} + one;
     } else {
       return R;
     }

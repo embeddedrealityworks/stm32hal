@@ -34,7 +34,7 @@ struct pwr_v2 {
   /// @return rtc (the alarm's EXTI line), pin, or none; lines stay pending.
   static auto stop(wake_source w) -> wake_source {
     static_cast<void>(w);
-    enable_clock<G>();
+    if constexpr (detail::has_enable<G>) { enable_clock<G>(); } // WB: PWR always clocked
     auto const cr1 = detail::get_reg<"pwr", "cr1">(G);
     detail::set_reg<"pwr", "scr">(G, wuf);
     detail::set_reg<"pwr", "cr1">(G, (cr1 & ~lpms_mask) | stop_lpms);
@@ -52,7 +52,7 @@ struct pwr_v2 {
   /// internal wake-up line.
   [[noreturn]] static void standby(wake_source w) {
     using namespace pwr_detail;
-    enable_clock<G>();
+    if constexpr (detail::has_enable<G>) { enable_clock<G>(); } // WB: PWR always clocked
     auto cr3 = detail::get_reg<"pwr", "cr3">(G);
     if ((w & wake_source::pin) != wake_source::none) {
       cr3 |= ewup1;
@@ -77,7 +77,7 @@ struct pwr_v2 {
 
   /// This start is a wake from standby; the flag is cleared.
   static auto woke_from_standby() -> bool {
-    enable_clock<G>();
+    if constexpr (detail::has_enable<G>) { enable_clock<G>(); } // WB: PWR always clocked
     if ((detail::get_reg<"pwr", "sr1">(G) & sbf) == 0U) {
       return false;
     }
