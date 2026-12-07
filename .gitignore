@@ -66,9 +66,14 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+__pycache__
 
 # meson subprojects
 subprojects/*
-!subprojects/*.wrap
+!subprojects/compile-time-init-build.wrap
+!subprojects/hal.wrap
+!subprojects/mp-units.wrap
+!subprojects/stm32.wrap
+!subprojects/ut.wrap
 .meson-subproject-wrap-hash.txt
 .DS_Store
