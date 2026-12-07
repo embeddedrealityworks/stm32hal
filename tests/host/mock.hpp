@@ -18,6 +18,7 @@ using mocks = make_test_bus_list<test_bus<Names, mock::bus<Names>>...>;
 
 using test_bus_list = mocks<"rcc",
                             "flash",
+                            "crc",
                             "pwr",
                             "afio",
                             "gpioa",

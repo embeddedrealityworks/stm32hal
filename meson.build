@@ -32,8 +32,24 @@ stm32hal_dep = declare_dependency(
   dependencies: [hal_dep, stm32_dep],
   compile_args: fmt_args,
   link_with: stm32hal_lib,
-  link_args: ['-T' + ld_script.full_path()],
+  # -n: no page alignment, so the ELF headers are not mapped into flash
+  # (behind a bootloader they would land in its sector when a probe loads the ELF).
+  link_args: ['-T' + ld_script.full_path(), '-Wl,-n'],
 )
+
+# The same platform linked into the bootloader's part of flash
+# (stm32_app_offset_kb > 0; a disabler otherwise).
+stm32hal_boot_dep = disabler()
+if app_offset_kb > 0
+  stm32hal_boot_dep = declare_dependency(
+    include_directories: include_directories('include', 'src'),
+    sources: irqs_hpp,
+    dependencies: [hal_dep, stm32_dep],
+    compile_args: fmt_args,
+    link_with: stm32hal_lib,
+    link_args: ['-T' + boot_ld_script.full_path(), '-Wl,-n'],
+  )
+endif
 
 if not meson.is_subproject()
   test('ioc2cross', find_program('python3'), args: files('tests/ioc2cross_test.py'))
@@ -66,6 +82,8 @@ host_tests = {
   'tim': ['tim3', []],    # and tim1 (advanced)
   'exti': ['exti', []],
   'watchdog': ['iwdg', []], # and wwdg
+  'flash': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4']],
+  'crc': ['crc', []],
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
   ut_dep = subproject('ut').get_variable('boostut_dep')

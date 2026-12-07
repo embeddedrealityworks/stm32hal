@@ -124,8 +124,11 @@ struct usart_v1 : serial_base<clock> {
       return std::unexpected((sr & 0b1000U) != 0 ? Error::overrun : Error::bus);
     }
     if ((sr & rxne) != 0) {
-      return static_cast<std::uint8_t>(isr ? detail::get_reg<"usart", "rdr">(G)
-                                           : detail::get_reg<"usart", "dr">(G));
+      if constexpr (isr) {
+        return static_cast<std::uint8_t>(detail::get_reg<"usart", "rdr">(G));
+      } else {
+        return static_cast<std::uint8_t>(detail::get_reg<"usart", "dr">(G));
+      }
     }
     return std::nullopt;
   }

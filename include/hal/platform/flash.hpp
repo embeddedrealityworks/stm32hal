@@ -1,0 +1,42 @@
+#pragma once
+
+/// @file
+/// stm32 implementation of <hal/flash.hpp> for the internal flash, picked by
+/// the registers the instance has:
+///
+/// @code
+/// using flash = hal::flash<mcu::flash, 512>;      // F411: 512 KB, sectors
+/// flash::erase(256 * 1024, 2000 * ms);            // sector 6
+/// flash::program(256 * 1024, bytes, 10 * ms);
+/// @endcode
+///
+/// Addresses count from the start of flash (0, not 0x08000000).
+#include <hal/flash.hpp>
+#include <hal/platform/ip/flash_v1.hpp>
+
+#include <cstdint>
+
+namespace erworks::hal {
+
+namespace detail {
+  template <auto G, std::uint32_t Kb, typename Mem>
+  auto select_flash() {
+    if constexpr (has_reg<"flash", "ar", G>) {
+      return ip::flash_pages<G, Kb, Mem>{};
+    } else if constexpr (has_reg<"flash", "optcr", G>) {
+      return ip::flash_sectors<G, Kb, Mem>{};
+    } else {
+      static_assert(group<G>, "hal: FLASH not in the stm32 instances");
+      static_assert(!group<G>, "hal: this FLASH IP not implemented yet");
+    }
+  }
+} // namespace detail
+
+/// The internal flash: ip::flash_pages (F0/F1/F3) or ip::flash_sectors (F2/F4).
+/// @tparam G the instance (`mcu::flash`).
+/// @tparam Kb the flash size in KB (the cross file's stm32_flash_kb).
+/// @tparam Mem where it is mapped; host tests pass a buffer.
+template <auto G, std::uint32_t Kb, typename Mem = ip::mapped_flash>
+struct flash : decltype(detail::select_flash<G, Kb, Mem>()) {};
+
+} // namespace erworks::hal

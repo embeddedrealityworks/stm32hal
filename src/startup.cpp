@@ -15,6 +15,7 @@ extern "C" std::uint32_t _sdata;
 extern "C" std::uint32_t _edata;
 extern "C" std::uint32_t _sbss;
 extern "C" std::uint32_t _ebss;
+extern "C" std::uint32_t _sisr_vector;
 
 // Forward declaration of functions
 extern auto main() -> int;
@@ -44,6 +45,10 @@ extern "C" void _systick() __attribute__((weak, alias("_default")));
 // manager: hal::interrupts in <hal/platform/interrupt.hpp>.
 
 extern "C" void _reset() {
+  // VTOR: this image's vector table, which is not at 0 behind a bootloader.
+  // ARMv6-M parts without VTOR ignore the write.
+  *reinterpret_cast<std::uint32_t volatile *>(0xE000'ED08U) =
+    static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&_sisr_vector));
   std::copy(&__data_start_flash, &__data_start_flash + (&_edata - &_sdata),
             &_sdata);
   std::fill(&_sbss, &_ebss, 0u);

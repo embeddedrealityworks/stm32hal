@@ -2,7 +2,7 @@ ENTRY(_reset)
 
 MEMORY
 {
-  flash (rx) : ORIGIN = @flash_origin@, LENGTH = @flash_kb@K
+  flash (rx) : ORIGIN = @flash_origin@, LENGTH = @flash_kb@ * 1024
   ram (xrw) : ORIGIN = @ram_origin@, LENGTH = @ram_kb@K
 }
 
