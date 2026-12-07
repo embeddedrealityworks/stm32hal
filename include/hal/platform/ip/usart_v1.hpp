@@ -20,6 +20,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <optional>
 
 namespace erworks::hal::ip {
@@ -41,8 +42,14 @@ struct usart_v1 : serial_base<clock> {
   static constexpr std::uint32_t baud = hz<C.baud>;                         ///< Bit rate.
   static constexpr std::uint32_t clk  = bus_hz<G>;                          ///< The APB clock.
   static constexpr bool          isr  = detail::has_reg<"usart", "isr", G>; ///< The ISR/TDR/RDR layout.
-  /// BRR holds clk / baud as mantissa.fraction in sixteenths.
-  static constexpr std::uint32_t brr  = (clk + baud / 2) / baud;
+  /// LPUART (C0, G0, G4, H5, L4, U5, WB, WL...): BRR is 256 * clk / baud, 20 bits.
+  static constexpr bool low_power = std::string_view{decltype(G)::name}.starts_with("lpuart");
+  /// BRR: clk / baud as mantissa.fraction in sixteenths (oversampling by 16),
+  /// or 256 * clk / baud on an LPUART.
+  static constexpr std::uint32_t brr =
+    low_power ? static_cast<std::uint32_t>((256ULL * clk + baud / 2) / baud) : (clk + baud / 2) / baud;
+  /// The rate BRR gives.
+  static constexpr std::uint32_t actual = low_power ? static_cast<std::uint32_t>(256ULL * clk / brr) : clk / brr;
   /// Bits a frame carries between start and stop: data and parity.
   static constexpr unsigned frame = C.data_bits + (C.parity != parity::none ? 1U : 0U);
   // shortcut: bytes only (try_put/try_get), so no 9 data bits; add 16-bit
@@ -73,10 +80,9 @@ struct usart_v1 : serial_base<clock> {
   /// CR3: HDSEL (3), DEM (14).
   static constexpr std::uint32_t cr3 = (C.mode == serial_mode::half_duplex ? 1U << 3U : 0U) |
                                        (C.mode == serial_mode::rs485 ? 1U << 14U : 0U);
-  static_assert(brr >= 16 and brr <= 0xFFFF,
+  static_assert(low_power ? brr >= 0x300 and brr <= 0xF'FFFF : brr >= 16 and brr <= 0xFFFF,
                 "hal: baud rate out of range for the bus clock");
-  static_assert((clk / brr > baud ? clk / brr - baud : baud - clk / brr) * 100 <
-                  baud * 2,
+  static_assert((actual > baud ? actual - baud : baud - actual) * 100 < baud * 2,
                 "hal: baud rate off by 2% or more at this bus clock");
 
   /// Clock on, BRR, the line settings, transmitter and receiver on, enable.
@@ -92,12 +98,11 @@ struct usart_v1 : serial_base<clock> {
 
   /// Another bit rate, at run time (1-Wire's reset at 9600 baud): BRR with
   /// the USART off, then on again. Waits for nothing: call it between frames.
-  /// @param b the BRR value, clk / baud.
+  /// @param b the BRR value, clk / baud (256 * clk / baud on an LPUART).
   static void set_brr(std::uint32_t b) {
     auto const on = detail::get_reg<"usart", "cr1">(G);
     detail::set_reg<"usart", "cr1">(G, on & ~1U);
-    detail::set<"usart", "brr">(G, detail::value<"div_mantissa">{b >> 4U},
-                                detail::value<"div_fraction">{b & 0xFU});
+    detail::set_reg<"usart", "brr">(G, b); // F1/F4 name the fields DIV_Mantissa/Fraction: the same bits
     detail::set_reg<"usart", "cr1">(G, on);
   }
 

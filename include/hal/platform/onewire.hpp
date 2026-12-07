@@ -26,8 +26,10 @@ struct onewire : onewire_base {
   /// The USART, half-duplex at the bit rate.
   using port = usart<G, {.baud = 115'200 * mp_units::si::hertz, .mode = serial_mode::half_duplex}>;
   /// BRR values for the bits and the reset.
-  static constexpr std::uint32_t fast = port::brr, slow = (port::clk + 4'800U) / 9'600U;
-  static_assert(slow <= 0xFFFFU, "hal: bus clock too fast for 9600 baud");
+  static constexpr std::uint32_t fast = port::brr,
+                                 slow = port::low_power ? static_cast<std::uint32_t>((256ULL * port::clk + 4'800U) / 9'600U)
+                                                        : (port::clk + 4'800U) / 9'600U;
+  static_assert(slow <= (port::low_power ? 0xF'FFFFU : 0xFFFFU), "hal: bus clock too fast for 9600 baud");
 
   /// The USART on.
   static void init() { port::init(); }
