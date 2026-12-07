@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include <fmt/base.h>
+#include <hal/platform/boot.hpp>
 
 // Linker-provided symbols
 
@@ -44,7 +45,18 @@ extern "C" void _systick() __attribute__((weak, alias("_default")));
 // The vector table is generated in the application from its cib interrupt
 // manager: hal::interrupts in <hal/platform/interrupt.hpp>.
 
+// hal::reset_into's request; not zeroed by startup, garbage after power on.
+extern "C" {
+[[gnu::section(".noinit")]] std::uint32_t volatile erworks_boot_request[2];
+}
+
 extern "C" void _reset() {
+  // A jump asked for before the reset (hal::chip::enter_bootloader): taken
+  // with the chip in reset state, as the ROM bootloader expects.
+  if (erworks_boot_request[0] == erworks::hal::boot_magic) {
+    erworks_boot_request[0] = 0;
+    erworks::hal::start_app(erworks_boot_request[1]);
+  }
   // VTOR: this image's vector table, which is not at 0 behind a bootloader.
   // ARMv6-M parts without VTOR ignore the write.
   *reinterpret_cast<std::uint32_t volatile *>(0xE000'ED08U) =

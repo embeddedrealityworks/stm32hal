@@ -22,6 +22,7 @@ subdir('src') # startup, vector tables
 fmt_args = ['-DFMT_CUSTOM_ASSERT_FAIL', '-DFMT_OPTIMIZE_SIZE=2', '-DFMT_BUILTIN_TYPES=0', '-DFMT_THROW(x)=(static_cast<void>(sizeof((x))), __builtin_trap())']
 
 stm32hal_lib = static_library('stm32hal', stm32hal_src,
+  include_directories: include_directories('include'), # startup: hal/platform/boot.hpp
   dependencies: [hal_dep, stm32_dep],
   cpp_args: fmt_args,
 )
@@ -84,6 +85,9 @@ host_tests = {
   'watchdog': ['iwdg', []], # and wwdg
   'flash': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4']],
   'crc': ['crc', []],
+  'rtc': ['rtc', ['f1', 'f2', 'f3', 'f4']],
+  'power': ['pwr', ['f0', 'f1', 'f2', 'f3', 'f4']],
+  'chip': ['rcc', ['f1', 'f2', 'f3', 'f4']],
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
   ut_dep = subproject('ut').get_variable('boostut_dep')

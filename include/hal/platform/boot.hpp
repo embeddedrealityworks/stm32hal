@@ -47,6 +47,12 @@ inline auto app_present(std::uintptr_t addr) -> bool {
   __builtin_unreachable();
 }
 
+/// A jump asked for over a reset: magic, then the address. In .noinit at the
+/// start of RAM (startup.cpp), so the app and the bootloader agree on it.
+extern "C" [[gnu::section(".noinit")]] std::uint32_t volatile erworks_boot_request[2];
+/// erworks_boot_request[0] when a jump is asked for.
+inline constexpr std::uint32_t boot_magic = 0xB007'10ADU;
+
 /// Resets the chip (AIRCR SYSRESETREQ).
 [[noreturn]] inline void system_reset() {
 #if defined(__arm__)
@@ -55,6 +61,15 @@ inline auto app_present(std::uintptr_t addr) -> bool {
   *reinterpret_cast<std::uint32_t volatile *>(0xE000'ED0CU) = 0x05FA'0004U;
   while (true) {
   }
+}
+
+/// Resets, then starts the image at addr from reset state, before any of
+/// the next image's own startup (startup.cpp checks first thing).
+/// @param addr the image's vector table: ST's system memory bootloader, say.
+[[noreturn]] inline void reset_into(std::uintptr_t addr) {
+  erworks_boot_request[1] = static_cast<std::uint32_t>(addr);
+  erworks_boot_request[0] = boot_magic;
+  system_reset();
 }
 
 } // namespace erworks::hal

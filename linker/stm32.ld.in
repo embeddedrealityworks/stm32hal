@@ -54,6 +54,15 @@ SECTIONS
   __init_array_end = .;
 } >flash
 
+/* Kept over a reset (hal::reset_into), first in RAM so every image linked
+   from this script puts it at the same address. */
+.noinit (NOLOAD) :
+{
+  . = ALIGN(4);
+  KEEP(*(.noinit))
+  . = ALIGN(4);
+} >ram
+
 .data :
 {
   . = ALIGN(4);
