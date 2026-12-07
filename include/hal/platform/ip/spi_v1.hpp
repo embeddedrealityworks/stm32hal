@@ -6,7 +6,8 @@
 /// hal::clock. The FIFO kind takes byte accesses to DR (a wider one moves two
 /// frames) and RXNE at one byte (FRXTH). With a TxDma, a write without a read
 /// goes by DMA: the bytes leave back to back, and the received ones are
-/// dropped. start_stream() sends 16-bit frames from the TXE interrupt.
+/// dropped. start_stream() sends 16-bit frames from the TXE interrupt;
+/// async_transfer() moves a byte per RXNE interrupt.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/interrupt.hpp>
 #include <hal/platform/ip/dma_v1.hpp>
@@ -26,6 +27,14 @@
 #include <type_traits>
 
 namespace erworks::hal::ip {
+
+/// @cond INTERNAL
+// The ISR step, out of the class: instantiated once the bus type is complete.
+template <typename Bus>
+void on_rxne_irq_of() {
+  Bus::on_rxne_irq();
+}
+/// @endcond
 
 /// SPI v1 (with or without the FIFO): polled hal::spi_bus, 8-bit frames;
 /// writes without a read go by DMA when TxDma is a channel.
@@ -138,6 +147,7 @@ struct spi_v1 : spi_base {
 
   /// Back to 8-bit frames for transfer(); the frame going out is cut short.
   static void stop_stream() {
+    stream_next = nullptr;
     detail::set<"spi", "cr2">(G, detail::value<"txeie">{0});
     detail::set<"spi", "cr1">(G, detail::value<"spe">{0});
     detail::set<"spi", "cr1">(G, detail::value<"dff">{0});
@@ -145,6 +155,39 @@ struct spi_v1 : spi_base {
   }
 
   static constexpr auto name = decltype(G)::name; ///< The instance name, e.g. "spi1".
+  /// The async trigger async_transfer waits on.
+  static constexpr auto xfer_trigger = name + stdx::ct_string{"_xfer"};
+
+  /// Starts an interrupt-driven transfer (for spi_base::async_transfer): the
+  /// first byte now, the rest from the RXNE interrupt.
+  /// @param tx bytes sent; a short tx is padded with 0xFF.
+  /// @param rx bytes received.
+  static void begin_transfer(std::span<std::uint8_t const> tx, std::span<std::uint8_t> rx) {
+    xfer_tx = tx;
+    xfer_rx = rx;
+    xfer_n  = std::max(tx.size(), rx.size());
+    xfer_i  = 0;
+    if (xfer_n == 0) {
+      spi_v1{}.complete_transfer({});
+      return;
+    }
+    detail::set<"spi", "cr2">(G, detail::value<"rxneie">{1});
+    put(next_out());
+  }
+
+  /// RXNE: keep the byte, send the next, or end.
+  static void on_rxne_irq() {
+    auto const in = get();
+    if (xfer_i < xfer_rx.size()) {
+      xfer_rx[xfer_i] = in;
+    }
+    if (++xfer_i < xfer_n) {
+      put(next_out());
+      return;
+    }
+    detail::set<"spi", "cr2">(G, detail::value<"rxneie">{0});
+    spi_v1{}.complete_transfer({});
+  }
 
   /// The interrupt's flow. Unlogged: a named flow logs start, steps and end on every run.
   struct irq_flow : flow::service<stdx::ct_string{"hal_"} + name,
@@ -159,11 +202,35 @@ struct spi_v1 : spi_base {
 private:
   // Declared before on_irq: its initializer is not a complete-class context.
   static inline std::uint16_t (*stream_next)() = nullptr;
+  static inline std::span<std::uint8_t const> xfer_tx{};
+  static inline std::span<std::uint8_t>       xfer_rx{};
+  static inline std::size_t                   xfer_n{}, xfer_i{};
+
+  static auto next_out() -> std::uint8_t { return xfer_i < xfer_tx.size() ? xfer_tx[xfer_i] : 0xFFU; }
+  static void put(std::uint8_t b) {
+    if constexpr (fifo) {
+      detail::set_reg8<"spi", "dr">(G, b);
+    } else {
+      detail::set_reg<"spi", "dr">(G, b);
+    }
+  }
+  static auto get() -> std::uint8_t {
+    if constexpr (fifo) {
+      return detail::get_reg8<"spi", "dr">(G);
+    } else {
+      return static_cast<std::uint8_t>(detail::get_reg<"spi", "dr">(G));
+    }
+  }
 
 public:
-  /// irq_flow's step: the next frame.
-  static constexpr auto on_irq = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_txe"}>(
-    [] { detail::set_reg<"spi", "dr">(G, stream_next()); });
+  /// irq_flow's step: the stream's next frame, or the transfer's next byte.
+  static constexpr auto on_irq = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_txe"}>([] {
+    if (stream_next != nullptr) {
+      detail::set_reg<"spi", "dr">(G, stream_next());
+    } else {
+      on_rxne_irq_of<spi_v1>();
+    }
+  });
 
   /// Its cib configuration: the flow and its step.
   constexpr static auto config =
@@ -200,6 +267,67 @@ private:
     }
     static_cast<void>(detail::get_reg<"spi", "sr">(G));
     return r;
+  }
+};
+
+/// SPI v1 as a target: SCK and chip select from another controller (NSS
+/// in hardware, its pin an alternate function), 8-bit frames, and
+/// Handler::exchange() for each byte from the RXNE interrupt; the byte it
+/// returns goes out in the next frame (0xFF before the first). A cib
+/// component: list it and its irq in hal::interrupts.
+/// shortcut: one byte of latency and no frame boundaries (NSS edges); watch
+/// the NSS pin with a hal::pin_irq when a protocol needs them.
+/// @tparam G the instance.
+/// @tparam Handler a hal::spi_target_handler.
+/// @tparam Mode clock polarity and phase.
+template <auto G, spi_target_handler Handler, SpiMode Mode = SpiMode::mode0>
+struct spi_target_v1 {
+  static constexpr bool fifo = detail::has_field<"spi", "cr2", "ds", G>; ///< The FIFO kind (CR2.DS).
+  /// CR1: CPOL, CPHA, SPE; MSTR and SSM clear.
+  static constexpr std::uint32_t cr1 = std::uint32_t{stdx::to_underlying(Mode)} | 1U << 6;
+  /// CR2: RXNEIE; on the FIFO kind DS 8 bits and FRXTH.
+  static constexpr std::uint32_t cr2 = 1U << 6 | (fifo ? 7U << 8 | 1U << 12 : 0U);
+
+  /// Clock, target mode, the first byte out (0xFF), enable.
+  static void init() {
+    enable_clock<G>();
+    detail::set_reg<"spi", "cr1">(G, 0U);
+    detail::set_reg<"spi", "cr2">(G, cr2);
+    put(0xFF);
+    detail::set_reg<"spi", "cr1">(G, cr1);
+  }
+
+  /// RXNE: the byte in, the handler's answer out.
+  static void on_rxne_irq() {
+    std::uint8_t in = 0;
+    if constexpr (fifo) {
+      in = detail::get_reg8<"spi", "dr">(G);
+    } else {
+      in = static_cast<std::uint8_t>(detail::get_reg<"spi", "dr">(G));
+    }
+    put(Handler::exchange(in));
+  }
+
+  static constexpr auto name = decltype(G)::name; ///< The instance name, e.g. "spi1".
+  /// The interrupt's flow.
+  struct irq_flow : flow::service<stdx::ct_string{"hal_"} + name, flow::log_policies::none> {};
+  static constexpr std::size_t irq_priority = 4; ///< Above the default 8: a byte time to answer.
+  /// The SPI interrupt, for hal::interrupts.
+  using irq = interrupt::irq<name, device_irq<name>, irq_priority, interrupt::no_field_t,
+                             interrupt::policies<>, irq_flow>;
+  /// irq_flow's step.
+  static constexpr auto on_irq = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_target"}>(
+    [] { on_rxne_irq_of<spi_target_v1>(); });
+  /// Its cib configuration.
+  constexpr static auto config = cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
+
+private:
+  static void put(std::uint8_t b) {
+    if constexpr (fifo) {
+      detail::set_reg8<"spi", "dr">(G, b);
+    } else {
+      detail::set_reg<"spi", "dr">(G, b);
+    }
   }
 };
 

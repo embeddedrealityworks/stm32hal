@@ -89,6 +89,10 @@ host_tests = {
   'power': ['pwr', ['f0', 'f1', 'f2', 'f3', 'f4']],
   'chip': ['rcc', ['f1', 'f2', 'f3', 'f4']],
   'internal_sensors': ['rcc', ['f1', 'f3', 'f4']],
+  'usart_line': ['usart2|usart1', []],
+  'onewire': ['usart2|usart1', []],
+  'spi_async': ['spi1|spi2', []],
+  'targets': ['spi1|spi2', []], # and i2c1
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
   ut_dep = subproject('ut').get_variable('boostut_dep')

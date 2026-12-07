@@ -2,7 +2,10 @@
 
 /// @file
 /// USART with SR/DR/BRR (F1, F2, F4, L1) or ISR/TDR/RDR/ICR (F0, F3, F7, L4),
-/// 8N1, 16x oversampling: polled write/read, and async_write on the TXE
+/// 16x oversampling; 7 or 8 data bits, parity, 1 or 2 stop bits, half-duplex
+/// (HDSEL: TX only, both ways, the receiver hears its own bytes) and RS-485
+/// (DEM: the DE pin, as its alternate function, high around each frame; the
+/// ISR layout only): polled write/read, and async_write on the TXE
 /// interrupt. BRR and the CR1/CR2 bits used are the same on both. A cib component: list it,
 /// and its irq in hal::interrupts.
 #include <hal/platform/detail/regs.hpp>
@@ -29,7 +32,7 @@ void on_tx_irq_of() {
 }
 /// @endcond
 
-/// USART v1 (SR or ISR layouts), 8N1: a hal::serial_port with async_write on
+/// USART v1 (SR or ISR layouts): a hal::serial_port with async_write on
 /// the TXE interrupt (a cib component: list it and its irq in hal::interrupts).
 /// @tparam G the instance.
 /// @tparam C baud rate.
@@ -40,25 +43,62 @@ struct usart_v1 : serial_base<clock> {
   static constexpr bool          isr  = detail::has_reg<"usart", "isr", G>; ///< The ISR/TDR/RDR layout.
   /// BRR holds clk / baud as mantissa.fraction in sixteenths.
   static constexpr std::uint32_t brr  = (clk + baud / 2) / baud;
-  static_assert(C.data_bits == 8 and C.parity == parity::none and C.stop == stop_bits::one and
-                  C.mode == serial_mode::uart,
-                "hal: usart_v1 does 8N1 UART only so far (serial_config's other fields: M22)");
+  /// Bits a frame carries between start and stop: data and parity.
+  static constexpr unsigned frame = C.data_bits + (C.parity != parity::none ? 1U : 0U);
+  // shortcut: bytes only (try_put/try_get), so no 9 data bits; add 16-bit
+  // put/get when a 9-bit protocol (multiprocessor mode) needs it.
+  static_assert(C.data_bits == 7 or C.data_bits == 8, "hal: usart_v1 does 7 or 8 data bits");
+  static_assert(frame != 7 or detail::has_field<"usart", "cr1", "m1", G>,
+                "hal: 7 data bits without parity need a USART with M1 (7-bit frames)");
+  static_assert(C.stop == stop_bits::one or C.stop == stop_bits::two,
+                "hal: usart_v1 does 1 or 2 stop bits (0.5 and 1.5 are smartcard)");
+  static_assert(C.mode == serial_mode::uart or C.mode == serial_mode::half_duplex or
+                  C.mode == serial_mode::rs485,
+                "hal: LIN, IrDA and smartcard modes not implemented yet");
+  // shortcut: hardware DE only; a USART without DEM (F1, F4) would need a
+  // DE pin driven around write() by software.
+  static_assert(C.mode != serial_mode::rs485 or detail::has_field<"usart", "cr3", "dem", G>,
+                "hal: RS-485 needs a USART with driver enable (DEM: F0, F3, F7, L4...)");
+  /// The received data bits.
+  static constexpr std::uint32_t data_mask = (1U << C.data_bits) - 1U;
+
+  /// CR1 without UE: word length (M/M0 bit 12, M1 bit 28), PCE, PS, DE
+  /// assertion and deassertion one bit time (16 sixteenths), TE, RE.
+  static constexpr std::uint32_t cr1 =
+    (frame == 9 ? 1U << 12U : 0U) | (frame == 7 ? 1U << 28U : 0U) |
+    (C.parity != parity::none ? 1U << 10U : 0U) | (C.parity == parity::odd ? 1U << 9U : 0U) |
+    (C.mode == serial_mode::rs485 ? 16U << 21U | 16U << 16U : 0U) | 1U << 3U | 1U << 2U;
+  /// CR2: STOP (13:12).
+  static constexpr std::uint32_t cr2 = (C.stop == stop_bits::two ? 2U : 0U) << 12U;
+  /// CR3: HDSEL (3), DEM (14).
+  static constexpr std::uint32_t cr3 = (C.mode == serial_mode::half_duplex ? 1U << 3U : 0U) |
+                                       (C.mode == serial_mode::rs485 ? 1U << 14U : 0U);
   static_assert(brr >= 16 and brr <= 0xFFFF,
                 "hal: baud rate out of range for the bus clock");
   static_assert((clk / brr > baud ? clk / brr - baud : baud - clk / brr) * 100 <
                   baud * 2,
                 "hal: baud rate off by 2% or more at this bus clock");
 
-  /// Clock on, BRR, transmitter and receiver on, enable.
+  /// Clock on, BRR, the line settings, transmitter and receiver on, enable.
   static void init() {
     enable_clock<G>();
-    detail::set<"usart", "cr1">(G, detail::value<"ue">{0});
-    detail::set<"usart", "brr">(G, detail::value<"div_mantissa">{brr >> 4U},
-                                detail::value<"div_fraction">{brr & 0xFU});
-    detail::set<"usart", "cr2">(G, detail::value<"stop">{0});
-    detail::set<"usart", "cr1">(G, detail::value<"m">{0},
-                                detail::value<"pce">{0}, detail::value<"te">{1},
-                                detail::value<"re">{1}, detail::value<"ue">{1});
+    detail::set_reg<"usart", "cr1">(G, 0U); // UE off: the settings below only change while off
+    set_brr(brr);
+    detail::set_reg<"usart", "cr2">(G, cr2);
+    detail::set_reg<"usart", "cr3">(G, cr3);
+    detail::set_reg<"usart", "cr1">(G, cr1);
+    detail::set_reg<"usart", "cr1">(G, cr1 | 1U); // UE
+  }
+
+  /// Another bit rate, at run time (1-Wire's reset at 9600 baud): BRR with
+  /// the USART off, then on again. Waits for nothing: call it between frames.
+  /// @param b the BRR value, clk / baud.
+  static void set_brr(std::uint32_t b) {
+    auto const on = detail::get_reg<"usart", "cr1">(G);
+    detail::set_reg<"usart", "cr1">(G, on & ~1U);
+    detail::set<"usart", "brr">(G, detail::value<"div_mantissa">{b >> 4U},
+                                detail::value<"div_fraction">{b & 0xFU});
+    detail::set_reg<"usart", "cr1">(G, on);
   }
 
   /// Turns the TXE interrupt on or off (for serial_base::async_write).
@@ -109,15 +149,16 @@ struct usart_v1 : serial_base<clock> {
   static auto flushed() -> bool { return (status() & tc) != 0; }
 
   /// The received byte, if any.
-  /// @return a byte, nothing yet, or Error::overrun / Error::bus (framing, noise);
+  /// @return a byte (its data bits), nothing yet, or Error::overrun /
+  /// Error::bus (parity, framing, noise);
   /// an error clears its flag.
   static auto try_get() -> result<std::optional<std::uint8_t>> {
     // SR then DR clears ORE, FE and NE (v1); ICR does (v2). A byte with FE or
     // NE also sets RXNE, so errors are checked first. The bits are the same.
     auto const sr = status();
-    if ((sr & 0b1110U) != 0) { // ORE, NE, FE
+    if ((sr & 0b1111U) != 0) { // ORE, NE, FE, PE
       if constexpr (isr) {
-        detail::set_reg<"usart", "icr">(G, 0b1110U); // ORECF, NCF, FECF
+        detail::set_reg<"usart", "icr">(G, 0b1111U); // ORECF, NCF, FECF, PECF
       } else {
         static_cast<void>(detail::get_reg<"usart", "dr">(G));
       }
@@ -125,9 +166,9 @@ struct usart_v1 : serial_base<clock> {
     }
     if ((sr & rxne) != 0) {
       if constexpr (isr) {
-        return static_cast<std::uint8_t>(detail::get_reg<"usart", "rdr">(G));
+        return static_cast<std::uint8_t>(detail::get_reg<"usart", "rdr">(G) & data_mask);
       } else {
-        return static_cast<std::uint8_t>(detail::get_reg<"usart", "dr">(G));
+        return static_cast<std::uint8_t>(detail::get_reg<"usart", "dr">(G) & data_mask);
       }
     }
     return std::nullopt;

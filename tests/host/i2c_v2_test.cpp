@@ -108,4 +108,45 @@ auto main() -> int {
     auto const r = i2c.write(0x50, tx, 2 * ms);
     expect(not r and r.error() == hal::Error::nack);
   };
+
+  // The ISR runs until the hardware model reports STOPF.
+  auto run_async = [](std::uint8_t to, std::span<std::uint8_t const> tx) {
+    i2c_t::begin_write(to, tx);
+    for (int n = 0; n < 10 and (mock::regs[addr("cr1"_r)] & (1U << 5U)) != 0; ++n) {
+      i2c_t::on_ev_irq();
+    }
+    return std::pair{hal::detail::i2c_failed<i2c_t::tx_trigger>, hal::detail::i2c_error<i2c_t::tx_trigger>};
+  };
+
+  "async write: interrupts on, TXIS feeds TXDR, STOPF ends it"_test = [&] {
+    hardware();
+    std::array<std::uint8_t, 3> const tx{1, 2, 3};
+    i2c_t::begin_write(device, tx);
+    expect(mock::regs[addr("cr1"_r)] == (1U | 1U << 1U | 1U << 4U | 1U << 5U | 1U << 7U));
+    hardware();
+    auto const [failed, e] = run_async(device, tx);
+    expect(not failed);
+    expect(sent == std::vector<std::uint8_t>{1, 2, 3});
+    expect(starts.size() == 1U and (starts[0] & (1U << 25U)) != 0U); // AUTOEND
+    expect(mock::regs[addr("cr1"_r)] == 1U);                         // interrupts off again
+  };
+
+  "async write: a NACK, then the STOP"_test = [&] {
+    hardware();
+    std::array<std::uint8_t, 1> const tx{9};
+    auto const [failed, e] = run_async(0x50, tx);
+    expect(failed and e == hal::Error::nack);
+    expect((mock::regs[addr("isr"_r)] & (nackf | stopf)) == 0U);
+  };
+
+  "async write: a bus error ends it"_test = [] {
+    hardware();
+    std::array<std::uint8_t, 1> const tx{9};
+    i2c_t::begin_write(device, tx);
+    mock::regs[addr("isr"_r)] |= 1U << 8U; // BERR
+    i2c_t::on_er_irq();
+    expect(hal::detail::i2c_failed<i2c_t::tx_trigger> and
+           hal::detail::i2c_error<i2c_t::tx_trigger> == hal::Error::bus);
+    expect(mock::regs[addr("cr1"_r)] == 1U);
+  };
 }

@@ -5,18 +5,36 @@
 /// controller, timeouts on hal::clock. The hardware runs the bytes: CR2 holds
 /// the address, count and direction, START begins, AUTOEND sends the STOP.
 /// A write then read is a write without AUTOEND, then a repeated START.
-/// shortcut: blocking only (no async_write); add the interrupt state machine
-/// like i2c_v1's when a driver needs it.
+/// async_write runs on the event and error interrupts: TXIS feeds TXDR,
+/// STOPF ends it (after a NACK too, which AUTOEND follows with the STOP). A
+/// cib component: list it, and its ev_irq and er_irq in hal::interrupts.
 #include <hal/i2c.hpp>
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/interrupt.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
+
+#include <cib/cib.hpp>
+#include <flow/flow.hpp>
+#include <stdx/ct_string.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
 namespace erworks::hal::ip {
+
+/// @cond INTERNAL
+// The ISR steps, out of the class: instantiated once the bus type is complete.
+template <typename Bus>
+void on_v2_ev_irq_of() {
+  Bus::on_ev_irq();
+}
+template <typename Bus>
+void on_v2_er_irq_of() {
+  Bus::on_er_irq();
+}
+/// @endcond
 
 /// I2C v2 (F0, F3, F7, L4, G4...): polled hal::i2c_bus; the hardware runs
 /// the bytes. Needs the I2C clock on HSI (8 MHz).
@@ -107,7 +125,89 @@ struct i2c_v2 : i2c_base {
     return r;
   }
 
+  static constexpr auto name       = decltype(G)::name; ///< The instance name, e.g. "i2c1".
+  /// The async trigger async_write waits on.
+  static constexpr auto tx_trigger = name + stdx::ct_string{"_tx"};
+
+  /// Starts an interrupt-driven write (for i2c_base::async_write): up to 255
+  /// bytes, AUTOEND.
+  /// @param addr 7-bit device address.
+  /// @param tx the bytes; must outlive the write.
+  static void begin_write(std::uint8_t addr, std::span<std::uint8_t const> tx) {
+    if (tx.size() > 255 or detail::get<"i2c", "isr", "busy">(G) != 0) {
+      i2c_v2{}.complete_write(std::unexpected(Error::bus));
+      return;
+    }
+    async_tx     = tx;
+    async_result = {};
+    detail::set_reg<"i2c", "cr1">(G, 1U | irq_bits); // PE, the interrupts
+    start(addr, tx.size(), false, true);
+  }
+
+  /// TXIS: the next byte; NACKF: remember it, the STOP follows; STOPF: done.
+  static void on_ev_irq() {
+    auto const isr = detail::get_reg<"i2c", "isr">(G);
+    if ((isr & nackf) != 0) {
+      detail::set<"i2c", "icr">(G, detail::value<"nackcf">{1});
+      async_result = std::unexpected(Error::nack);
+    }
+    if ((isr & txis) != 0 and not async_tx.empty()) {
+      detail::set_reg<"i2c", "txdr">(G, async_tx.front());
+      async_tx = async_tx.subspan(1);
+    }
+    if ((isr & stopf) != 0) {
+      detail::set<"i2c", "icr">(G, detail::value<"stopcf">{1});
+      finish(async_result);
+    }
+  }
+
+  /// A bus error or lost arbitration: the write ends there; PE off clears
+  /// the state machine.
+  static void on_er_irq() {
+    auto const isr = detail::get_reg<"i2c", "isr">(G);
+    detail::set<"i2c", "icr">(G, detail::value<"berrcf">{1}, detail::value<"arlocf">{1});
+    reset();
+    finish(std::unexpected((isr & arlo) != 0 ? Error::arbitration : Error::bus));
+  }
+
+  /// The event interrupt's flow. Unlogged: a named flow logs start, steps and end on every run.
+  struct ev_flow : flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_ev"},
+                                 flow::log_policies::none> {};
+  /// The error interrupt's flow.
+  struct er_flow : flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_er"},
+                                 flow::log_policies::none> {};
+
+  static constexpr std::size_t irq_priority = 8; ///< Mid-range of 0 to 15.
+
+  /// The event interrupt, for hal::interrupts.
+  using ev_irq = interrupt::irq<name + stdx::ct_string{"_ev"}, device_irq<name + stdx::ct_string{"_ev"}>,
+                                irq_priority, interrupt::no_field_t, interrupt::policies<>, ev_flow>;
+  /// The error interrupt, for hal::interrupts.
+  using er_irq = interrupt::irq<name + stdx::ct_string{"_er"}, device_irq<name + stdx::ct_string{"_er"}>,
+                                irq_priority, interrupt::no_field_t, interrupt::policies<>, er_flow>;
+
+  /// ev_flow's step.
+  static constexpr auto on_ev = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_ev_step"}>(
+    [] { on_v2_ev_irq_of<i2c_v2>(); });
+  /// er_flow's step.
+  static constexpr auto on_er = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_er_step"}>(
+    [] { on_v2_er_irq_of<i2c_v2>(); });
+
+  /// Its cib configuration: the flows and their steps.
+  constexpr static auto config = cib::config(cib::exports<ev_flow, er_flow>, cib::extend<ev_flow>(*on_ev),
+                                             cib::extend<er_flow>(*on_er));
+
 private:
+  /// CR1: TXIE, NACKIE, STOPIE, ERRIE.
+  static constexpr std::uint32_t irq_bits = 1U << 1U | 1U << 4U | 1U << 5U | 1U << 7U;
+  static inline std::span<std::uint8_t const> async_tx{};
+  static inline result<>                      async_result{};
+
+  static void finish(result<> r) {
+    detail::set_reg<"i2c", "cr1">(G, 1U); // interrupts off, PE on
+    i2c_v2{}.complete_write(r);
+  }
+
   static void start(std::uint8_t addr, std::size_t n, bool read, bool autoend) {
     detail::set_reg<"i2c", "cr2">(
       G, (std::uint32_t{addr} << 1U) | (read ? 1U << 10U : 0U) |

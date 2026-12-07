@@ -33,4 +33,14 @@ namespace detail {
 template <auto G, spi_config C = spi_config{}, typename TxDma = no_dma>
 struct spi : decltype(detail::select_spi<G, C, TxDma>()) {};
 
+/// The MCU as an SPI target: ip::spi_target_v1.
+/// @tparam G the instance.
+/// @tparam Handler a hal::spi_target_handler.
+/// @tparam Mode clock polarity and phase.
+template <auto G, spi_target_handler Handler, SpiMode Mode = SpiMode::mode0>
+struct spi_target : ip::spi_target_v1<G, Handler, Mode> {
+  static_assert(detail::has_field<"spi", "cr1", "dff", G> or detail::has_field<"spi", "cr2", "ds", G>,
+                "hal: SPI target on this SPI IP not implemented yet");
+};
+
 } // namespace erworks::hal
