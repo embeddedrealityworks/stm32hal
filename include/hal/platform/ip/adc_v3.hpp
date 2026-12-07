@@ -1,9 +1,11 @@
 #pragma once
 
 /// @file
-/// ADC with ISR/CR/CFGR (F3), 12 bits, one software-started conversion at a
-/// time, timeouts on hal::clock. init() runs the voltage regulator start-up,
-/// the single-ended calibration and the enable, RM0316 15.3.
+/// ADC with ISR/CR/CFGR/SQR (F3, G4, L4, L5, WB), 12 bits, one
+/// software-started conversion at a time, timeouts on hal::clock. init()
+/// leaves deep power-down (where CR has DEEPPWD), runs the voltage regulator
+/// start-up, the single-ended calibration and the enable (RM0316 15.3,
+/// RM0440 21.4.6, RM0351 18.4.6).
 #include <hal/adc.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/adc_v1.hpp> // adc_config
@@ -16,7 +18,7 @@
 
 namespace erworks::hal::ip {
 
-/// ADC v3 (F3): hal::adc_device.
+/// ADC v3 (F3, G4, L4, L5, WB): hal::adc_device.
 /// @tparam G the instance (`mcu::adc1`...`adc4`).
 /// @tparam C its configuration.
 template <auto G, adc_config C>
@@ -28,7 +30,9 @@ struct adc_v3 : adc_base {
   /// 36 MHz under the 72 MHz limit.
   /// shortcut: mcu::adc_common is ADC1/2's common block (adc1_2): ADC3/4 need
   /// adc3_4.
-  static constexpr std::uint32_t ckmode = 2;
+  /// With DEEPPWD (G4, L4, L5, WB): HCLK / 4, G4's 170 MHz under its 60 MHz limit.
+  static constexpr bool          deep_power_down = detail::has_field<"adc", "cr", "deeppwd", G>;
+  static constexpr std::uint32_t ckmode          = deep_power_down ? 3 : 2;
 
   // shortcut: the longest sample time on every channel (601.5 cycles, about
   // 17 us a conversion at 36 MHz); add a sample time to adc_config when a
@@ -49,7 +53,11 @@ struct adc_v3 : adc_base {
     // shortcut: the temperature sensor and VREFINT always on, as on ADC v1.
     detail::set<"adc", "ccr">(mcu::adc_common, detail::value<"ckmode">{ckmode},
                               detail::value<"tsen">{1}, detail::value<"vrefen">{1});
-    // ADVREGEN: reset 10 (off), through 00 to 01 (on).
+    // ADVREGEN: reset 10 (off), through 00 to 01 (on); with DEEPPWD (reset
+    // 1) a one-bit ADVREGEN, set once DEEPPWD is clear.
+    if constexpr (deep_power_down) {
+      detail::set<"adc", "cr">(G, detail::value<"deeppwd">{0});
+    }
     detail::set<"adc", "cr">(G, detail::value<"advregen">{0});
     detail::set<"adc", "cr">(G, detail::value<"advregen">{1});
     for (std::uint32_t i = 0; i < vreg_polls; ++i) {
