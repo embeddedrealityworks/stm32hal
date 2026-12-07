@@ -28,10 +28,10 @@ namespace detail {
     int field; ///< index into the candidate names
   };
 
-  /// Enable registers, F1 and F4. Add a family's names here.
-  inline constexpr std::string_view enable_regs[] = {"apb1enr", "apb2enr",
-                                                     "ahb1enr", "ahbenr"};
-  inline constexpr Bus enable_buses[] = {Bus::apb1, Bus::apb2, Bus::ahb,
+  /// Enable registers, F1 to F4 (AHB2: F2/F4 OTG FS, RNG). Add a family's names here.
+  inline constexpr std::string_view enable_regs[] = {"apb1enr", "apb2enr", "ahb1enr",
+                                                     "ahbenr", "ahb2enr"};
+  inline constexpr Bus enable_buses[] = {Bus::apb1, Bus::apb2, Bus::ahb, Bus::ahb,
                                          Bus::ahb};
 
   template <int I>
@@ -61,6 +61,8 @@ namespace detail {
       return std::pair{en, stdx::ct_string{"adc34en"}};
     } else if constexpr (n == "usb_fs") {
       return std::pair{en, stdx::ct_string{"usben"}};
+    } else if constexpr (n.starts_with("otg_fs")) {
+      return std::pair{en, stdx::ct_string{"otgfsen"}};
     } else if constexpr (n.starts_with("syscfg_")) {
       return std::pair{en, stdx::ct_string{"syscfgen"}};
     } else {
