@@ -94,6 +94,7 @@ host_tests = {
   'spi_async': ['spi1|spi2', []],
   'targets': ['spi1|spi2', []], # and i2c1
   'otg_fs': ['otg_fs_global', []],
+  'sd': ['sdio', []],
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
   ut_dep = subproject('ut').get_variable('boostut_dep')

@@ -14,6 +14,7 @@
 /// shortcut: 4 endpoints of up to 64 bytes, one packet per write(); no
 /// isochronous, no OTG roles (SRP/HNP), no low-power clock gating.
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/mapped_words.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 #include <hal/usb.hpp>
@@ -25,14 +26,6 @@
 #include <span>
 
 namespace erworks::hal::ip {
-
-/// The chip's memory, 32-bit words.
-struct mapped_words {
-  /// The word at a.
-  static auto load(std::uintptr_t a) -> std::uint32_t { return *reinterpret_cast<std::uint32_t volatile *>(a); }
-  /// Stores v at a.
-  static void store(std::uintptr_t a, std::uint32_t v) { *reinterpret_cast<std::uint32_t volatile *>(a) = v; }
-};
 
 /// USB OTG FS as a device.
 /// @tparam G the global block (`mcu::otg_fs_global`).
