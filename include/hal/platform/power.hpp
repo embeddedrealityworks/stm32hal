@@ -1,7 +1,8 @@
 #pragma once
 
 /// @file
-/// stm32 implementation of <hal/power.hpp>: ip::pwr_v1 (CR/CSR: F0 to F4).
+/// stm32 implementation of <hal/power.hpp>: ip::pwr_v1 (CR/CSR: F0 to F4),
+/// ip::pwr_v2 (CR1.LPMS, SR1/SCR: C0, G0, G4, L4, L5, U0, WB, WL).
 ///
 /// @code
 /// using power = hal::power<mcu::pwr>;
@@ -11,6 +12,7 @@
 ///
 /// Add `pwr` and `exti` to `stm32_peripherals`.
 #include <hal/platform/ip/pwr_v1.hpp>
+#include <hal/platform/ip/pwr_v2.hpp>
 #include <hal/power.hpp>
 
 namespace erworks::hal {
@@ -20,6 +22,9 @@ namespace detail {
   auto select_pwr() {
     if constexpr (has_reg<"pwr", "csr", G> and has_reg<"pwr", "cr", G>) {
       return ip::pwr_v1<G>{};
+    } else if constexpr (has_reg<"pwr", "sr1", G> and has_reg<"pwr", "scr", G> and
+                         has_field<"pwr", "cr1", "lpms", G>) {
+      return ip::pwr_v2<G>{};
     } else {
       static_assert(group<G>, "hal: PWR not in the stm32 peripherals option");
       static_assert(!group<G>, "hal: PWR IP not implemented yet");

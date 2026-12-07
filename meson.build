@@ -96,6 +96,7 @@ host_tests = {
   'otg_fs': ['otg_fs_global', []],
   'sd': ['sdio', []],
   'flash_v2': ['flash', ['c0', 'g0', 'g4', 'l4', 'u0', 'wb', 'wl']],
+  'pwr_v2': ['exti', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'wb', 'wl']],
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
   ut_dep = subproject('ut').get_variable('boostut_dep')

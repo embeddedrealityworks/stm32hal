@@ -34,6 +34,31 @@ namespace pwr_detail {
 #endif
   inline constexpr std::uintptr_t scr = 0xE000'ED10U, iser = 0xE000'E100U, icpr = 0xE000'E280U;
   inline constexpr std::uint32_t  sleepdeep = 1U << 2, sevonpend = 1U << 4;
+
+  /// Deep sleep until an event, PWR already set for the mode: SEVONPEND so
+  /// any pending interrupt wakes it, the IRQs not enabled cleared first (a
+  /// pending one would never pend again). Then Clocks::apply() and after(),
+  /// both before any interrupt runs; returns what after() returns.
+  template <typename Clocks, typename After>
+  auto deep_sleep(After after) {
+    for (std::uintptr_t i = 0; i < 8; ++i) {
+      core(icpr + 4 * i) = ~core(iser + 4 * i);
+    }
+    auto const scr_was = core(scr);
+    core(scr)          = scr_was | sleepdeep | sevonpend;
+#if defined(__arm__)
+    std::uint32_t primask = 0;
+    asm volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory");
+    asm volatile("dsb\n sev\n wfe\n wfe" ::: "memory"); // the first WFE clears the event register
+#endif
+    core(scr) = scr_was;
+    auto const r = after();
+    Clocks::apply();
+#if defined(__arm__)
+    asm volatile("msr primask, %0" ::"r"(primask) : "memory"); // pending interrupts run now
+#endif
+    return r;
+  }
 } // namespace pwr_detail
 
 /// The cross file's clock tree, as hal::system applies it.
@@ -73,25 +98,10 @@ struct pwr_v1 {
     enable_clock<G>();
     auto const cr = detail::get_reg<"pwr", "cr">(G);
     detail::set_reg<"pwr", "cr">(G, (cr & ~pdds) | lpds | cwuf);
-    // A disabled IRQ left pending from an earlier wake would never pend
-    // again, and SEVONPEND only wakes on a new one.
-    for (std::uintptr_t i = 0; i < 8; ++i) {
-      core(icpr + 4 * i) = ~core(iser + 4 * i);
-    }
-    auto const scr_was = core(scr);
-    core(scr)          = scr_was | sleepdeep | sevonpend;
-#if defined(__arm__)
-    std::uint32_t primask = 0;
-    asm volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory");
-    asm volatile("dsb\n sev\n wfe\n wfe" ::: "memory"); // the first WFE clears the event register
-#endif
-    core(scr) = scr_was;
-    detail::set_reg<"pwr", "cr">(G, cr);
-    Clocks::apply();
-    auto const pr = detail::get_reg<"exti", detail::exti_reg<"pr">>(mcu::exti);
-#if defined(__arm__)
-    asm volatile("msr primask, %0" ::"r"(primask) : "memory"); // pending interrupts run now
-#endif
+    auto const pr = deep_sleep<Clocks>([cr] {
+      detail::set_reg<"pwr", "cr">(G, cr);
+      return detail::get_reg<"exti", detail::exti_reg<"pr">>(mcu::exti);
+    });
     return (pr & rtc_line) != 0U ? wake_source::rtc : (pr & pin_lines) != 0U ? wake_source::pin
                                                                              : wake_source::none;
   }

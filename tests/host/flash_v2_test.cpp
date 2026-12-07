@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <vector>
 
 namespace erworks::hal::detail {
@@ -26,8 +27,30 @@ struct ram {
   static auto base() -> std::uintptr_t { return reinterpret_cast<std::uintptr_t>(buf.data()); }
 };
 
+// Each host-test part: its flash size and what the driver should make of it.
+struct geometry {
+  std::string_view line;
+  std::uint32_t    kb, page;
+  bool             dual;
+  unsigned         bker_bit;
+  bool             continuous; // bank 2's pages numbered on from bank 1 (G0)
+};
+constexpr std::array parts{
+  geometry{"g474", 512, 2048, true, 11, false},  geometry{"l476", 1024, 2048, true, 11, false},
+  geometry{"g0b1", 512, 2048, true, 13, true},   geometry{"wb55", 1024, 4096, false, 11, false},
+  geometry{"c071", 128, 2048, false, 11, false}, geometry{"u083", 256, 2048, false, 11, false},
+};
+constexpr auto part = [] {
+  for (auto const &p : parts) {
+    if (p.line == erworks::stm32::config::mcu_line) {
+      return p;
+    }
+  }
+  throw "flash_v2_test: add this part to parts";
+}();
+
 constexpr auto fl     = mcu::flash;
-constexpr auto kb     = 512U;
+constexpr auto kb     = part.kb;
 using flash           = hal::flash<fl, kb, ram>;
 using dw              = hal::ip::flash_dwords<fl, kb, ram>;
 static_assert(std::is_base_of_v<dw, flash>);
@@ -66,16 +89,22 @@ void fresh(std::uint32_t initial_sr = 0) {
 } // namespace
 
 auto main() -> int {
-  "G474: 2 KB pages, two banks of 256 KB, BKER bit 11"_test = [] {
-    expect(dw::page == 2048U and dw::dual_bank and dw::bker == 1U << 11);
+  "page size, banks and bank select as the part has them"_test = [] {
+    expect(dw::page == part.page and dw::dual_bank == part.dual);
     expect(dw::erase_cr(0) == dw::per);
-    expect(dw::erase_cr(255 * 1024) == (dw::per | 127U << 3));
-    expect(dw::erase_cr(256 * 1024 + 2048) == (dw::per | 1U << 3 | dw::bker));
+    expect(dw::erase_cr(3 * part.page + 5) == (dw::per | 3U << 3));
+    if constexpr (part.dual) {
+      auto const half = kb * 1024 / 2;
+      expect(dw::bker == 1U << part.bker_bit);
+      expect(dw::erase_cr(half - 1) == (dw::per | (half / part.page - 1) << 3));
+      auto const n = (part.continuous ? half / part.page : 0U) + 1U;
+      expect(dw::erase_cr(half + part.page) == (dw::per | n << 3 | dw::bker));
+    }
   };
 
   "erase: unlock, PER and PNB, then STRT, then lock"_test = [] {
     fresh();
-    expect(flash::erase(4100, 100 * ms).has_value());
+    expect(flash::erase(2 * part.page + 4, 100 * ms).has_value());
     expect(stores(addr<"keyr">()) == std::vector<std::uint32_t>{0x4567'0123U, 0xCDEF'89ABU});
     auto const cr = dw::per | 2U << 3;
     expect(stores(addr<"cr">()) == std::vector<std::uint32_t>{cr, cr | dw::strt, dw::lock});
@@ -128,5 +157,14 @@ auto main() -> int {
     fresh(dw::bsy);
     mock::on_store.erase(addr<"sr">()); // BSY doesn't clear
     expect(flash::erase(0, 0 * ms).error() == hal::Error::timeout);
+  };
+
+  "CFGBSY (C0, G0, U0, WB) holds operations off too"_test = [] {
+    if constexpr (d::has_field<"flash", "sr", "cfgbsy", fl>) {
+      fresh(dw::cfgbsy);
+      mock::on_store.erase(addr<"sr">());
+      expect(flash::erase(0, 0 * ms).error() == hal::Error::timeout);
+      expect(stores(addr<"cr">()).empty());
+    }
   };
 }
