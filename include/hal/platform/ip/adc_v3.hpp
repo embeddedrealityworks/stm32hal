@@ -47,12 +47,18 @@ struct adc_v3 : adc_base {
   /// Regulator start-up, single-ended calibration, enable (RM0316 15.3).
   /// @return nothing, or Error::timeout when calibration or enable never ends.
   static auto init() -> result<> {
-    static_assert(detail::group<mcu::adc_common>,
-                  "hal: no ADC common block on this part");
     enable_clock<G>();
     // shortcut: the temperature sensor and VREFINT always on, as on ADC v1.
-    detail::set<"adc", "ccr">(mcu::adc_common, detail::value<"ckmode">{ckmode},
-                              detail::value<"tsen">{1}, detail::value<"vrefen">{1});
+    // CCR: CKMODE 17:16, VREFEN 22, the sensor 23 (TSEN, G4's VSENSESEL,
+    // L4's CH17SEL); in the common block, or the ADC's own (WB).
+    constexpr std::uint32_t ccr_mask = 3U << 16 | 3U << 22, ccr_bits = ckmode << 16 | 3U << 22;
+    if constexpr (detail::group<mcu::adc_common>) {
+      detail::set_reg<"adc", "ccr">(mcu::adc_common,
+                                    (detail::get_reg<"adc", "ccr">(mcu::adc_common) & ~ccr_mask) | ccr_bits);
+    } else {
+      static_assert(detail::has_reg<"adc", "ccr", G>, "hal: no ADC common block on this part");
+      detail::set_reg<"adc", "ccr">(G, (detail::get_reg<"adc", "ccr">(G) & ~ccr_mask) | ccr_bits);
+    }
     // ADVREGEN: reset 10 (off), through 00 to 01 (on); with DEEPPWD (reset
     // 1) a one-bit ADVREGEN, set once DEEPPWD is clear.
     if constexpr (deep_power_down) {

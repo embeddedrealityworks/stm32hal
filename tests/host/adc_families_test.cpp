@@ -27,6 +27,11 @@ static_assert(hal::adc_device<adc>);
 constexpr bool v2 = std::derived_from<adc, hal::ip::adc_v2<g, hal::adc_config{}>>;
 static_assert(v2 or std::derived_from<adc, hal::ip::adc_v3<g, hal::adc_config{}>>);
 
+// g, as a name that depends on a template parameter: discarded branches
+// for the other ADC are then not looked up.
+template <typename...>
+constexpr auto dep = g;
+
 template <stdx::ct_string R, auto G = g>
 auto addr() {
   return d::clk::reg_address<decltype(G), "adc", R>;
@@ -44,14 +49,24 @@ auto stores(std::uintptr_t a) {
 constexpr std::uint32_t aden = 1U << 0, adstart = 1U << 2, adcal = 1U << 31, deeppwd = 1U << 29;
 constexpr std::uint32_t adrdy = 1U << 0, eoc = 1U << 2, ccrdy = 1U << 13;
 
+// The v2 channel select, named only where it exists (a dependent name).
+template <bool V2 = v2, typename... T>
+auto chselr_addr() -> std::uintptr_t {
+  if constexpr (V2) {
+    return addr<hal::ip::adc_v2_detail::chselr<dep<T...>>, dep<T...>>();
+  } else {
+    return 0;
+  }
+}
+
 // The channel a conversion was started on: v2 from CHSELR's bitmap, v3 from SQR1's SQ1.
 template <bool V2>
 auto channel() -> unsigned {
   if constexpr (V2) {
-    auto const m = mock::regs[addr<hal::ip::adc_v2_detail::chselr<g>>()];
+    auto const m = mock::regs[chselr_addr<V2>()];
     return m == 0 ? 99U : static_cast<unsigned>(__builtin_ctz(m));
   } else {
-    return (mock::regs[addr<"sqr1">()] >> 6) & 0x1FU;
+    return (mock::regs[addr<"sqr1", dep<std::bool_constant<V2>>>()] >> 6) & 0x1FU;
   }
 }
 
@@ -60,29 +75,51 @@ void hardware() {
   if constexpr (not v2) {
     mock::regs[addr<"cr">()] = deeppwd | 0U; // the reset value: deep power-down
   }
+  // ISR flags are write 1 to clear: keep the state apart from what is written.
+  static std::uint32_t isr = 0;
+  isr                         = 0;
+  mock::on_load[addr<"isr">()] = [](std::uint32_t &v) { v = isr; };
+  mock::on_store[addr<"isr">()] = [](std::uint32_t &v) { v = isr &= ~v; };
+  mock::on_load[addr<"dr">()]   = [](std::uint32_t &) { // reading DR clears EOC
+    isr &= ~eoc;
+    mock::regs[addr<"isr">()] = isr;
+  };
   mock::on_store[addr<"cr">()] = [](std::uint32_t &cr) {
     cr &= ~adcal;
     if ((cr & aden) != 0) {
-      mock::regs[addr<"isr">()] |= adrdy;
+      isr |= adrdy;
+      mock::regs[addr<"isr">()] = isr;
     }
     if ((cr & adstart) != 0) {
       cr &= ~adstart;
-      mock::regs[addr<"isr">()] |= eoc;
+      isr |= eoc;
+      mock::regs[addr<"isr">()] = isr;
       mock::regs[addr<"dr">()] = 100U + channel<v2>();
     }
   };
   if constexpr (v2) {
-    mock::on_store[addr<hal::ip::adc_v2_detail::chselr<g>>()] = [](std::uint32_t &) {
-      mock::regs[addr<"isr">()] |= ccrdy;
+    mock::on_store[chselr_addr()] = [](std::uint32_t &) {
+      isr |= ccrdy;
+      mock::regs[addr<"isr">()] = isr;
     };
   }
 }
 
+// v2 only: CHSELR writes acknowledged by CCRDY.
+template <typename A>
+constexpr bool acknowledged = [] {
+  if constexpr (requires { A::acknowledged; }) {
+    return A::acknowledged;
+  } else {
+    return false;
+  }
+}();
+
 template <typename A>
 void init_regs() {
-  if constexpr (v2) {
-    expect(mock::regs[addr<"cfgr2">()] == A::ckmode and mock::regs[addr<"smpr">()] == 7U);
-    expect((mock::regs[addr<"ccr">()] & (A::tsen | A::vrefen)) == (A::tsen | A::vrefen));
+  if constexpr (requires { A::regulator; }) { // v2
+    expect(mock::regs[addr<"cfgr2", dep<A>>()] == A::ckmode and mock::regs[addr<"smpr", dep<A>>()] == 7U);
+    expect((mock::regs[addr<"ccr", dep<A>>()] & (A::tsen | A::vrefen)) == (A::tsen | A::vrefen));
     auto const reg = A::regulator ? A::advregen : 0U;
     auto const cr  = stores(addr<"cr">());
     expect(std::find(cr.begin(), cr.end(), reg | adcal) != cr.end());
@@ -110,8 +147,8 @@ auto main() -> int {
     auto const c = adc::convert(5, 10 * ms);
     expect(c.has_value() and *c == 105U);
     if constexpr (v2) {
-      expect(mock::regs[addr<hal::ip::adc_v2_detail::chselr<g>>()] == 1U << 5);
-      if constexpr (adc::acknowledged) {
+      expect(mock::regs[chselr_addr()] == 1U << 5);
+      if constexpr (acknowledged<adc>) {
         expect((mock::regs[addr<"isr">()] & ccrdy) == 0U); // CCRDY cleared
       }
     }

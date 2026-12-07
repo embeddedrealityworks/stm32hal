@@ -81,7 +81,7 @@ host_tests = {
   'spi_fifo': ['spi1', ['f0', 'f3']],
   'tsc': ['tsc', []],
   'tim': ['tim3', []],    # and tim1 (advanced)
-  'exti': ['exti', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g4', 'h7', 'l0', 'l1', 'l4', 'l5', 'wb', 'wl']], # shortcut: G0/C0/U0 keep EXTICR in EXTI: pin_irq lacks it
+  'exti': ['exti', []],
   'watchdog': ['iwdg', []], # and wwdg
   'flash': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4']],
   'crc': ['crc', []],

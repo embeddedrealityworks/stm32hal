@@ -23,9 +23,24 @@ template <stdx::ct_string R>
 auto exti() -> std::uintptr_t {
   return hal::detail::reg_address<"exti", hal::detail::exti_reg<R>>(mcu::exti);
 }
+// EXTICR in SYSCFG/AFIO, four bits a line, or in EXTI, a byte a line (C0, G0, U0).
+constexpr bool     in_exti = hal::detail::exticr_in_exti;
+constexpr unsigned width   = in_exti ? 8 : 4;
 template <stdx::ct_string R>
 auto cr() -> std::uintptr_t {
-  return hal::detail::reg_address<"syscfg", R>(mcu::exticr);
+  if constexpr (in_exti) {
+    return hal::detail::reg_address<"exti", R>(mcu::exti);
+  } else {
+    return hal::detail::reg_address<"syscfg", R>(mcu::exticr);
+  }
+}
+// Where a falling edge is recorded: PR, or FPR1 where rising and falling are split.
+auto falling_pending() -> std::uintptr_t {
+  if constexpr (hal::detail::split_pending) {
+    return hal::detail::reg_address<"exti", "fpr1">(mcu::exti);
+  } else {
+    return exti<"pr">();
+  }
 }
 } // namespace
 
@@ -38,7 +53,8 @@ auto main() -> int {
     mock::regs[cr<"exticr4">()] = 0xFFFFU; // other lines' selections stay
     mock::regs[exti<"rtsr">()]  = 1U << 13U;
     press::enable();
-    expect(mock::regs[cr<"exticr4">()] == 0xFF2FU);
+    auto const mask = ((1U << width) - 1U) << width; // line 13: the second field of EXTICR4
+    expect(mock::regs[cr<"exticr4">()] == ((0xFFFFU & ~mask) | 2U << width));
     expect((mock::regs[exti<"rtsr">()] & (1U << 13U)) == 0U);
     expect((mock::regs[exti<"ftsr">()] & (1U << 13U)) != 0U);
     expect((mock::regs[exti<"imr">()] & (1U << 13U)) != 0U);
@@ -47,7 +63,7 @@ auto main() -> int {
   "both edges on line 2, port A"_test = [] {
     mock::reset();
     hal::pin_irq<other, hal::Edge::both>::enable();
-    expect((mock::regs[cr<"exticr1">()] & 0xF00U) == 0U);
+    expect((mock::regs[cr<"exticr1">()] & (((1U << width) - 1U) << 2 * width)) == 0U);
     expect(mock::regs[exti<"rtsr">()] == 4U);
     expect(mock::regs[exti<"ftsr">()] == 4U);
   };
@@ -55,17 +71,23 @@ auto main() -> int {
   "wait: nothing pending is a timeout; a pending edge is taken and cleared"_test = [] {
     mock::reset();
     // PR is write 1 to clear; the mock keeps what was written.
-    mock::on_store[exti<"pr">()] = [](std::uint32_t &v) { v = mock::regs[exti<"pr">()] & ~v; };
+    std::uint32_t pending = 0;
+    mock::on_store[falling_pending()] = [&pending](std::uint32_t &v) { v = pending &= ~v; };
+    mock::on_load[falling_pending()]  = [&pending](std::uint32_t &v) { v = pending; };
+    if constexpr (hal::detail::split_pending) { // RPR1 too is write 1 to clear: nothing rising here
+      mock::on_store[hal::detail::reg_address<"exti", "rpr1">(mcu::exti)] = [](std::uint32_t &v) { v = 0; };
+    }
     press::enable();
     expect(not press::wait(0 * ms).has_value());
-    mock::regs[exti<"pr">()] = 1U << 13U;
+    pending                          = 1U << 13U;
+    mock::regs[falling_pending()]    = pending;
     expect(press::wait(0 * ms).has_value());
     // The clear is a write of the line's bit (write 1 to clear).
     bool cleared = false;
     for (auto const &e : mock::log) {
-      cleared = cleared or (e.store and e.address == exti<"pr">() and e.value == 1U << 13U);
+      cleared = cleared or (e.store and e.address == falling_pending());
     }
-    expect(cleared);
+    expect(cleared and pending == 0U);
   };
 
   "disable masks the line"_test = [] {

@@ -28,11 +28,15 @@ namespace detail {
     int field; ///< index into the candidate names
   };
 
-  /// Enable registers, F1 to F4 (AHB2: F2/F4 OTG FS, RNG). Add a family's names here.
-  inline constexpr std::string_view enable_regs[] = {"apb1enr", "apb2enr", "ahb1enr",
-                                                     "ahbenr", "ahb2enr"};
-  inline constexpr Bus enable_buses[] = {Bus::apb1, Bus::apb2, Bus::ahb, Bus::ahb,
-                                         Bus::ahb};
+  /// Enable registers: F1 to F4 (AHB2: F2/F4 OTG FS, RNG), G4/L4/WB
+  /// (APB1ENR1/2, AHB2/3), C0/G0/U0 (APBENR1/2, IOPENR: one APB). Add a
+  /// family's names here.
+  inline constexpr std::string_view enable_regs[] = {
+    "apb1enr", "apb2enr", "ahb1enr", "ahbenr",  "ahb2enr", "apb1enr1",
+    "apb1enr2", "ahb3enr", "apbenr1", "apbenr2", "iopenr"};
+  inline constexpr Bus enable_buses[] = {Bus::apb1, Bus::apb2, Bus::ahb,  Bus::ahb,
+                                         Bus::ahb,  Bus::apb1, Bus::apb1, Bus::ahb,
+                                         Bus::apb1, Bus::apb1, Bus::ahb};
 
   template <int I>
   constexpr auto enable_reg = [] {
@@ -87,6 +91,16 @@ namespace detail {
       }
     }
   }
+
+  /// G has a clock enable bit (WB's SYSCFG and a few others are always clocked).
+  template <auto G>
+  constexpr bool has_enable = [] {
+    if constexpr (group<G>) {
+      return find_enable<decltype(G)::name>().bus != Bus::none;
+    } else {
+      return false; // not on this part, or not in stm32_peripherals
+    }
+  }();
 
   template <auto G>
   constexpr auto enable_of = [] {

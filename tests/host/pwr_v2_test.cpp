@@ -39,12 +39,15 @@ auto stores(std::uintptr_t a) {
   }
   return v;
 }
+// mcu::exti, named through P so the branch for the other EXTI isn't looked up.
+template <typename>
+constexpr auto exti_of = mcu::exti;
 template <typename P>
 auto pending_reg() {
   if constexpr (P::split_pending) {
-    return addr<mcu::exti, "exti", "rpr1">();
+    return addr<exti_of<P>, "exti", "rpr1">();
   } else {
-    return addr<mcu::exti, "exti", d::exti_reg<"pr">>();
+    return addr<exti_of<P>, "exti", d::exti_reg<"pr">>();
   }
 }
 void fresh() {
