@@ -1,9 +1,10 @@
 #pragma once
 
 /// @file
-/// Internal flash with 64-bit programming (KEYR/SR/CR, PNB in CR): C0, G0,
-/// G4, L4, U0, WB, WL. Pages of 2 KB (4 KB on WB and L4+); dual-bank parts
-/// (CR has BKER) split the flash in two equal banks. Polled, timeouts on
+/// Internal page flash, PNB in CR: C0, G0, G4, L4, L5, U0, WB, WL with
+/// 64-bit programming, U5 and WBA with 128-bit (quad words, 8 KB pages). Pages
+/// of 2 KB (4 KB on WB and L4+); dual-bank parts (CR has BKER) split the flash
+/// in two equal banks. TrustZone parts use the non-secure NSCR/NSSR/NSKEYR. Polled, timeouts on
 /// hal::clock. The bit positions are the same on all of them (RM0440, RM0444,
 /// RM0351, RM0434); some SVDs leave STRT out, so CR is written whole.
 ///
@@ -17,21 +18,29 @@
 
 namespace erworks::hal::ip {
 
-/// Page flash, 64-bit programming.
+/// Page flash, 64- or 128-bit programming.
 /// @tparam G the instance (`mcu::flash`).
 /// @tparam Kb the flash size (the cross file's stm32_flash_kb).
 /// @tparam Mem where the flash is mapped.
 template <auto G, std::uint32_t Kb, typename Mem = mapped_flash>
 struct flash_dwords {
-  static constexpr std::uint32_t size         = Kb * 1024U; ///< Bytes.
-  static constexpr std::uint32_t program_size = 8;          ///< Double words.
+  static constexpr auto cr = flash_detail::reg<G, "cr">; ///< CR, NSCR or NSCR1.
+  static constexpr auto sr = flash_detail::reg<G, "sr">; ///< SR or NSSR.
+  /// U5, WBA: quad words (SR.WDW, "wait data to write", only there).
+  static constexpr bool          quad         = detail::has_field<"flash", sr, "wdw", G>;
+  static constexpr std::uint32_t size         = Kb * 1024U;   ///< Bytes.
+  static constexpr std::uint32_t program_size = quad ? 16 : 8; ///< Double or quad words.
   /// Erase page bytes.
-  static constexpr std::uint32_t page =
-    detail::has_reg<"flash", "c2cr", G> or detail::has_reg<"flash", "cfgr", G> ? 4096U : 2048U;
-  /// Two banks of size / 2, each numbering its pages from 0 (L4, G4) or on
-  /// from bank 1 (G0).
-  static constexpr bool dual_bank = detail::has_field<"flash", "cr", "bker", G> and Kb > 128;
-  static constexpr bool g0_banks  = dual_bank and detail::has_field<"flash", "sr", "cfgbsy", G>;
+  static constexpr std::uint32_t page = quad ? 8192U
+                                        : detail::has_reg<"flash", "c2cr", G> or detail::has_reg<"flash", "cfgr", G>
+                                          ? 4096U
+                                          : 2048U;
+  /// Two banks of size / 2, each numbering its pages from 0 (L4, G4, L5,
+  /// U5) or on from bank 1 (G0). L5 names it NSBKER.
+  /// shortcut: L5 assumes DBANK=1 (the default: 2 KB pages, two banks).
+  static constexpr bool dual_bank =
+    (detail::has_field<"flash", cr, "bker", G> or detail::has_field<"flash", cr, "nsbker", G>) and Kb > 128;
+  static constexpr bool g0_banks = dual_bank and detail::has_field<"flash", sr, "cfgbsy", G>;
 
   // SR and CR bits.
   static constexpr std::uint32_t progerr = 1U << 3, wrperr = 1U << 4, bad = 0x3E2U, // OPERR, PGAERR..FASTERR
@@ -62,35 +71,37 @@ struct flash_dwords {
     if (auto r = ready(timeout); not r) {
       return r;
     }
-    detail::set_reg<"flash", "cr">(G, erase_cr(addr));
-    detail::set_reg<"flash", "cr">(G, erase_cr(addr) | strt);
+    detail::set_reg<"flash", cr>(G, erase_cr(addr));
+    detail::set_reg<"flash", cr>(G, erase_cr(addr) | strt);
     auto const r = flash_detail::wait<G, bsy, wrperr, bad | progerr>(timeout);
-    detail::set_reg<"flash", "cr">(G, lock);
+    detail::set_reg<"flash", cr>(G, lock);
     return r;
   }
 
-  /// Programs double words into erased flash.
+  /// Programs double (quad) words into erased flash.
   /// @return nothing, Error::denied (protected, misaligned, past the end),
   /// Error::bus (not erased, or a sequence error), Error::timeout.
   static auto program(std::uint32_t addr, std::span<std::byte const> in, milliseconds timeout)
     -> result<> {
-    if (addr % 8 != 0 or in.size() % 8 != 0 or addr > size or in.size() > size - addr) {
+    if (addr % program_size != 0 or in.size() % program_size != 0 or addr > size or
+        in.size() > size - addr) {
       return std::unexpected(Error::denied);
     }
     if (auto r = ready(timeout); not r) {
       return r;
     }
-    detail::set_reg<"flash", "cr">(G, pg);
+    detail::set_reg<"flash", cr>(G, pg);
     result<> r{};
-    for (std::size_t i = 0; i < in.size() and r; i += 8) {
-      std::array<std::uint32_t, 2> v{};
-      std::memcpy(v.data(), in.data() + i, 8);
+    for (std::size_t i = 0; i < in.size() and r; i += program_size) {
+      std::array<std::uint32_t, program_size / 4> v{};
+      std::memcpy(v.data(), in.data() + i, program_size);
       auto *const p = reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr + i);
-      p[0]          = v[0]; // the low word first; the second write starts programming
-      p[1]          = v[1];
-      r             = flash_detail::wait<G, bsy, wrperr, bad | progerr>(timeout);
+      for (std::size_t k = 0; k < v.size(); ++k) {
+        p[k] = v[k]; // in address order; the last write starts programming
+      }
+      r = flash_detail::wait<G, bsy, wrperr, bad | progerr>(timeout);
     }
-    detail::set_reg<"flash", "cr">(G, lock);
+    detail::set_reg<"flash", cr>(G, lock);
     return r;
   }
 
@@ -105,12 +116,12 @@ private:
   static auto ready(milliseconds timeout) -> result<> {
     flash_detail::unlock<G, lock>();
     auto const expired = clock{}.deadline(timeout);
-    while ((detail::get_reg<"flash", "sr">(G) & (bsy | cfgbsy)) != 0U) {
+    while ((detail::get_reg<"flash", sr>(G) & (bsy | cfgbsy)) != 0U) {
       if (expired()) {
         return std::unexpected(Error::timeout);
       }
     }
-    detail::set_reg<"flash", "sr">(G, bad | progerr | wrperr | 1U); // and EOP
+    detail::set_reg<"flash", sr>(G, bad | progerr | wrperr | 1U); // and EOP
     return {};
   }
 };

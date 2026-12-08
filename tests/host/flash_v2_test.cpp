@@ -1,4 +1,4 @@
-// 64-bit page flash (C0, G0, G4, L4, U0, WB, WL) on mock registers; the
+// Page flash (C0, G0, G4, L4, L5, U0, U5, WB, WL; 128-bit on U5) on mock registers; the
 // flash itself is a RAM buffer. SR is write-1-to-clear: the test keeps its
 // state and injects a fault when an operation starts.
 #include <hal/platform/flash.hpp>
@@ -34,11 +34,13 @@ struct geometry {
   bool             dual;
   unsigned         bker_bit;
   bool             continuous; // bank 2's pages numbered on from bank 1 (G0)
+  std::uint32_t    program = 8; // bytes a programming step writes
 };
 constexpr std::array parts{
   geometry{"g474", 512, 2048, true, 11, false},  geometry{"l476", 1024, 2048, true, 11, false},
   geometry{"g0b1", 512, 2048, true, 13, true},   geometry{"wb55", 1024, 4096, false, 11, false},
   geometry{"c071", 128, 2048, false, 11, false}, geometry{"u083", 256, 2048, false, 11, false},
+  geometry{"l562", 512, 2048, true, 11, false},  geometry{"u585", 2048, 8192, true, 11, false, 16},
 };
 constexpr auto part = [] {
   for (auto const &p : parts) {
@@ -76,13 +78,13 @@ void fresh(std::uint32_t initial_sr = 0) {
   buf.fill(std::byte{0xFF});
   sr_now                       = initial_sr;
   fault                    = 0;
-  mock::regs[addr<"cr">()] = dw::lock;
-  mock::regs[addr<"sr">()] = sr_now;
-  mock::on_store[addr<"sr">()] = [](std::uint32_t &v) { v = sr_now &= ~v; };
-  mock::on_store[addr<"cr">()] = [](std::uint32_t &v) {
+  mock::regs[addr<dw::cr>()] = dw::lock;
+  mock::regs[addr<dw::sr>()] = sr_now;
+  mock::on_store[addr<dw::sr>()] = [](std::uint32_t &v) { v = sr_now &= ~v; };
+  mock::on_store[addr<dw::cr>()] = [](std::uint32_t &v) {
     if ((v & (dw::strt | dw::pg)) != 0) {
       sr_now |= fault;
-      mock::regs[addr<"sr">()] = sr_now;
+      mock::regs[addr<dw::sr>()] = sr_now;
     }
   };
 }
@@ -105,9 +107,9 @@ auto main() -> int {
   "erase: unlock, PER and PNB, then STRT, then lock"_test = [] {
     fresh();
     expect(flash::erase(2 * part.page + 4, 100 * ms).has_value());
-    expect(stores(addr<"keyr">()) == std::vector<std::uint32_t>{0x4567'0123U, 0xCDEF'89ABU});
+    expect(stores(addr<hal::ip::flash_detail::reg<fl, "keyr">>()) == std::vector<std::uint32_t>{0x4567'0123U, 0xCDEF'89ABU});
     auto const cr = dw::per | 2U << 3;
-    expect(stores(addr<"cr">()) == std::vector<std::uint32_t>{cr, cr | dw::strt, dw::lock});
+    expect(stores(addr<dw::cr>()) == std::vector<std::uint32_t>{cr, cr | dw::strt, dw::lock});
   };
 
   "a leftover PGSERR is cleared before the operation"_test = [] {
@@ -116,17 +118,19 @@ auto main() -> int {
     expect(sr_now == 0U);
   };
 
-  "program: double words, low word first, PG then lock"_test = [] {
+  "program: double (quad) words, in address order, PG then lock"_test = [] {
     fresh();
-    std::array<std::byte, 16> in{};
+    std::array<std::byte, 32> in{};
     for (std::size_t i = 0; i < in.size(); ++i) {
       in[i] = static_cast<std::byte>(i + 1);
     }
-    expect(flash::program(8, in, 100 * ms).has_value());
-    expect(std::memcmp(buf.data() + 8, in.data(), 16) == 0);
-    expect(stores(addr<"cr">()) == std::vector<std::uint32_t>{dw::pg, dw::lock});
-    std::array<std::byte, 16> back{};
-    expect(flash::read(8, back, 0 * ms).has_value() and back == in);
+    expect(dw::program_size == part.program);
+    expect(flash::program(16, in, 100 * ms).has_value());
+    expect(std::memcmp(buf.data() + 16, in.data(), 32) == 0);
+    expect(stores(addr<dw::cr>()) == std::vector<std::uint32_t>{dw::pg, dw::lock});
+    expect(not flash::program(dw::program_size / 2, std::span{in}.first(dw::program_size), 100 * ms));
+    std::array<std::byte, 32> back{};
+    expect(flash::read(16, back, 0 * ms).has_value() and back == in);
   };
 
   "misaligned or past the end: denied, nothing touched"_test = [] {
@@ -135,36 +139,36 @@ auto main() -> int {
     expect(flash::program(4, in, 100 * ms).error() == hal::Error::denied);
     expect(flash::program(kb * 1024, in, 100 * ms).error() == hal::Error::denied);
     expect(flash::erase(kb * 1024, 100 * ms).error() == hal::Error::denied);
-    expect(stores(addr<"cr">()).empty());
+    expect(stores(addr<dw::cr>()).empty());
   };
 
   "write protection: denied; not erased (PROGERR): bus; flags cleared, locked"_test = [] {
     fresh();
     fault = dw::wrperr;
     expect(flash::erase(0, 100 * ms).error() == hal::Error::denied);
-    expect(sr_now == 0U and stores(addr<"cr">()).back() == dw::lock);
+    expect(sr_now == 0U and stores(addr<dw::cr>()).back() == dw::lock);
     fresh();
     fault = 1U << 7; // PGSERR
     expect(flash::erase(0, 100 * ms).error() == hal::Error::bus);
     fresh();
     fault = dw::progerr;
-    std::array<std::byte, 8> in{};
+    std::array<std::byte, dw::program_size> in{};
     expect(flash::program(0, in, 100 * ms).error() == hal::Error::bus);
     expect(sr_now == 0U);
   };
 
   "busy past the timeout: timeout"_test = [] {
     fresh(dw::bsy);
-    mock::on_store.erase(addr<"sr">()); // BSY doesn't clear
+    mock::on_store.erase(addr<dw::sr>()); // BSY doesn't clear
     expect(flash::erase(0, 0 * ms).error() == hal::Error::timeout);
   };
 
   "CFGBSY (C0, G0, U0, WB) holds operations off too"_test = [] {
-    if constexpr (d::has_field<"flash", "sr", "cfgbsy", fl>) {
+    if constexpr (d::has_field<"flash", dw::sr, "cfgbsy", fl>) {
       fresh(dw::cfgbsy);
-      mock::on_store.erase(addr<"sr">());
+      mock::on_store.erase(addr<dw::sr>());
       expect(flash::erase(0, 0 * ms).error() == hal::Error::timeout);
-      expect(stores(addr<"cr">()).empty());
+      expect(stores(addr<dw::cr>()).empty());
     }
   };
 }

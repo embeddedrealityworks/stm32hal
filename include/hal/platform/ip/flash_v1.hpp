@@ -28,13 +28,27 @@ namespace flash_detail {
   inline constexpr std::uint32_t key1 = 0x4567'0123U;
   inline constexpr std::uint32_t key2 = 0xCDEF'89ABU;
 
+  /// CR, SR, KEYR, or the non-secure ones TrustZone parts use (L5, U5:
+  /// NSCR; WBA: NSCR1). Same bits.
+  template <auto G, stdx::ct_string R>
+  constexpr auto reg = [] {
+    constexpr auto ns = stdx::ct_string{"ns"} + R;
+    if constexpr (detail::has_reg<"flash", ns + stdx::ct_string{"1"}, G>) {
+      return ns + stdx::ct_string{"1"};
+    } else if constexpr (detail::has_reg<"flash", ns, G>) {
+      return ns;
+    } else {
+      return R;
+    }
+  }();
+
   /// Unlocks CR, unless it is unlocked already (a second key sequence would
   /// lock it until reset).
   template <auto G, std::uint32_t Lock>
   void unlock() {
-    if ((detail::get_reg<"flash", "cr">(G) & Lock) != 0U) {
-      detail::set_reg<"flash", "keyr">(G, key1);
-      detail::set_reg<"flash", "keyr">(G, key2);
+    if ((detail::get_reg<"flash", reg<G, "cr">>(G) & Lock) != 0U) {
+      detail::set_reg<"flash", reg<G, "keyr">>(G, key1);
+      detail::set_reg<"flash", reg<G, "keyr">>(G, key2);
     }
   }
 
@@ -43,13 +57,13 @@ namespace flash_detail {
   auto wait(milliseconds timeout) -> result<> {
     auto const expired = clock{}.deadline(timeout);
     std::uint32_t sr   = 0;
-    while (((sr = detail::get_reg<"flash", "sr">(G)) & Bsy) != 0U) {
+    while (((sr = detail::get_reg<"flash", reg<G, "sr">>(G)) & Bsy) != 0U) {
       if (expired()) {
         return std::unexpected(Error::timeout);
       }
     }
     if ((sr & (Denied | Bad)) != 0U) {
-      detail::set_reg<"flash", "sr">(G, Denied | Bad); // rc_w1
+      detail::set_reg<"flash", reg<G, "sr">>(G, Denied | Bad); // rc_w1
       return std::unexpected((sr & Denied) != 0U ? Error::denied : Error::bus);
     }
     return {};

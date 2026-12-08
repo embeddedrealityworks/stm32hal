@@ -31,6 +31,8 @@ namespace detail {
                          has_field<"flash", "cr", "pnb", G> and
                          not has_field<"flash", "cr", "bwr", G>) { // U3: quad words
       return ip::flash_dwords<G, Kb, Mem>{};
+    } else if constexpr (has_reg<"flash", "nskeyr", G> and not has_reg<"flash", "nsccr", G>) { // L5, U5, WBA; not H5
+      return ip::flash_dwords<G, Kb, Mem>{};
     } else {
       static_assert(group<G>, "hal: FLASH not in the stm32 instances");
       static_assert(!group<G>, "hal: this FLASH IP not implemented yet");
@@ -39,7 +41,7 @@ namespace detail {
 } // namespace detail
 
 /// The internal flash: ip::flash_pages (F0/F1/F3), ip::flash_sectors (F2/F4/F7)
-/// or ip::flash_dwords (C0, G0, G4, L4, U0, WB, WL).
+/// or ip::flash_dwords (C0, G0, G4, L4, L5, U0, U5, WB, WBA, WL).
 /// @tparam G the instance (`mcu::flash`).
 /// @tparam Kb the flash size in KB (the cross file's stm32_flash_kb).
 /// @tparam Mem where it is mapped; host tests pass a buffer.
