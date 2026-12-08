@@ -11,6 +11,7 @@
 #include <hal/platform/ip/adc_v1.hpp>
 #include <hal/platform/ip/adc_v2.hpp>
 #include <hal/platform/ip/adc_v3.hpp>
+#include <hal/platform/ip/adc_v4.hpp>
 
 #include <type_traits>
 
@@ -21,14 +22,16 @@ namespace detail {
   auto select_adc() {
     if constexpr (has_reg<"adc", "sr", G>) {
       return ip::adc_v1<G, C, Dma>{};
-    } else if constexpr (has_field<"adc", "cr", "advregen", G> and
-                         has_reg<"adc", "sqr1", G>) { // F3, G4, L4, L5, WB, H5, H7, U5
+    } else if constexpr (has_reg<"adc", "isr", G> and has_reg<"adc", "sqr1", G>) { // F3, G4, L4, L5, WB, H5, H7, N6, U5
       static_assert(std::is_same_v<Dma, no_dma>, "hal: ADC v3 has no DMA scan yet");
       return ip::adc_v3<G, C>{};
     } else if constexpr (has_reg<"adc", "cfgr1", G> and has_reg<"adc", "smpr", G> and
                          has_reg<"adc", ip::adc_v2_detail::chselr<G>, G>) { // F0, C0, G0, L0, U0, WB, WL
       static_assert(std::is_same_v<Dma, no_dma>, "hal: ADC v2 has no DMA scan yet");
       return ip::adc_v2<G, C>{};
+    } else if constexpr (has_reg<"adc", "ds_dataout", G> and has_reg<"adc", "seq_1", G>) { // WB0x, WL3x
+      static_assert(std::is_same_v<Dma, no_dma>, "hal: ADC v4 has no DMA scan yet");
+      return ip::adc_v4<G, C>{};
     } else {
       static_assert(group<G>, "hal: ADC not in the stm32 peripherals option");
       static_assert(!group<G>, "hal: ADC IP not implemented yet");

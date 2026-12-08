@@ -16,7 +16,7 @@ namespace detail {
   auto select_i2c() {
     if constexpr (has_reg<"i2c", "sr1", G>) {
       return ip::i2c_v1<G, C>{};
-    } else if constexpr (has_reg<"i2c", "timingr", G>) {
+    } else if constexpr ((has_reg<"i2c", "timingr", G> or has_reg<"i2c", "timing", G>)) {
       return ip::i2c_v2<G, C>{};
     } else {
       static_assert(group<G>, "hal: I2C not in the stm32 peripherals option");
@@ -36,7 +36,7 @@ namespace detail {
   auto select_i2c_target() {
     if constexpr (has_reg<"i2c", "sr1", G>) {
       return ip::i2c_target_v1<G, Address, Handler, N>{};
-    } else if constexpr (has_reg<"i2c", "timingr", G>) {
+    } else if constexpr ((has_reg<"i2c", "timingr", G> or has_reg<"i2c", "timing", G>)) {
       return ip::i2c_target_v2<G, Address, Handler, N>{};
     } else {
       static_assert(group<G>, "hal: I2C not in the stm32 peripherals option");

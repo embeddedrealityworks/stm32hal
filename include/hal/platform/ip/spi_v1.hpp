@@ -28,6 +28,16 @@
 
 namespace erworks::hal::ip {
 
+/// A register's name: SSPCR1, SSPCR2, SSPSR, SSPDR on WL3x, else as given.
+template <auto G, stdx::ct_string R>
+constexpr auto ssp = [] {
+  if constexpr (detail::has_reg<"spi", stdx::ct_string{"ssp"} + R, G>) {
+    return stdx::ct_string{"ssp"} + R;
+  } else {
+    return R;
+  }
+}();
+
 /// @cond INTERNAL
 // The ISR step, out of the class: instantiated once the bus type is complete.
 template <typename Bus>
@@ -45,7 +55,7 @@ template <auto G, spi_config C, typename TxDma = no_dma>
 struct spi_v1 : spi_base {
   static constexpr bool dma = not std::is_same_v<TxDma, no_dma>;                  ///< Writes go by DMA.
   static constexpr std::uint32_t clk  = bus_hz<G>;                                ///< The APB clock.
-  static constexpr bool          fifo = detail::has_field<"spi", "cr2", "ds", G>; ///< The FIFO kind (CR2.DS).
+  static constexpr bool          fifo = detail::has_field<"spi", ssp<G, "cr2">, "ds", G>; ///< The FIFO kind (CR2.DS).
   /// BR: SCK is clk / 2^(br + 1).
   static constexpr std::uint32_t br  = [] {
     std::uint32_t b = 0;
@@ -61,19 +71,19 @@ struct spi_v1 : spi_base {
   static void init() {
     enable_clock<G>();
     auto const m = std::uint32_t{stdx::to_underlying(C.mode)};
-    detail::set<"spi", "cr1">(G, detail::value<"spe">{0});
-    detail::set<"spi", "cr1">(
+    detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"spe">{0});
+    detail::set<"spi", ssp<G, "cr1">>(
       G, detail::value<"mstr">{1}, detail::value<"br">{br},
       detail::value<"cpol">{m >> 1U}, detail::value<"cpha">{m & 1U},
       detail::value<"ssm">{1}, detail::value<"ssi">{1},
       detail::value<"lsbfirst">{C.lsb_first ? 1U : 0U});
     if constexpr (fifo) {
-      detail::set<"spi", "cr2">(G, detail::value<"ds">{7},
+      detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"ds">{7},
                                 detail::value<"frxth">{1});
     } else {
-      detail::set<"spi", "cr1">(G, detail::value<"dff">{0});
+      detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"dff">{0});
     }
-    detail::set<"spi", "cr1">(G, detail::value<"spe">{1});
+    detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"spe">{1});
     if constexpr (dma) {
       TxDma::init();
     }
@@ -104,28 +114,28 @@ struct spi_v1 : spi_base {
     }
     auto const n = std::max(tx.size(), rx.size());
     for (std::size_t i = 0; i < n; ++i) {
-      if (auto r = wait([] { return detail::get<"spi", "sr", "txe">(G) != 0; });
+      if (auto r = wait([] { return detail::get<"spi", ssp<G, "sr">, "txe">(G) != 0; });
           not r) {
         return r;
       }
       std::uint8_t const out = i < tx.size() ? tx[i] : 0xFFU;
       if constexpr (fifo) {
-        detail::set_reg8<"spi", "dr">(G, out);
+        detail::set_reg8<"spi", ssp<G, "dr">>(G, out);
       } else {
-        detail::set_reg<"spi", "dr">(G, out);
+        detail::set_reg<"spi", ssp<G, "dr">>(G, out);
       }
-      if (auto r = wait([] { return detail::get<"spi", "sr", "rxne">(G) != 0; });
+      if (auto r = wait([] { return detail::get<"spi", ssp<G, "sr">, "rxne">(G) != 0; });
           not r) {
         return r;
       }
-      auto const b = fifo ? detail::get_reg8<"spi", "dr">(G)
-                          : static_cast<std::uint8_t>(detail::get_reg<"spi", "dr">(G));
+      auto const b = fifo ? detail::get_reg8<"spi", ssp<G, "dr">>(G)
+                          : static_cast<std::uint8_t>(detail::get_reg<"spi", ssp<G, "dr">>(G));
       if (i < rx.size()) {
         rx[i] = b;
       }
     }
     // Done when the last bit has left, so chip select can go up.
-    return wait([] { return detail::get<"spi", "sr", "bsy">(G) == 0; });
+    return wait([] { return detail::get<"spi", ssp<G, "sr">, "bsy">(G) == 0; });
   }
 
   /// A continuous bitstream on MOSI: from start_stream(next) on, 16-bit
@@ -139,19 +149,19 @@ struct spi_v1 : spi_base {
   static void start_stream(std::uint16_t (*next)()) {
     static_assert(not fifo, "hal: SPI stream on the FIFO kind not implemented yet");
     stream_next = next;
-    detail::set<"spi", "cr1">(G, detail::value<"spe">{0});
-    detail::set<"spi", "cr1">(G, detail::value<"dff">{1});
-    detail::set<"spi", "cr1">(G, detail::value<"spe">{1});
-    detail::set<"spi", "cr2">(G, detail::value<"txeie">{1});
+    detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"spe">{0});
+    detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"dff">{1});
+    detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"spe">{1});
+    detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"txeie">{1});
   }
 
   /// Back to 8-bit frames for transfer(); the frame going out is cut short.
   static void stop_stream() {
     stream_next = nullptr;
-    detail::set<"spi", "cr2">(G, detail::value<"txeie">{0});
-    detail::set<"spi", "cr1">(G, detail::value<"spe">{0});
-    detail::set<"spi", "cr1">(G, detail::value<"dff">{0});
-    detail::set<"spi", "cr1">(G, detail::value<"spe">{1});
+    detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"txeie">{0});
+    detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"spe">{0});
+    detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"dff">{0});
+    detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"spe">{1});
   }
 
   static constexpr auto name = decltype(G)::name; ///< The instance name, e.g. "spi1".
@@ -171,7 +181,7 @@ struct spi_v1 : spi_base {
       spi_v1{}.complete_transfer({});
       return;
     }
-    detail::set<"spi", "cr2">(G, detail::value<"rxneie">{1});
+    detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"rxneie">{1});
     put(next_out());
   }
 
@@ -185,7 +195,7 @@ struct spi_v1 : spi_base {
       put(next_out());
       return;
     }
-    detail::set<"spi", "cr2">(G, detail::value<"rxneie">{0});
+    detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"rxneie">{0});
     spi_v1{}.complete_transfer({});
   }
 
@@ -209,16 +219,16 @@ private:
   static auto next_out() -> std::uint8_t { return xfer_i < xfer_tx.size() ? xfer_tx[xfer_i] : 0xFFU; }
   static void put(std::uint8_t b) {
     if constexpr (fifo) {
-      detail::set_reg8<"spi", "dr">(G, b);
+      detail::set_reg8<"spi", ssp<G, "dr">>(G, b);
     } else {
-      detail::set_reg<"spi", "dr">(G, b);
+      detail::set_reg<"spi", ssp<G, "dr">>(G, b);
     }
   }
   static auto get() -> std::uint8_t {
     if constexpr (fifo) {
-      return detail::get_reg8<"spi", "dr">(G);
+      return detail::get_reg8<"spi", ssp<G, "dr">>(G);
     } else {
-      return static_cast<std::uint8_t>(detail::get_reg<"spi", "dr">(G));
+      return static_cast<std::uint8_t>(detail::get_reg<"spi", ssp<G, "dr">>(G));
     }
   }
 
@@ -226,7 +236,7 @@ public:
   /// irq_flow's step: the stream's next frame, or the transfer's next byte.
   static constexpr auto on_irq = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_txe"}>([] {
     if (stream_next != nullptr) {
-      detail::set_reg<"spi", "dr">(G, stream_next());
+      detail::set_reg<"spi", ssp<G, "dr">>(G, stream_next());
     } else {
       on_rxne_irq_of<spi_v1>();
     }
@@ -246,26 +256,26 @@ private:
     // NDTR is 16 bits.
     for (std::size_t at = 0; r and at < tx.size(); at += 0xFFFF) {
       auto const n = std::min<std::size_t>(tx.size() - at, 0xFFFF);
-      detail::set<"spi", "cr2">(G, detail::value<"txdmaen">{1});
+      detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"txdmaen">{1});
       TxDma::template start<1>(DmaDir::to_peripheral,
-                               detail::reg_address<"spi", "dr">(G),
+                               detail::reg_address<"spi", ssp<G, "dr">>(G),
                                tx.data() + at, static_cast<std::uint16_t>(n));
       r = TxDma::wait(timeout);
-      detail::set<"spi", "cr2">(G, detail::value<"txdmaen">{0});
+      detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"txdmaen">{0});
     }
     if (r) {
       r = wait([] {
-        return detail::get<"spi", "sr", "txe">(G) != 0 and
-               detail::get<"spi", "sr", "bsy">(G) == 0;
+        return detail::get<"spi", ssp<G, "sr">, "txe">(G) != 0 and
+               detail::get<"spi", ssp<G, "sr">, "bsy">(G) == 0;
       });
     }
     // Drop what came in (the FIFO kind holds up to 4 bytes) and clear OVR:
     // a DR read, then an SR read.
-    while (detail::get<"spi", "sr", "rxne">(G) != 0) {
-      static_cast<void>(fifo ? detail::get_reg8<"spi", "dr">(G)
-                             : detail::get_reg<"spi", "dr">(G));
+    while (detail::get<"spi", ssp<G, "sr">, "rxne">(G) != 0) {
+      static_cast<void>(fifo ? detail::get_reg8<"spi", ssp<G, "dr">>(G)
+                             : detail::get_reg<"spi", ssp<G, "dr">>(G));
     }
-    static_cast<void>(detail::get_reg<"spi", "sr">(G));
+    static_cast<void>(detail::get_reg<"spi", ssp<G, "sr">>(G));
     return r;
   }
 };
@@ -282,7 +292,7 @@ private:
 /// @tparam Mode clock polarity and phase.
 template <auto G, spi_target_handler Handler, SpiMode Mode = SpiMode::mode0>
 struct spi_target_v1 {
-  static constexpr bool fifo = detail::has_field<"spi", "cr2", "ds", G>; ///< The FIFO kind (CR2.DS).
+  static constexpr bool fifo = detail::has_field<"spi", ssp<G, "cr2">, "ds", G>; ///< The FIFO kind (CR2.DS).
   /// CR1: CPOL, CPHA, SPE; MSTR and SSM clear.
   static constexpr std::uint32_t cr1 = std::uint32_t{stdx::to_underlying(Mode)} | 1U << 6;
   /// CR2: RXNEIE; on the FIFO kind DS 8 bits and FRXTH.
@@ -291,19 +301,19 @@ struct spi_target_v1 {
   /// Clock, target mode, the first byte out (0xFF), enable.
   static void init() {
     enable_clock<G>();
-    detail::set_reg<"spi", "cr1">(G, 0U);
-    detail::set_reg<"spi", "cr2">(G, cr2);
+    detail::set_reg<"spi", ssp<G, "cr1">>(G, 0U);
+    detail::set_reg<"spi", ssp<G, "cr2">>(G, cr2);
     put(0xFF);
-    detail::set_reg<"spi", "cr1">(G, cr1);
+    detail::set_reg<"spi", ssp<G, "cr1">>(G, cr1);
   }
 
   /// RXNE: the byte in, the handler's answer out.
   static void on_rxne_irq() {
     std::uint8_t in = 0;
     if constexpr (fifo) {
-      in = detail::get_reg8<"spi", "dr">(G);
+      in = detail::get_reg8<"spi", ssp<G, "dr">>(G);
     } else {
-      in = static_cast<std::uint8_t>(detail::get_reg<"spi", "dr">(G));
+      in = static_cast<std::uint8_t>(detail::get_reg<"spi", ssp<G, "dr">>(G));
     }
     put(Handler::exchange(in));
   }
@@ -324,9 +334,9 @@ struct spi_target_v1 {
 private:
   static void put(std::uint8_t b) {
     if constexpr (fifo) {
-      detail::set_reg8<"spi", "dr">(G, b);
+      detail::set_reg8<"spi", ssp<G, "dr">>(G, b);
     } else {
-      detail::set_reg<"spi", "dr">(G, b);
+      detail::set_reg<"spi", ssp<G, "dr">>(G, b);
     }
   }
 };

@@ -9,7 +9,9 @@
 ///   H723/H730 (CR, one bank): the same bits;
 ///   H7A3/H7B3 (CR1/CR2, SSN 12:6, START 5): 8 KB sectors, 16-byte words;
 ///   H5 (NSCR, SNB 12:6, START 5, BKSEL 31 for bank 2): 8 KB sectors,
-///     16-byte words.
+///     16-byte words;
+///   H7R/H7S (CR, SSN 7:6, START 5; errors in ISR, cleared through ICR):
+///     four sectors, 16-byte words.
 /// Polled, timeouts on hal::clock (RM0433 4.3, RM0468 5.3, RM0455 4.3,
 /// RM0481 7.3). The bit positions come from the parts' register data.
 ///
@@ -50,9 +52,30 @@ struct flash_words {
   static constexpr bool snb8 = detail::has_field<"flash", name<"cr", 0>, "psize", G> or
                                detail::has_field<"flash", name<"cr", 0>, "psize1", G>;
 
+  /// H7R/S: error flags in ISR, cleared through ICR; SR has only BSY/QW.
+  static constexpr bool isr = detail::has_reg<"flash", "icr", G> and detail::has_reg<"flash", "isr", G>;
+  template <int B>
+  static constexpr auto flags_reg = [] {
+    if constexpr (isr) {
+      return stdx::ct_string{"isr"};
+    } else {
+      return name<"sr", B>;
+    }
+  }();
+  template <int B>
+  static constexpr auto clear_reg = [] {
+    if constexpr (isr) {
+      return stdx::ct_string{"icr"};
+    } else {
+      return name<"ccr", B>;
+    }
+  }();
+
   static constexpr std::uint32_t size         = Kb * 1024U;     ///< Bytes.
   static constexpr std::uint32_t program_size = snb8 ? 32 : 16; ///< One flash word.
-  static constexpr std::uint32_t sector       = snb8 ? 128U * 1024U : 8192U;
+  static constexpr std::uint32_t sector       = snb8  ? 128U * 1024U
+                                                : isr ? size / 4 // SSN: two bits
+                                                      : 8192U;
   static constexpr bool          two_banks    = (per_bank or bksel) and Kb > 128;
 
   // CR, SR (and CCR, same positions) bits.
@@ -144,7 +167,7 @@ private:
     if (auto r = idle<B>(timeout); not r) {
       return r;
     }
-    detail::set_reg<"flash", name<"ccr", B>>(G, clear);
+    detail::set_reg<"flash", clear_reg<B>>(G, clear);
     return {};
   }
 
@@ -164,9 +187,9 @@ private:
     if (auto r = idle<B>(timeout); not r) {
       return r;
     }
-    auto const sr = detail::get_reg<"flash", name<"sr", B>>(G);
+    auto const sr = detail::get_reg<"flash", flags_reg<B>>(G);
     if ((sr & (wrperr | bad)) != 0U) {
-      detail::set_reg<"flash", name<"ccr", B>>(G, clear);
+      detail::set_reg<"flash", clear_reg<B>>(G, clear);
       return std::unexpected((sr & wrperr) != 0U ? Error::denied : Error::bus);
     }
     return {};

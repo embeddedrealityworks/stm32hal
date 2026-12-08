@@ -150,7 +150,7 @@ struct i2c_target_v2 : i2c_target_irqs<i2c_target_v2<G, Address, Handler, N>, G>
   static void init() {
     enable_clock<G>();
     detail::set_reg<"i2c", "cr1">(G, 0U);
-    detail::set_reg<"i2c", "timingr">(G, timingr);
+    detail::set_reg<"i2c", ip::timingr<G>>(G, timingr);
     detail::set_reg<"i2c", "oar1">(G, 1U << 15 | std::uint32_t{Address} << 1); // OA1EN
     detail::set_reg<"i2c", "cr1">(G, cr1);
   }

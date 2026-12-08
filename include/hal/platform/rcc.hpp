@@ -40,12 +40,12 @@ namespace detail {
     "apb1enr",  "apb2enr",  "ahb1enr",  "ahbenr",   "ahb2enr", "apb1enr1", "apb1enr2", "ahb3enr",
     "apbenr1",  "apbenr2",  "iopenr",   "ahb4enr",  "ahb5enr", "apb1lenr", "apb1henr", "apb3enr",
     "apb4enr",  "apb5enr",  "apb7enr",  "ahb1enr1", "ahb1enr2", "ahb2enr1", "ahb2enr2", "apb4lenr",
-    "apb4henr"};
+    "apb4henr", "apb0enr"};
   inline constexpr Bus enable_buses[] = {
     Bus::apb1, Bus::apb2, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb1, Bus::apb1, Bus::ahb,
     Bus::apb1, Bus::apb1, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb1, Bus::apb1, Bus::apb3,
     Bus::apb3, Bus::apb3, Bus::apb3, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb3,
-    Bus::apb3};
+    Bus::apb3, Bus::ahb}; // WB0x/WL3x APB0 runs at HCLK
   static_assert(std::size(enable_regs) == std::size(enable_buses));
 
   template <int I>
@@ -92,6 +92,10 @@ namespace detail {
       return stdx::ct_string{"dac12en"};
     } else if constexpr (K == 1 and n.starts_with("fdcan")) {
       return stdx::ct_string{"fdcan12en"};
+    } else if constexpr (K == 1 and n == "spi") {
+      return stdx::ct_string{"spi1en"}; // WL3x
+    } else if constexpr (K == 1 and n == "adc") {
+      return stdx::ct_string{"adcdigen"}; // WB0x/WL3x; adc_v4 sets ADCANAEN too
     } else if constexpr (K == 1 and n == "usb") {
       return stdx::ct_string{"usbfsen"};
     } else if constexpr (K == 2 and n == "usb") {

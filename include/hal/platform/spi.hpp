@@ -17,7 +17,7 @@ namespace detail {
   template <auto G, spi_config C, typename TxDma>
   auto select_spi() {
     if constexpr (has_field<"spi", "cr1", "dff", G> or
-                  has_field<"spi", "cr2", "ds", G>) {
+                  has_field<"spi", "cr2", "ds", G> or has_field<"spi", "sspcr2", "ds", G>) { // and WL3x
       return ip::spi_v1<G, C, TxDma>{};
     } else if constexpr (has_reg<"spi", "cfg1", G>) {
       static_assert(std::is_same_v<TxDma, no_dma>, "hal: SPI DMA on CFG1/CFG2 SPIs not implemented yet");
@@ -42,7 +42,7 @@ struct spi : decltype(detail::select_spi<G, C, TxDma>()) {};
 /// @tparam Mode clock polarity and phase.
 template <auto G, spi_target_handler Handler, SpiMode Mode = SpiMode::mode0>
 struct spi_target : ip::spi_target_v1<G, Handler, Mode> {
-  static_assert(detail::has_field<"spi", "cr1", "dff", G> or detail::has_field<"spi", "cr2", "ds", G>,
+  static_assert(detail::has_field<"spi", "cr1", "dff", G> or detail::has_field<"spi", ip::ssp<G, "cr2">, "ds", G>,
                 "hal: SPI target on this SPI IP not implemented yet");
 };
 

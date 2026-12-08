@@ -1,13 +1,15 @@
 #pragma once
 
 /// @file
-/// DMA with numbered channels (CCRx, F0, F1, F3, L1): one transfer at a time
+/// DMA with numbered channels (CCRx: F0, F1, F3, L1; with CSELR or DMAMUX
+/// requests on C0, G0, G4, L0, L4, L5, U0, WB, WL; H7's BDMA): one transfer at a time
 /// between a peripheral register and memory, polled to the end. The request
 /// mapping is fixed by the part: the reference manual's DMA request table
 /// says which channel serves which peripheral (F1: ADC1 is DMA1 channel 1,
 /// SPI2 TX channel 5).
 #include <hal/error.hpp>
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/dma_route.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 
@@ -27,20 +29,33 @@ namespace ip {
 /// DMA v1 channel (F0, F1, F3, L1): one polled transfer at a time between a
 /// peripheral register and memory.
 /// @tparam G the controller (`mcu::dma1`, `mcu::dma2`).
-/// @tparam N the channel, 1 to 7.
-template <auto G, unsigned N>
+/// @tparam N the channel, 1 to 8 (BDMA: 0 to 7).
+/// @tparam Request the DMAMUX request or CSELR value; 0 where fixed.
+template <auto G, unsigned N, unsigned Request = 0>
 struct dma_v1 {
-  static_assert(N >= 1 and N <= 7, "hal: DMA channel 1 to 7");
+  /// H7's BDMA numbers its channels from 0 (CCR0), the others from 1.
+  static constexpr unsigned first = detail::has_reg<"dma", "ccr0", G> ? 0U : 1U;
+  static_assert(N >= first and N <= first + 7 and detail::has_reg<"dma", detail::indexed<"ccr", N>, G>,
+                "hal: no such DMA channel");
   /// The controller instance.
   static constexpr auto     instance = G;
   static constexpr auto     ccr   = detail::indexed<"ccr", N>;   ///< Channel configuration register name.
   static constexpr auto     cndtr = detail::indexed<"cndtr", N>; ///< Item count register name.
   static constexpr auto     cpar  = detail::indexed<"cpar", N>;  ///< Peripheral address register name.
-  static constexpr auto     cmar  = detail::indexed<"cmar", N>;  ///< Memory address register name.
-  static constexpr unsigned shift = 4 * (N - 1);                 ///< Flags GIF, TCIF, HTIF, TEIF in ISR/IFCR.
+  static constexpr auto     cmar  = [] {                         ///< Memory address register name.
+    if constexpr (detail::has_reg<"dma", detail::indexed<"cmar", N>, G>) {
+      return detail::indexed<"cmar", N>;
+    } else {
+      return detail::indexed<"cm0ar", N>; // BDMA (double-buffered)
+    }
+  }();
+  static constexpr unsigned shift = 4 * (N - first);                 ///< Flags GIF, TCIF, HTIF, TEIF in ISR/IFCR.
 
-  /// Turns the controller's clock on.
-  static void init() { enable_clock<G>(); }
+  /// Turns the controller's clock on and routes Request (DMAMUX, CSELR).
+  static void init() {
+    enable_clock<G>();
+    dma_route<G, N - first, Request>();
+  }
 
   /// Starts moving n items between the peripheral register at periph (fixed)
   /// and mem (incrementing).

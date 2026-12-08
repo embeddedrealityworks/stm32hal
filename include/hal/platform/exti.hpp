@@ -1,7 +1,8 @@
 #pragma once
 
 /// @file
-/// An edge on one pin through its EXTI line (every family): a
+/// An edge on one pin through its EXTI line (every family; SYSTEM_CTRL on
+/// WB0x/WL3x): a
 /// hal::pin_interrupt, polled.
 ///
 /// @code
@@ -27,6 +28,7 @@
 
 #include <stm32/mcu.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <string_view>
 #include <type_traits>
@@ -66,11 +68,10 @@ namespace detail {
   constexpr bool split_pending = has_reg<"exti", "rpr1", mcu::exti>;
 } // namespace detail
 
-/// An edge on Pin (hal::pin_interrupt): enable(), disable(), wait(timeout).
-/// @tparam Pin a hal::pin.
-/// @tparam E rising, falling or both.
+namespace ip {
+/// An edge on Pin through its EXTI line.
 template <auto Pin, Edge E>
-struct pin_irq {
+struct pin_irq_exti {
   using parts = detail::pin_parts<std::remove_cv_t<decltype(Pin)>>; ///< Port and number.
   static constexpr std::uint32_t bit = 1U << parts::n;              ///< The line's bit.
 
@@ -140,5 +141,72 @@ private:
     detail::set_reg<"exti", R>(mcu::exti, on ? v | bit : v & ~bit);
   }
 };
+
+/// An edge on Pin through SYSTEM_CTRL's IO registers (WB0x, WL3x: no EXTI):
+/// one bit per pin, PA at bit n, PB at 16 + n; IO_DTR edge (0) or level,
+/// IO_IBER both edges, IO_IEVR rising (1) or falling, IO_IER enable,
+/// IO_ISCR pending (write 1 to clear).
+template <auto Pin, Edge E>
+struct pin_irq_io {
+  using parts = detail::pin_parts<std::remove_cv_t<decltype(Pin)>>;
+  static_assert(parts::port <= 1, "hal: pin interrupts on PA and PB only");
+  static constexpr std::uint32_t bit = 1U << (16 * parts::port + parts::n);
+  static_assert(detail::group<mcu::system_ctrl>, "hal: add system_ctrl to stm32_peripherals");
+
+  static void enable() {
+    if constexpr (detail::has_enable<mcu::system_ctrl>) {
+      enable_clock<mcu::system_ctrl>();
+    }
+    update<"io_dtr">(false);
+    update<"io_iber">(E == Edge::both);
+    update<"io_ievr">(E == Edge::rising);
+    clear();
+    update<"io_ier">(true);
+  }
+
+  static void disable() { update<"io_ier">(false); }
+
+  static auto wait(milliseconds timeout) -> result<> {
+    auto const expired = clock{}.deadline(timeout);
+    while ((detail::get_reg<"system_ctrl", "io_iscr">(mcu::system_ctrl) & bit) == 0) {
+      if (expired()) {
+        return std::unexpected(Error::timeout);
+      }
+    }
+    clear();
+    return {};
+  }
+
+private:
+  static void clear() { detail::set_reg<"system_ctrl", "io_iscr">(mcu::system_ctrl, bit); }
+  template <stdx::ct_string R>
+  static void update(bool on) {
+    auto const v = detail::get_reg<"system_ctrl", R>(mcu::system_ctrl);
+    detail::set_reg<"system_ctrl", R>(mcu::system_ctrl, on ? v | bit : v & ~bit);
+  }
+};
+} // namespace ip
+
+namespace detail {
+  /// The part has an EXTI (all but WB0x and WL3x).
+  inline constexpr bool has_exti = [] {
+    std::string_view n = mcu::config::names;
+    for (std::size_t i = 0; i < n.size();) {
+      auto const j = std::min(n.find(',', i), n.size());
+      if (n.substr(i, j - i) == "exti") {
+        return true;
+      }
+      i = j + 1;
+    }
+    return false;
+  }();
+} // namespace detail
+
+/// An edge on Pin (hal::pin_interrupt): enable(), disable(), wait(timeout);
+/// ip::pin_irq_exti, or ip::pin_irq_io on WB0x/WL3x.
+/// @tparam Pin a hal::pin.
+/// @tparam E rising, falling or both.
+template <auto Pin, Edge E>
+struct pin_irq : std::conditional_t<detail::has_exti, ip::pin_irq_exti<Pin, E>, ip::pin_irq_io<Pin, E>> {};
 
 } // namespace erworks::hal

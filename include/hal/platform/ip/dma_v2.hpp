@@ -1,10 +1,11 @@
 #pragma once
 
 /// @file
-/// DMA with streams (SxCR, F2, F4, F7): as dma_v1, the stream taking one of
+/// DMA with streams (SxCR, F2, F4, F7, H7 through DMAMUX): as dma_v1, the stream taking one of
 /// eight request lines (CHSEL) and running in direct mode (no FIFO). The
 /// reference manual's request table gives stream and channel (F4: SPI2 TX is
 /// DMA1 stream 4 channel 0, ADC1 DMA2 stream 0 channel 0).
+#include <hal/platform/ip/dma_route.hpp>
 #include <hal/platform/ip/dma_v1.hpp>
 
 #include <array>
@@ -20,7 +21,9 @@ namespace erworks::hal::ip {
 /// @tparam Ch the channel select (CHSEL), 0 to 7.
 template <auto G, unsigned N, unsigned Ch>
 struct dma_v2 {
-  static_assert(N <= 7 and Ch <= 7, "hal: DMA stream and channel 0 to 7");
+  /// H7: no CHSEL; Ch is the DMAMUX request, routed by init().
+  static constexpr bool chsel = detail::has_field<"dma", detail::indexed<"s", N> + stdx::ct_string{"cr"}, "chsel", G>;
+  static_assert(N <= 7 and (Ch <= 7 or not chsel), "hal: DMA stream and channel 0 to 7");
   /// The controller instance.
   static constexpr auto instance = G;
   static constexpr bool high     = N >= 4;                                                      ///< Flags in HISR/HIFCR (streams 4-7), else LISR/LIFCR.
@@ -32,8 +35,13 @@ struct dma_v2 {
   /// FEIF, -, DMEIF, TEIF, HTIF, TCIF.
   static constexpr unsigned shift = std::array{0U, 6U, 16U, 22U}[N % 4];
 
-  /// Turns the controller's clock on.
-  static void init() { enable_clock<G>(); }
+  /// Turns the controller's clock on; routes the request (H7: DMAMUX).
+  static void init() {
+    enable_clock<G>();
+    if constexpr (not chsel) {
+      dma_route<G, N, Ch>();
+    }
+  }
 
   /// Starts moving n items between the peripheral register at periph (fixed)
   /// and mem (incrementing); waits for the stream to be off first.
@@ -58,7 +66,7 @@ struct dma_v2 {
     detail::set_reg<"dma", ndtr>(G, n);
     std::atomic_signal_fence(std::memory_order_seq_cst);
     auto const to_p = dir == DmaDir::to_peripheral ? 1U : 0U;
-    detail::set_reg<"dma", cr>(G, Ch << 25U | size << 13U | size << 11U |
+    detail::set_reg<"dma", cr>(G, (chsel ? Ch : 0U) << 25U | size << 13U | size << 11U |
                                     1U << 10U | to_p << 6U | 1U);
   }
 

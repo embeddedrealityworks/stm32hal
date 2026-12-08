@@ -2,7 +2,7 @@
 
 /// @file
 /// Timers in their roles, picked by the registers the instance has (TIMx
-/// with CCMR: ip/tim_v1.hpp, F1, F3, F4). Channels are 1 to 4; the app sets
+/// with CCMR: ip/tim_v1.hpp, every family; basic timers only as periodic). Channels are 1 to 4; the app sets
 /// the pins (alternate function) and calls init() or start().
 ///
 /// @code
@@ -13,6 +13,7 @@
 /// using tick = hal::periodic<mcu::tim3, 100 * Hz>;   // also an ADC trigger
 /// tick::start(); tick::wait(20 * ms);
 /// @endcode
+#include <hal/platform/ip/lptim_v1.hpp>
 #include <hal/platform/ip/tim_v1.hpp>
 
 namespace erworks::hal {
@@ -23,6 +24,12 @@ namespace detail {
     static_assert(group<G>, "hal: timer not in the stm32 peripherals option");
     static_assert(has_reg<"tim", ip::ccmr<G, '1'>, G>,
                   "hal: this timer has no capture/compare channels (TIM6/7) or its IP is not implemented");
+  }
+  /// periodic needs only the counter, so basic timers (TIM6/7/18) do too.
+  template <auto G>
+  constexpr void check_counter() {
+    static_assert(group<G>, "hal: timer not in the stm32 peripherals option");
+    static_assert(has_reg<"tim", "psc", G> and has_reg<"tim", "arr", G>, "hal: timer IP not implemented");
   }
 } // namespace detail
 
@@ -57,12 +64,19 @@ struct pulse_out : ip::pulse_out_v1<G> {
   static_assert((detail::check_timer<G>(), true));
 };
 
-/// An update event at Rate, also on TRGO (ip::periodic_v1), a hal::periodic_timer.
+/// An update event at Rate, also on TRGO (ip::periodic_v1), or an LPTIM's
+/// ARR match (ip::lptim_periodic_v1): a hal::periodic_timer.
 /// @tparam G the timer instance.
 /// @tparam Rate updates per second.
 template <auto G, hertz_t Rate>
-struct periodic : ip::periodic_v1<G, Rate> {
-  static_assert((detail::check_timer<G>(), true));
-};
+struct periodic : decltype([] {
+  if constexpr (detail::has_reg<"lptim", "cfgr", G> and
+                (detail::has_reg<"lptim", "icr", G> or detail::has_reg<"lptim", "icr_output", G>)) {
+    return ip::lptim_periodic_v1<G, Rate>{}; // LPTIM
+  } else {
+    static_assert((detail::check_counter<G>(), true));
+    return ip::periodic_v1<G, Rate>{};
+  }
+}()) {};
 
 } // namespace erworks::hal

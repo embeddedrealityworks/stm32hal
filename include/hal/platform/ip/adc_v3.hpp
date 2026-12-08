@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// ADC with ISR/CR/CFGR/SQR (F3, G4, H5, L4, L5, U3, WB: 12 bits; H7: 16 and
+/// ADC with ISR/CR/CFGR/SQR (F3, G4, H5, L4, L5, N6, U3, WB: 12 bits; H7: 16 and
 /// U5's ADC1: 14; H7, U3, U5 with channel preselection, PCSEL), one
 /// software-started conversion at a time, timeouts on hal::clock. init()
 /// leaves deep power-down (where CR has DEEPPWD), runs the voltage regulator
@@ -39,7 +39,12 @@ struct adc_v3 : adc_base {
   /// adc3_4.
   /// With DEEPPWD (G4, L4, L5, WB): HCLK / 4, G4's 170 MHz under its 60 MHz limit.
   static constexpr bool          deep_power_down = detail::has_field<"adc", "cr", "deeppwd", G>;
-  static constexpr std::uint32_t ckmode          = deep_power_down ? 3 : 2;
+  /// N6: no ADVREGEN (no regulator to start), and no CKMODE: the ADC clock
+  /// comes from RCC.
+  /// shortcut: the N6 ADC kernel clock is left at RCC's reset selection;
+  /// pick it in RCC when a part's reset source is too fast or off.
+  static constexpr bool          regulator       = detail::has_field<"adc", "cr", "advregen", G>;
+  static constexpr std::uint32_t ckmode          = not regulator ? 0 : deep_power_down ? 3 : 2;
 
   // shortcut: the longest sample time on every channel (601.5 cycles, about
   // 17 us a conversion at 36 MHz); add a sample time to adc_config when a
@@ -64,7 +69,9 @@ struct adc_v3 : adc_base {
     // shortcut: the temperature sensor and VREFINT always on, as on ADC v1.
     // CCR: CKMODE 17:16, VREFEN 22, the sensor 23 (TSEN, G4's VSENSESEL,
     // L4's CH17SEL); in the common block, or the ADC's own (WB).
-    constexpr std::uint32_t ccr_mask = 3U << 16 | 3U << 22, ccr_bits = ckmode << 16 | 3U << 22;
+    // N6: VREFEN only (22); its CCR has neither CKMODE nor TSEN.
+    constexpr std::uint32_t ccr_mask = regulator ? 3U << 16 | 3U << 22 : 1U << 22,
+                            ccr_bits = regulator ? ckmode << 16 | 3U << 22 : 1U << 22;
     if constexpr (detail::group<mcu::adc_common>) {
       detail::set_reg<"adc", "ccr">(mcu::adc_common,
                                     (detail::get_reg<"adc", "ccr">(mcu::adc_common) & ~ccr_mask) | ccr_bits);
@@ -77,8 +84,10 @@ struct adc_v3 : adc_base {
     if constexpr (deep_power_down) {
       detail::set<"adc", "cr">(G, detail::value<"deeppwd">{0});
     }
-    detail::set<"adc", "cr">(G, detail::value<"advregen">{0});
-    detail::set<"adc", "cr">(G, detail::value<"advregen">{1});
+    if constexpr (regulator) {
+      detail::set<"adc", "cr">(G, detail::value<"advregen">{0});
+      detail::set<"adc", "cr">(G, detail::value<"advregen">{1});
+    }
     if constexpr (boost) {
       detail::set_reg<"adc", "cr">(G, detail::get_reg<"adc", "cr">(G) | detail::field_mask<"adc", "cr", "boost", G>);
     }

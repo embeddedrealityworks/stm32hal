@@ -24,6 +24,16 @@
 
 namespace erworks::hal::ip {
 
+/// TIMINGR, named TIMING on WB0x and WL3x.
+template <auto G>
+constexpr auto timingr = [] {
+  if constexpr (detail::has_reg<"i2c", "timing", G>) {
+    return stdx::ct_string{"timing"};
+  } else {
+    return stdx::ct_string{"timingr"};
+  }
+}();
+
 /// @cond INTERNAL
 // The ISR steps, out of the class: instantiated once the bus type is complete.
 template <typename Bus>
@@ -69,7 +79,7 @@ struct i2c_v2 : i2c_base {
   static void init() {
     enable_clock<G>();
     detail::set_reg<"i2c", "cr1">(G, 0);
-    detail::set_reg<"i2c", "timingr">(G, timingr);
+    detail::set_reg<"i2c", ip::timingr<G>>(G, timingr);
     detail::set_reg<"i2c", "cr1">(G, 1); // PE
   }
 

@@ -68,14 +68,16 @@ endif
 # Host tests of the drivers the configured part has, on stm32's mock
 # registers (tests/host/mock.hpp, force-included before every groov header),
 # built with the native compiler like stm32's own host test.
-# name: [instance, families (all when empty)], one IP each; 'a|b' takes the
+# name: [instance, families or lines (all when empty; '!x' leaves x out)], one IP each; 'a|b' takes the
 # first instance the part has, as HOST_INSTANCE in the test.
 host_tests = {
   'can': ['can1|can', []],
   'adc': ['adc1', ['f1', 'f2', 'f4']],
   'adc_v3': ['adc2', ['f3']],
-  'dac': ['dac', []],
-  'dma': ['dma1', []],
+  'dac': ['dac', ['!wl33']],
+  'dma': ['dma1', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'l1']], # fixed requests or CHSEL
+  'dma_families': ['dma1|gpdma1', ['g4', 'h5', 'h7', 'l4', 'u5']],
+  'families': ['rcc', ['g4', 'h7', 'n6', 'wb', 'wl']],
   'i2c_v2': ['i2c1', ['f0', 'f3']],
   'i2s': ['spi2', ['f2', 'f4', 'f7']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
@@ -101,7 +103,7 @@ host_tests = {
   'flash_words': ['flash', ['h5', 'h7']],
   'flash_v2': ['flash', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'u5', 'wb', 'wba', 'wl']],
   'lpuart': ['lpuart1', []],
-  'adc_families': ['adc|adc1', ['c0', 'g0', 'g4', 'l4', 'u0', 'u5', 'wb']],
+  'adc_families': ['adc|adc1', ['c0', 'g0', 'g4', 'l4', 'u0', 'u5', 'wb55']],
   'pwr_v3': ['exti', ['h5', 'h7', 'n6']],
   'pwr_v2': ['exti', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'u3', 'u5', 'wb', 'wba', 'wl']],
 }
@@ -114,7 +116,22 @@ if not meson.is_subproject() and add_languages('cpp', native: true, required: fa
         inst = alt
       endif
     endforeach
-    if inst != '' and (which[1].length() == 0 or part['mcu_family'] in which[1])
+    # families or lines ('wb55'); '!x' leaves one out, a list of only those means the rest
+    picked = which[1].length() == 0
+    foreach f : which[1]
+      if not f.startswith('!')
+        picked = picked or f == part['mcu_family'] or f == part['mcu_line']
+      endif
+    endforeach
+    if which[1].length() > 0 and which[1][0].startswith('!')
+      picked = true
+    endif
+    foreach f : which[1]
+      if f.startswith('!') and (f.substring(1) == part['mcu_family'] or f.substring(1) == part['mcu_line'])
+        picked = false
+      endif
+    endforeach
+    if inst != '' and picked
       test(name, executable(name + '_test', 'tests/host/' + name + '_test.cpp', irqs_hpp,
         include_directories: include_directories('include', 'src'),
         dependencies: [hal_dep, stm32_dep, ut_dep],
@@ -122,6 +139,8 @@ if not meson.is_subproject() and add_languages('cpp', native: true, required: fa
           '-include', meson.current_source_dir() / 'tests' / 'host' / 'mock.hpp',
           '-USIMULATE_FREESTANDING',
           '-DHOST_INSTANCE=' + inst,
+          '-DHOST_FAMILY_' + part['mcu_family'].to_upper(),
+          '-DHOST_HEADER_' + part['stm32_mcu'].to_upper(), # STM32H7S, STM32WB05...
           '-Wno-missing-braces',
           '-U_GLIBCXX_ASSERTIONS',
         ] + meson.get_compiler('cpp', native: true).get_supported_arguments(
