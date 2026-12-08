@@ -8,7 +8,6 @@
 
 using boost::ut::expect;
 using boost::ut::operator""_test;
-using groov::literals::operator""_r;
 namespace hal = erworks::hal;
 using namespace hal::units;
 
@@ -34,9 +33,9 @@ static_assert(tim_dead_time(72'000'000, 5'000) == (0xC0 | (45 - 32))); // 110: 3
 static_assert(tim_dead_time(72'000'000, 10'000) == (0xE0 | (45 - 32))); // 111: 720 = 16 x 45
 static_assert(tim_dead_time(72'000'000, 100'000) == 0xFF);
 
-template <auto G>
-auto addr(auto r) {
-  return mock::address(G, r);
+template <auto G, stdx::ct_string R>
+auto addr() {
+  return hal::detail::reg_address<"tim", R>(G);
 }
 } // namespace
 
@@ -49,37 +48,37 @@ auto main() -> int {
     using p = hal::pwm<t3, {.frequency = 1'000 * Hz}>;
     static_assert(hal::pwm_output<p>);
     p::init();
-    expect(mock::regs[addr<t3>("psc"_r)] == p::div.psc);
-    expect(mock::regs[addr<t3>("arr"_r)] == p::div.arr);
-    expect(mock::regs[addr<t3>("ccmr1_output"_r)] == 0x6868U);
-    expect(mock::regs[addr<t3>("ccmr2_output"_r)] == 0x6868U);
-    expect(mock::regs[addr<t3>("ccer"_r)] == 0x1111U);
-    expect(mock::regs[addr<t3>("cr1"_r)] == 0x81U); // ARPE, CEN
+    expect(mock::regs[addr<t3, "psc">()] == p::div.psc);
+    expect(mock::regs[addr<t3, "arr">()] == p::div.arr);
+    expect(mock::regs[addr<t3, hal::ip::ccmr<t3, '1'>>()] == 0x6868U);
+    expect(mock::regs[addr<t3, hal::ip::ccmr<t3, '2'>>()] == 0x6868U);
+    expect(mock::regs[addr<t3, "ccer">()] == 0x1111U);
+    expect(mock::regs[addr<t3, "cr1">()] == 0x81U); // ARPE, CEN
     p::duty(2, 250);
-    expect(mock::regs[addr<t3>("ccr2"_r)] == (p::div.arr + 1) / 4);
+    expect(mock::regs[addr<t3, "ccr2">()] == (p::div.arr + 1) / 4);
     p::duty(4, 2000); // clamped
-    expect(mock::regs[addr<t3>("ccr4"_r)] == p::div.arr + 1);
+    expect(mock::regs[addr<t3, "ccr4">()] == p::div.arr + 1);
   };
 
   "pwm: inverted sets CCxP; an advanced timer gets MOE"_test = [&] {
     mock::reset();
     hal::pwm<t3, {.inverted = true}>::init();
-    expect(mock::regs[addr<t3>("ccer"_r)] == 0x3333U);
+    expect(mock::regs[addr<t3, "ccer">()] == 0x3333U);
     hal::pwm<t1>::init();
-    expect(mock::regs[addr<t1>("bdtr"_r)] == 0x8000U); // MOE, or the outputs stay off
+    expect(mock::regs[addr<t1, "bdtr">()] == 0x8000U); // MOE, or the outputs stay off
   };
 
   "bridge: CHxN on, dead time, outputs off until asked"_test = [&] {
     mock::reset();
-    using b = hal::bridge<t1, {.frequency = 20'000 * Hz, .dead_time_ns = 500}>;
+    using b = hal::bridge<t1, {.frequency = 10'000 * Hz, .dead_time_ns = 500}>; // 10 kHz: fits 12 MHz reset clocks;
     static_assert(hal::complementary_pwm<b>);
     b::init();
-    expect(mock::regs[addr<t1>("ccer"_r)] == 0x1555U); // CC1E/NE..CC3E/NE, CC4E
-    expect(mock::regs[addr<t1>("bdtr"_r)] == b::dtg);
+    expect(mock::regs[addr<t1, "ccer">()] == 0x1555U); // CC1E/NE..CC3E/NE, CC4E
+    expect(mock::regs[addr<t1, "bdtr">()] == b::dtg);
     b::outputs(true);
-    expect(mock::regs[addr<t1>("bdtr"_r)] == (b::dtg | 0x8000U));
+    expect(mock::regs[addr<t1, "bdtr">()] == (b::dtg | 0x8000U));
     b::outputs(false);
-    expect(mock::regs[addr<t1>("bdtr"_r)] == b::dtg);
+    expect(mock::regs[addr<t1, "bdtr">()] == b::dtg);
   };
 
   "encoder: mode 3, both inputs filtered, signed count"_test = [&] {
@@ -87,11 +86,11 @@ auto main() -> int {
     using e = hal::encoder<t3, {.inverted = true, .filter = 6}>;
     static_assert(hal::quadrature_encoder<e>);
     e::init();
-    expect(mock::regs[addr<t3>("smcr"_r)] == 3U);
-    expect(mock::regs[addr<t3>("ccmr1_input"_r)] == 0x6161U);
-    expect(mock::regs[addr<t3>("ccer"_r)] == 2U);
-    expect(mock::regs[addr<t3>("arr"_r)] == 0xFFFFU);
-    mock::regs[addr<t3>("cnt"_r)] = 0xFFFC; // four counts back
+    expect(mock::regs[addr<t3, "smcr">()] == 3U);
+    expect(mock::regs[addr<t3, hal::ip::ccmr<t3, '1'>>()] == 0x6161U);
+    expect(mock::regs[addr<t3, "ccer">()] == 2U);
+    expect(mock::regs[addr<t3, "arr">()] == 0xFFFFU);
+    mock::regs[addr<t3, "cnt">()] = 0xFFFC; // four counts back
     expect(e::count() == -4);
     e::reset();
     expect(e::count() == 0);
@@ -102,13 +101,13 @@ auto main() -> int {
     using o = hal::pulse_out<t3>;
     static_assert(hal::one_pulse<o>);
     o::init(150);
-    expect(mock::regs[addr<t3>("psc"_r)] == o::clk / 1'000'000 - 1);
-    expect(mock::regs[addr<t3>("arr"_r)] == 150U);
-    expect(mock::regs[addr<t3>("ccr1"_r)] == 1U);
-    expect(mock::regs[addr<t3>("ccmr1_output"_r)] == 0x78U);
-    expect(mock::regs[addr<t3>("cr1"_r)] == 0x8U); // OPM, stopped
+    expect(mock::regs[addr<t3, "psc">()] == o::clk / 1'000'000 - 1);
+    expect(mock::regs[addr<t3, "arr">()] == 150U);
+    expect(mock::regs[addr<t3, "ccr1">()] == 1U);
+    expect(mock::regs[addr<t3, hal::ip::ccmr<t3, '1'>>()] == 0x78U);
+    expect(mock::regs[addr<t3, "cr1">()] == 0x8U); // OPM, stopped
     o::fire();
-    expect(mock::regs[addr<t3>("cr1"_r)] == 0x9U);
+    expect(mock::regs[addr<t3, "cr1">()] == 0x9U);
   };
 
   "periodic: TRGO on update, wait for UIF and clear it"_test = [&] {
@@ -116,11 +115,11 @@ auto main() -> int {
     using p = hal::periodic<t3, 100 * Hz>;
     static_assert(hal::periodic_timer<p>);
     p::start();
-    expect(mock::regs[addr<t3>("cr2"_r)] == 0x20U);
-    expect(mock::regs[addr<t3>("cr1"_r)] == 1U);
+    expect(mock::regs[addr<t3, "cr2">()] == 0x20U);
+    expect(mock::regs[addr<t3, "cr1">()] == 1U);
     expect(not p::wait(0 * ms).has_value());
-    mock::regs[addr<t3>("sr"_r)] = 1U;
+    mock::regs[addr<t3, "sr">()] = 1U;
     expect(p::wait(0 * ms).has_value());
-    expect((mock::regs[addr<t3>("sr"_r)] & 1U) == 0U);
+    expect((mock::regs[addr<t3, "sr">()] & 1U) == 0U);
   };
 }

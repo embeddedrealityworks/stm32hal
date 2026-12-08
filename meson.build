@@ -81,6 +81,7 @@ host_tests = {
   'spi_fifo': ['spi1', ['f0', 'f3']],
   'spi_v2': ['spi1', ['h5', 'h7', 'n6', 'u3', 'u5']],
   'tsc': ['tsc', []],
+  'tim_layout': ['tim5', ['g4']], # registers named tim2_*
   'tim': ['tim3', []],    # and tim1 (advanced)
   'exti': ['exti', []],
   'watchdog': ['iwdg', []], # and wwdg

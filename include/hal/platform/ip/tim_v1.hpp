@@ -87,6 +87,20 @@ namespace detail {
 
 namespace ip {
 
+/// CCMR1/CCMR2 as the SVD names them: ccmr1_output (with ccmr1_input at the
+/// same address), or plain ccmr1 (C0, G4, H5, U5...). Written whole, so the
+/// view doesn't matter.
+template <auto G, char N>
+constexpr auto ccmr = [] {
+  constexpr char out[]   = {'c', 'c', 'm', 'r', N, '_', 'o', 'u', 't', 'p', 'u', 't', 0};
+  constexpr char plain[] = {'c', 'c', 'm', 'r', N, 0};
+  if constexpr (detail::has_reg<"tim", stdx::ct_string<13>{out, 12}, G>) {
+    return stdx::ct_string<13>{out, 12};
+  } else {
+    return stdx::ct_string<6>{plain, 5};
+  }
+}();
+
 /// What every role shares: the clock and whether G is an advanced timer.
 /// @tparam G the timer instance.
 template <auto G>
@@ -131,8 +145,8 @@ protected:
       detail::tim_ccr<G>(ch, 0);
     }
     constexpr auto both = (pwm1 | ocpe) | (pwm1 | ocpe) << 8U;
-    detail::set_reg<"tim", "ccmr1_output">(G, both);
-    detail::set_reg<"tim", "ccmr2_output">(G, both);
+    detail::set_reg<"tim", ccmr<G, '1'>>(G, both);
+    detail::set_reg<"tim", ccmr<G, '2'>>(G, both);
     detail::set_reg<"tim", "ccer">(G, 0x1111U | polarity); // CC1E-CC4E
     if constexpr (tim_v1<G>::advanced) {
       detail::set_reg<"tim", "bdtr">(G, bdtr);
@@ -176,7 +190,7 @@ struct encoder_v1 : tim_v1<G> {
     enable_clock<G>();
     detail::set_reg<"tim", "cr1">(G, 0);
     detail::set_reg<"tim", "smcr">(G, 3); // SMS: both inputs, both edges
-    detail::set_reg<"tim", "ccmr1_input">(G, 1U | C.filter << 4U | 1U << 8U | C.filter << 12U);
+    detail::set_reg<"tim", ccmr<G, '1'>>(G, 1U | C.filter << 4U | 1U << 8U | C.filter << 12U);
     detail::set_reg<"tim", "ccer">(G, C.inverted ? 2U : 0U); // CC1P: count the other way
     detail::set_reg<"tim", "arr">(G, 0xFFFF);
     detail::set_reg<"tim", "cnt">(G, 0);
@@ -209,7 +223,7 @@ struct pulse_out_v1 : tim_v1<G> {
     detail::set_reg<"tim", "psc">(G, tim_v1<G>::clk / 1'000'000 - 1);
     detail::set_reg<"tim", "arr">(G, width_us > 0xFFFF ? 0xFFFFU : width_us);
     detail::set_reg<"tim", "ccr1">(G, 1);
-    detail::set_reg<"tim", "ccmr1_output">(G, pwm2 | ocpe);
+    detail::set_reg<"tim", ccmr<G, '1'>>(G, pwm2 | ocpe);
     detail::set_reg<"tim", "ccer">(G, 1U);
     if constexpr (tim_v1<G>::advanced) {
       detail::set_reg<"tim", "bdtr">(G, moe);

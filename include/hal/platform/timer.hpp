@@ -21,7 +21,7 @@ namespace detail {
   template <auto G>
   constexpr void check_timer() {
     static_assert(group<G>, "hal: timer not in the stm32 peripherals option");
-    static_assert(has_reg<"tim", "ccmr1_output", G>,
+    static_assert(has_reg<"tim", ip::ccmr<G, '1'>, G>,
                   "hal: this timer has no capture/compare channels (TIM6/7) or its IP is not implemented");
   }
 } // namespace detail
