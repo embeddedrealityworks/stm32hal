@@ -67,10 +67,11 @@ auto main() -> int {
     static_cast<void>(power::stop(hal::wake_source::pin));
     auto const during = (cr1 & ~7U) | power::stop_lpms;
     expect(stores(addr<mcu::pwr, "pwr", "cr1">()) == std::vector<std::uint32_t>{during, cr1});
-    expect(stores(addr<mcu::pwr, "pwr", "scr">()) == std::vector<std::uint32_t>{power::wuf});
+    expect(stores(addr<mcu::pwr, "pwr", power::scr>()) == std::vector<std::uint32_t>{power::wuf});
     expect(pd::core(pd::scr) == 0x2U and pd::core(pd::icpr) == ~0x5U);
     expect(applied == 1);
-    expect(power::stop_lpms == (d::has_field<"pwr", "cr1", "lpr", mcu::pwr> ? 1U : 0U));
+    expect(power::stop_lpms == (power::wucr or d::has_field<"pwr", "cr1", "lpr", mcu::pwr> ? 1U : 0U));
+    expect(power::standby_lpms == (power::wucr ? 4U : 3U));
   };
 
   "stop: what woke it"_test = [] {
@@ -86,12 +87,14 @@ auto main() -> int {
     }
   };
 
-  "woke_from_standby reads SR1.SBF and clears it through SCR"_test = [] {
+  "woke_from_standby reads SBF and clears it (SCR.CSBF, or SR.CSSF on U5)"_test = [] {
     fresh();
     expect(not power::woke_from_standby());
-    expect(stores(addr<mcu::pwr, "pwr", "scr">()).empty());
-    mock::regs[addr<mcu::pwr, "pwr", "sr1">()] = power::sbf;
+    auto const clear = power::wucr ? addr<mcu::pwr, "pwr", power::sr>() : addr<mcu::pwr, "pwr", power::scr>();
+    expect(stores(clear).empty());
+    mock::regs[addr<mcu::pwr, "pwr", power::sr>()] = power::sbf;
     expect(power::woke_from_standby());
-    expect(stores(addr<mcu::pwr, "pwr", "scr">()) == std::vector<std::uint32_t>{power::sbf});
+    expect(stores(clear) == std::vector<std::uint32_t>{power::csbf});
+    expect(power::sbf == (power::wucr ? 1U << 2 : 1U << 8));
   };
 }

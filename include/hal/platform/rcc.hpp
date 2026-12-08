@@ -29,14 +29,15 @@ namespace detail {
   };
 
   /// Enable registers: F1 to F4 (AHB2: F2/F4 OTG FS, RNG), G4/L4/WB
-  /// (APB1ENR1/2, AHB2/3), C0/G0/U0 (APBENR1/2, IOPENR: one APB). Add a
+  /// (APB1ENR1/2, AHB2/3), C0/G0/U0 (APBENR1/2, IOPENR: one APB), WBA
+  /// (AHB4ENR: PWR). Add a
   /// family's names here.
   inline constexpr std::string_view enable_regs[] = {
     "apb1enr", "apb2enr", "ahb1enr", "ahbenr",  "ahb2enr", "apb1enr1",
-    "apb1enr2", "ahb3enr", "apbenr1", "apbenr2", "iopenr"};
+    "apb1enr2", "ahb3enr", "apbenr1", "apbenr2", "iopenr", "ahb4enr"};
   inline constexpr Bus enable_buses[] = {Bus::apb1, Bus::apb2, Bus::ahb,  Bus::ahb,
                                          Bus::ahb,  Bus::apb1, Bus::apb1, Bus::ahb,
-                                         Bus::apb1, Bus::apb1, Bus::ahb};
+                                         Bus::apb1, Bus::apb1, Bus::ahb,  Bus::ahb};
 
   template <int I>
   constexpr auto enable_reg = [] {

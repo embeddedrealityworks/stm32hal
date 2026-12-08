@@ -23,8 +23,9 @@ namespace detail {
     if constexpr ((has_reg<"pwr", "csr", G> and has_reg<"pwr", "cr", G>) or
                   (has_reg<"pwr", "csr2", G> and has_reg<"pwr", "cr2", G> and not has_reg<"pwr", "d3cr", G>)) { // F7
       return ip::pwr_v1<G>{};
-    } else if constexpr (has_reg<"pwr", "sr1", G> and has_reg<"pwr", "scr", G> and
-                         has_field<"pwr", "cr1", "lpms", G>) {
+    } else if constexpr (((has_reg<"pwr", "sr1", G> and has_reg<"pwr", "scr", G>) or
+                          (has_reg<"pwr", "sr", G> and has_reg<"pwr", "wucr1", G>)) and
+                         has_field<"pwr", "cr1", "lpms", G>) { // and U5, U3, WBA
       return ip::pwr_v2<G>{};
     } else {
       static_assert(group<G>, "hal: PWR not in the stm32 peripherals option");
