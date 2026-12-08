@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// stm32 implementation of <hal/power.hpp>: ip::pwr_v1 (CR/CSR: F0 to F4),
+/// stm32 implementation of <hal/power.hpp>: ip::pwr_v1 (CR/CSR: F0 to F4; CR1/CSR1/CSR2: F7),
 /// ip::pwr_v2 (CR1.LPMS, SR1/SCR: C0, G0, G4, L4, L5, U0, WB, WL).
 ///
 /// @code
@@ -20,7 +20,8 @@ namespace erworks::hal {
 namespace detail {
   template <auto G>
   auto select_pwr() {
-    if constexpr (has_reg<"pwr", "csr", G> and has_reg<"pwr", "cr", G>) {
+    if constexpr ((has_reg<"pwr", "csr", G> and has_reg<"pwr", "cr", G>) or
+                  (has_reg<"pwr", "csr2", G> and has_reg<"pwr", "cr2", G> and not has_reg<"pwr", "d3cr", G>)) { // F7
       return ip::pwr_v1<G>{};
     } else if constexpr (has_reg<"pwr", "sr1", G> and has_reg<"pwr", "scr", G> and
                          has_field<"pwr", "cr1", "lpms", G>) {

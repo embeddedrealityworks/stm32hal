@@ -72,9 +72,27 @@ struct system_clocks {
 /// @tparam Clocks what stop() re-applies on waking.
 template <auto G, typename Clocks = system_clocks>
 struct pwr_v1 {
-  // CR, CSR bits (the same on F1, F3 and F4).
-  static constexpr std::uint32_t lpds = 1U << 0, pdds = 1U << 1, cwuf = 1U << 2, csbf = 1U << 3;
-  static constexpr std::uint32_t sbf = 1U << 1, ewup = 1U << 8;
+  /// F7: CR1/CSR1, with the wakeup pins in CSR2 (enable) and CR2 (flags).
+  static constexpr bool f7 = detail::has_reg<"pwr", "csr2", G>;
+  static constexpr auto cr  = [] {
+    if constexpr (f7) {
+      return stdx::ct_string{"cr1"};
+    } else {
+      return stdx::ct_string{"cr"};
+    }
+  }();
+  static constexpr auto csr = [] {
+    if constexpr (f7) {
+      return stdx::ct_string{"csr1"};
+    } else {
+      return stdx::ct_string{"csr"};
+    }
+  }();
+  // CR, CSR bits (the same on F1, F3, F4 and F7's CR1/CSR1, where bit 2 is
+  // reserved: CWUF is CR2's CWUPF1-6 there).
+  static constexpr std::uint32_t lpds = 1U << 0, pdds = 1U << 1, cwuf = f7 ? 0U : 1U << 2, csbf = 1U << 3;
+  static constexpr std::uint32_t sbf = 1U << 1, ewup = 1U << 8; // F7: CSR2.EWUP1, also bit 8
+  static constexpr std::uint32_t cwupf = 0x3FU;                  ///< F7 CR2: CWUPF1-6.
   /// EXTI lines: 0-15 pins, 17 the RTC alarm.
   static constexpr std::uint32_t pin_lines = 0xFFFFU, rtc_line = 1U << 17;
 
@@ -96,10 +114,10 @@ struct pwr_v1 {
     static_cast<void>(w);
     using namespace pwr_detail;
     enable_clock<G>();
-    auto const cr = detail::get_reg<"pwr", "cr">(G);
-    detail::set_reg<"pwr", "cr">(G, (cr & ~pdds) | lpds | cwuf);
-    auto const pr = deep_sleep<Clocks>([cr] {
-      detail::set_reg<"pwr", "cr">(G, cr);
+    auto const was = detail::get_reg<"pwr", cr>(G);
+    detail::set_reg<"pwr", cr>(G, (was & ~pdds) | lpds | cwuf);
+    auto const pr = deep_sleep<Clocks>([was] {
+      detail::set_reg<"pwr", cr>(G, was);
       return detail::get_reg<"exti", detail::exti_reg<"pr">>(mcu::exti);
     });
     return (pr & rtc_line) != 0U ? wake_source::rtc : (pr & pin_lines) != 0U ? wake_source::pin
@@ -112,10 +130,20 @@ struct pwr_v1 {
   [[noreturn]] static void standby(wake_source w) {
     using namespace pwr_detail;
     enable_clock<G>();
+    constexpr auto pins = [] {
+      if constexpr (f7) {
+        return stdx::ct_string{"csr2"};
+      } else {
+        return csr;
+      }
+    }();
     if ((w & wake_source::pin) != wake_source::none) {
-      detail::set_reg<"pwr", "csr">(G, detail::get_reg<"pwr", "csr">(G) | ewup);
+      detail::set_reg<"pwr", pins>(G, detail::get_reg<"pwr", pins>(G) | ewup);
     }
-    detail::set_reg<"pwr", "cr">(G, detail::get_reg<"pwr", "cr">(G) | pdds | cwuf);
+    if constexpr (f7) {
+      detail::set_reg<"pwr", "cr2">(G, detail::get_reg<"pwr", "cr2">(G) | cwupf); // old pin flags would wake at once
+    }
+    detail::set_reg<"pwr", cr>(G, detail::get_reg<"pwr", cr>(G) | pdds | cwuf);
     core(scr) = core(scr) | sleepdeep;
     while (true) {
 #if defined(__arm__)
@@ -129,10 +157,10 @@ struct pwr_v1 {
   /// This start is a wake from standby; the flag is cleared.
   static auto woke_from_standby() -> bool {
     enable_clock<G>();
-    if ((detail::get_reg<"pwr", "csr">(G) & sbf) == 0U) {
+    if ((detail::get_reg<"pwr", csr>(G) & sbf) == 0U) {
       return false;
     }
-    detail::set_reg<"pwr", "cr">(G, detail::get_reg<"pwr", "cr">(G) | csbf);
+    detail::set_reg<"pwr", cr>(G, detail::get_reg<"pwr", cr>(G) | csbf);
     return true;
   }
 };

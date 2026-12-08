@@ -52,12 +52,12 @@ static_assert(hal::power_control<hal::power<mcu::pwr>>);
 auto main() -> int {
   "stop: low-power regulator, deep sleep, then everything put back"_test = [] {
     fresh();
-    reg<mcu::pwr, "pwr", "cr">() = 1U << 8U; // DBP, kept
+    reg<mcu::pwr, "pwr", power::cr>() = 1U << 8U; // DBP, kept
     pd::core_regs[pd::scr]       = 0x1;      // SLEEPONEXIT, kept
     pd::core_regs[pd::iser]      = 0x0000'0101U;
     pr()                         = 1U << 17U;
     expect(power::stop(hal::wake_source::rtc) == hal::wake_source::rtc);
-    auto const cr = stores<mcu::pwr, "pwr", "cr">();
+    auto const cr = stores<mcu::pwr, "pwr", power::cr>();
     expect(cr.size() == 2U);
     expect(cr[0] == (1U << 8U | power::lpds | power::cwuf)); // PDDS clear: stop, not standby
     expect(cr[1] == 1U << 8U);
@@ -77,8 +77,8 @@ auto main() -> int {
   "woke_from_standby reads and clears SBF"_test = [] {
     fresh();
     expect(not power::woke_from_standby());
-    reg<mcu::pwr, "pwr", "csr">() = power::sbf;
+    reg<mcu::pwr, "pwr", power::csr>() = power::sbf;
     expect(power::woke_from_standby());
-    expect((reg<mcu::pwr, "pwr", "cr">() & power::csbf) != 0U);
+    expect((reg<mcu::pwr, "pwr", power::cr>() & power::csbf) != 0U);
   };
 }

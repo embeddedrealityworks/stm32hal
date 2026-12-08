@@ -88,7 +88,7 @@ host_tests = {
   'flash': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4']],
   'crc': ['crc', []],
   'rtc': ['rtc', ['f1', 'f2', 'f3', 'f4']],
-  'power': ['pwr', ['f0', 'f1', 'f2', 'f3', 'f4']],
+  'power': ['pwr', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']],
   'chip': ['rcc', ['f1', 'f2', 'f3', 'f4']],
   'internal_sensors': ['rcc', ['f1', 'f3', 'f4']],
   'usart_line': ['usart2|usart1', []],
