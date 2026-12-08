@@ -79,6 +79,7 @@ host_tests = {
   'i2c_v2': ['i2c1', ['f0', 'f3']],
   'i2s': ['spi2', ['f2', 'f4', 'f7']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
+  'spi_v2': ['spi1', ['h5', 'h7', 'n6', 'u3', 'u5']],
   'tsc': ['tsc', []],
   'tim': ['tim3', []],    # and tim1 (advanced)
   'exti': ['exti', []],
@@ -91,8 +92,8 @@ host_tests = {
   'internal_sensors': ['rcc', ['f1', 'f3', 'f4']],
   'usart_line': ['usart2|usart1', []],
   'onewire': ['usart2|usart1', []],
-  'spi_async': ['spi1|spi2', []],
-  'targets': ['spi1|spi2', []], # and i2c1
+  'spi_async': ['spi1|spi2', ['c0', 'f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'l0', 'l1', 'l4', 'l5', 'u0', 'wb', 'wl']], # spi_v1 families
+  'targets': ['spi1|spi2', ['c0', 'f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'l0', 'l1', 'l4', 'l5', 'u0', 'wb', 'wl']], # and i2c1; spi_v1 families
   'otg_fs': ['otg_fs_global', []],
   'sd': ['sdio', []],
   'flash_v2': ['flash', ['c0', 'g0', 'g4', 'l4', 'u0', 'wb', 'wl']],
