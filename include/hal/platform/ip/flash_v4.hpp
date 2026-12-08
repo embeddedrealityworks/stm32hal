@@ -1,0 +1,176 @@
+#pragma once
+
+/// @file
+/// Internal sector flash with flash words and a clear register (CCR): H5,
+/// H7. Sector erase (SER, START), program a flash word at a time, errors
+/// cleared through CCR. The layouts, told apart by their registers:
+///   H743/H753/H745 (CR1/CR2 per bank, SNB 10:8, START 7, PSIZE): 128 KB
+///     sectors, 32-byte words;
+///   H723/H730 (CR, one bank): the same bits;
+///   H7A3/H7B3 (CR1/CR2, SSN 12:6, START 5): 8 KB sectors, 16-byte words;
+///   H5 (NSCR, SNB 12:6, START 5, BKSEL 31 for bank 2): 8 KB sectors,
+///     16-byte words.
+/// Polled, timeouts on hal::clock (RM0433 4.3, RM0468 5.3, RM0455 4.3,
+/// RM0481 7.3). The bit positions come from the parts' register data.
+///
+/// shortcut: the banks are not swapped (SWAP_BANK clear, the default);
+/// bank 2 is the upper half. H7's PSIZE is x32 (any supply voltage).
+#include <hal/platform/ip/flash_v1.hpp> // mapped_flash, flash_detail
+
+#include <array>
+
+namespace erworks::hal::ip {
+
+/// Sector flash with flash words and CCR.
+/// @tparam G the instance (`mcu::flash`).
+/// @tparam Kb the flash size (the cross file's stm32_flash_kb).
+/// @tparam Mem where the flash is mapped.
+template <auto G, std::uint32_t Kb, typename Mem = mapped_flash>
+struct flash_words {
+  /// A register of bank B (0, 1): R1/R2 (H743, H7A3), NSR (H5), or R.
+  template <stdx::ct_string R, int B>
+  static constexpr auto name = [] {
+    if constexpr (detail::has_reg<"flash", R + stdx::ct_string{"1"}, G>) {
+      if constexpr (B == 0) {
+        return R + stdx::ct_string{"1"};
+      } else {
+        return R + stdx::ct_string{"2"};
+      }
+    } else if constexpr (detail::has_reg<"flash", stdx::ct_string{"ns"} + R, G>) {
+      return stdx::ct_string{"ns"} + R;
+    } else {
+      return R;
+    }
+  }();
+
+  /// Two register sets (H743, H7A3); H5 picks bank 2 with BKSEL.
+  static constexpr bool per_bank = detail::has_reg<"flash", "cr1", G> or detail::has_reg<"flash", "cr2", G>;
+  static constexpr bool bksel    = detail::has_field<"flash", name<"cr", 0>, "bksel", G>;
+  /// SNB at 8 with START 7 and PSIZE (H743, H723), else at 6 with START 5.
+  static constexpr bool snb8 = detail::has_field<"flash", name<"cr", 0>, "psize", G> or
+                               detail::has_field<"flash", name<"cr", 0>, "psize1", G>;
+
+  static constexpr std::uint32_t size         = Kb * 1024U;     ///< Bytes.
+  static constexpr std::uint32_t program_size = snb8 ? 32 : 16; ///< One flash word.
+  static constexpr std::uint32_t sector       = snb8 ? 128U * 1024U : 8192U;
+  static constexpr bool          two_banks    = (per_bank or bksel) and Kb > 128;
+
+  // CR, SR (and CCR, same positions) bits.
+  static constexpr std::uint32_t lock = 1U << 0, pg = 1U << 1, ser = 1U << 2,
+                                 start = snb8 ? 1U << 7 : 1U << 5, psize32 = snb8 ? 2U << 4 : 0U,
+                                 bank2 = 1U << 31;
+  static constexpr unsigned      snb_shift = snb8 ? 8 : 6;
+  static constexpr std::uint32_t bsy = 1U << 0, qw = 1U << 2, wrperr = 1U << 17,
+                                 bad = 0x7CU << 16, // PGSERR, STRBERR, INCERR (20 or 21), OPERR
+                                 clear = 0x1FFFU << 16;
+
+  /// The sector holding addr.
+  static auto block_at(std::uint32_t addr) -> flash_block { return {addr / sector * sector, sector}; }
+
+  /// Erases the sector holding addr.
+  /// @return nothing, Error::denied (write-protected, or past the end),
+  /// Error::bus, Error::timeout.
+  static auto erase(std::uint32_t addr, milliseconds timeout) -> result<> {
+    if (addr >= size) {
+      return std::unexpected(Error::denied);
+    }
+    bool const upper = two_banks and addr >= size / 2;
+    auto const n     = (upper ? addr - size / 2 : addr) / sector;
+    auto const cr    = ser | psize32 | n << snb_shift | (upper and bksel ? bank2 : 0U);
+    return upper and per_bank ? erase_in<1>(cr, timeout) : erase_in<0>(cr, timeout);
+  }
+
+  /// Programs flash words into erased flash.
+  /// @return nothing, Error::denied (protected, misaligned, past the end),
+  /// Error::bus, Error::timeout.
+  static auto program(std::uint32_t addr, std::span<std::byte const> in, milliseconds timeout)
+    -> result<> {
+    if (addr % program_size != 0 or in.size() % program_size != 0 or addr > size or
+        in.size() > size - addr) {
+      return std::unexpected(Error::denied);
+    }
+    result<> r{};
+    for (std::size_t i = 0; i < in.size() and r; i += program_size) {
+      auto const a = addr + static_cast<std::uint32_t>(i);
+      r = two_banks and per_bank and a >= size / 2 ? program_in<1>(a, in.data() + i, timeout)
+                                                   : program_in<0>(a, in.data() + i, timeout);
+    }
+    return r;
+  }
+
+  /// Reads flash as memory.
+  static auto read(std::uint32_t addr, std::span<std::byte> out, milliseconds) -> result<> {
+    return flash_detail::read<Mem>(size, addr, out);
+  }
+
+private:
+  template <int B>
+  static auto erase_in(std::uint32_t cr, milliseconds timeout) -> result<> {
+    if (auto r = ready<B>(timeout); not r) {
+      return r;
+    }
+    detail::set_reg<"flash", name<"cr", B>>(G, cr);
+    detail::set_reg<"flash", name<"cr", B>>(G, cr | start);
+    auto const r = wait<B>(timeout);
+    detail::set_reg<"flash", name<"cr", B>>(G, lock);
+    return r;
+  }
+
+  template <int B>
+  static auto program_in(std::uint32_t addr, std::byte const *in, milliseconds timeout) -> result<> {
+    if (auto r = ready<B>(timeout); not r) {
+      return r;
+    }
+    detail::set_reg<"flash", name<"cr", B>>(G, pg | psize32);
+    std::array<std::uint32_t, program_size / 4> v{};
+    std::memcpy(v.data(), in, program_size);
+    auto *const p = reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr);
+    for (std::size_t k = 0; k < v.size(); ++k) {
+      p[k] = v[k]; // the word's last write starts programming
+    }
+    auto const r = wait<B>(timeout);
+    detail::set_reg<"flash", name<"cr", B>>(G, lock);
+    return r;
+  }
+
+  // Unlocked (only when locked: a second key sequence locks until reset),
+  // idle, old flags cleared.
+  template <int B>
+  static auto ready(milliseconds timeout) -> result<> {
+    if ((detail::get_reg<"flash", name<"cr", B>>(G) & lock) != 0U) {
+      detail::set_reg<"flash", name<"keyr", B>>(G, flash_detail::key1);
+      detail::set_reg<"flash", name<"keyr", B>>(G, flash_detail::key2);
+    }
+    if (auto r = idle<B>(timeout); not r) {
+      return r;
+    }
+    detail::set_reg<"flash", name<"ccr", B>>(G, clear);
+    return {};
+  }
+
+  template <int B>
+  static auto idle(milliseconds timeout) -> result<> {
+    auto const expired = clock{}.deadline(timeout);
+    while ((detail::get_reg<"flash", name<"sr", B>>(G) & (bsy | qw)) != 0U) {
+      if (expired()) {
+        return std::unexpected(Error::timeout);
+      }
+    }
+    return {};
+  }
+
+  template <int B>
+  static auto wait(milliseconds timeout) -> result<> {
+    if (auto r = idle<B>(timeout); not r) {
+      return r;
+    }
+    auto const sr = detail::get_reg<"flash", name<"sr", B>>(G);
+    if ((sr & (wrperr | bad)) != 0U) {
+      detail::set_reg<"flash", name<"ccr", B>>(G, clear);
+      return std::unexpected((sr & wrperr) != 0U ? Error::denied : Error::bus);
+    }
+    return {};
+  }
+};
+
+} // namespace erworks::hal::ip

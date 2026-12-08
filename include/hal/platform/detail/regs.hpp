@@ -105,6 +105,11 @@ auto get(G g) -> std::uint32_t {
   return (get_reg<P, R>(g) & mask) >> std::countr_zero(mask);
 }
 
+/// The bits field F occupies in register R of G.
+template <stdx::ct_string P, stdx::ct_string R, stdx::ct_string F, auto G>
+constexpr std::uint32_t field_mask =
+  decltype(decltype(G)::resolve(clk::field_path<decltype(G), P, R, F>{}))::template mask<std::uint32_t>;
+
 // shortcut: a loop count, not time; at 168 MHz about 10 ms. Use a timer
 // when a peripheral needs a real deadline.
 inline constexpr std::uint32_t poll_limit = 20'0000;

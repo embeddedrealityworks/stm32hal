@@ -2,7 +2,8 @@
 
 /// @file
 /// Internal page flash, PNB in CR: C0, G0, G4, L4, L5, U0, WB, WL with
-/// 64-bit programming, U5 and WBA with 128-bit (quad words, 8 KB pages). Pages
+/// 64-bit programming, U3, U5 and WBA with 128-bit (quad words; 8 KB pages,
+/// 4 KB on U3). Pages
 /// of 2 KB (4 KB on WB and L4+); dual-bank parts (CR has BKER) split the flash
 /// in two equal banks. TrustZone parts use the non-secure NSCR/NSSR/NSKEYR. Polled, timeouts on
 /// hal::clock. The bit positions are the same on all of them (RM0440, RM0444,
@@ -31,7 +32,8 @@ struct flash_dwords {
   static constexpr std::uint32_t size         = Kb * 1024U;   ///< Bytes.
   static constexpr std::uint32_t program_size = quad ? 16 : 8; ///< Double or quad words.
   /// Erase page bytes.
-  static constexpr std::uint32_t page = quad ? 8192U
+  /// U5/WBA (NSCR) 8 KB; U3 (plain CR, quad words) 4 KB.
+  static constexpr std::uint32_t page = quad ? (std::string_view{cr} == "cr" ? 4096U : 8192U)
                                         : detail::has_reg<"flash", "c2cr", G> or detail::has_reg<"flash", "cfgr", G>
                                           ? 4096U
                                           : 2048U;

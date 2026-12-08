@@ -97,9 +97,11 @@ host_tests = {
   'targets': ['spi1|spi2', ['c0', 'f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'l0', 'l1', 'l4', 'l5', 'u0', 'wb', 'wl']], # and i2c1; spi_v1 families
   'otg_fs': ['otg_fs_global', []],
   'sd': ['sdio', []],
+  'flash_pecr': ['flash', ['l0', 'l1']],
+  'flash_words': ['flash', ['h5', 'h7']],
   'flash_v2': ['flash', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'u5', 'wb', 'wba', 'wl']],
   'lpuart': ['lpuart1', []],
-  'adc_families': ['adc|adc1', ['c0', 'g0', 'g4', 'l4', 'u0', 'wb']],
+  'adc_families': ['adc|adc1', ['c0', 'g0', 'g4', 'l4', 'u0', 'u5', 'wb']],
   'pwr_v2': ['exti', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'u3', 'u5', 'wb', 'wba', 'wl']],
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)

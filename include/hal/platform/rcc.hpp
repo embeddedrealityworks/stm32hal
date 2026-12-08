@@ -20,7 +20,7 @@ namespace detail {
 
   using rcc_t = decltype(mcu::rcc);
 
-  enum class Bus : std::uint8_t { ahb, apb1, apb2, none };
+  enum class Bus : std::uint8_t { ahb, apb1, apb2, apb3, none };
 
   struct enable_bit {
     Bus bus;
@@ -32,12 +32,21 @@ namespace detail {
   /// (APB1ENR1/2, AHB2/3), C0/G0/U0 (APBENR1/2, IOPENR: one APB), WBA
   /// (AHB4ENR: PWR). Add a
   /// family's names here.
+  /// H5/H7/N6 (APB1LENR/HENR, APB3-5, APB4LENR/HENR, AHB5), U3/U5 (AHB1ENR1/2, AHB2ENR1/2,
+  /// APB3), WBA (AHB5, APB7).
+  /// shortcut: APB4, APB5, APB7 are clocked as APB3 here (pclk3); true on
+  /// reset dividers, wrong once H7's D3PPRE or WBA's PPRE7 differ from PPRE3.
   inline constexpr std::string_view enable_regs[] = {
-    "apb1enr", "apb2enr", "ahb1enr", "ahbenr",  "ahb2enr", "apb1enr1",
-    "apb1enr2", "ahb3enr", "apbenr1", "apbenr2", "iopenr", "ahb4enr"};
-  inline constexpr Bus enable_buses[] = {Bus::apb1, Bus::apb2, Bus::ahb,  Bus::ahb,
-                                         Bus::ahb,  Bus::apb1, Bus::apb1, Bus::ahb,
-                                         Bus::apb1, Bus::apb1, Bus::ahb,  Bus::ahb};
+    "apb1enr",  "apb2enr",  "ahb1enr",  "ahbenr",   "ahb2enr", "apb1enr1", "apb1enr2", "ahb3enr",
+    "apbenr1",  "apbenr2",  "iopenr",   "ahb4enr",  "ahb5enr", "apb1lenr", "apb1henr", "apb3enr",
+    "apb4enr",  "apb5enr",  "apb7enr",  "ahb1enr1", "ahb1enr2", "ahb2enr1", "ahb2enr2", "apb4lenr",
+    "apb4henr"};
+  inline constexpr Bus enable_buses[] = {
+    Bus::apb1, Bus::apb2, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb1, Bus::apb1, Bus::ahb,
+    Bus::apb1, Bus::apb1, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb1, Bus::apb1, Bus::apb3,
+    Bus::apb3, Bus::apb3, Bus::apb3, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb3,
+    Bus::apb3};
+  static_assert(std::size(enable_regs) == std::size(enable_buses));
 
   template <int I>
   constexpr auto enable_reg = [] {
@@ -46,56 +55,62 @@ namespace detail {
     return out;
   }();
 
-  /// <name>en, and the F1 spellings: GPIO ports are iop<x>en, the single CAN
-  /// is canen; F3 ADC pairs share one bit (adc12en, adc34en); F3's usb_fs is usben,
-  /// its syscfg_comp_opamp syscfgen.
-  template <stdx::ct_string Name>
-  constexpr auto enable_names() {
+  /// The enable bit's candidate names, tried in order K = 0 to 3: <name>en;
+  /// a family's spelling (F1: GPIO ports iop<x>en, the single CAN canen; F3:
+  /// ADC pairs adc12en/adc34en, usb_fs usben, syscfg_comp_opamp syscfgen;
+  /// dac1en for dac; H5: fdcan12en, usbfsen); a second one (L1: gpiop<x>en;
+  /// U3: usb1en; H503: dac12en); the name without its number (L4's adc1 is
+  /// adcen). A K with no spelling repeats <name>en.
+  template <stdx::ct_string Name, int K>
+  constexpr auto enable_name = [] {
     constexpr std::string_view n{Name};
-    constexpr auto             en = Name + stdx::ct_string{"en"};
-    if constexpr (n.starts_with("gpio") and n.size() == 5) {
+    constexpr auto             en   = Name + stdx::ct_string{"en"};
+    constexpr bool             gpio = n.starts_with("gpio") and n.size() == 5;
+    if constexpr (K == 3) {
+      return clk::stem_name<Name> + stdx::ct_string{"en"};
+    } else if constexpr (K == 1 and gpio) {
       char const s[] = {'i', 'o', 'p', n[4], 'e', 'n', 0};
-      return std::pair{
-        en, stdx::ct_string<7>{s, 6}
-      };
-    } else if constexpr (n == "can1") {
-      return std::pair{en, stdx::ct_string{"canen"}};
-    } else if constexpr (n == "adc1" or n == "adc2") {
-      return std::pair{en, stdx::ct_string{"adc12en"}};
-    } else if constexpr (n == "adc3" or n == "adc4") {
-      return std::pair{en, stdx::ct_string{"adc34en"}};
-    } else if constexpr (n == "usb_fs") {
-      return std::pair{en, stdx::ct_string{"usben"}};
-    } else if constexpr (n.starts_with("otg_fs")) {
-      return std::pair{en, stdx::ct_string{"otgfsen"}};
-    } else if constexpr (n.starts_with("syscfg_")) {
-      return std::pair{en, stdx::ct_string{"syscfgen"}};
+      return stdx::ct_string<7>{s, 6};
+    } else if constexpr (K == 2 and gpio) {
+      char const s[] = {'g', 'p', 'i', 'o', 'p', n[4], 'e', 'n', 0};
+      return stdx::ct_string<9>{s, 8};
+    } else if constexpr (K == 1 and n == "can1") {
+      return stdx::ct_string{"canen"};
+    } else if constexpr (K == 1 and (n == "adc1" or n == "adc2")) {
+      return stdx::ct_string{"adc12en"};
+    } else if constexpr (K == 1 and (n == "adc3" or n == "adc4")) {
+      return stdx::ct_string{"adc34en"};
+    } else if constexpr (K == 1 and n == "usb_fs") {
+      return stdx::ct_string{"usben"};
+    } else if constexpr (K == 1 and n.starts_with("otg_fs")) {
+      return stdx::ct_string{"otgfsen"};
+    } else if constexpr (K == 1 and n.starts_with("syscfg_")) {
+      return stdx::ct_string{"syscfgen"};
+    } else if constexpr (K == 1 and n == "dac") {
+      return stdx::ct_string{"dac1en"};
+    } else if constexpr (K == 2 and n == "dac") {
+      return stdx::ct_string{"dac12en"};
+    } else if constexpr (K == 1 and n.starts_with("fdcan")) {
+      return stdx::ct_string{"fdcan12en"};
+    } else if constexpr (K == 1 and n == "usb") {
+      return stdx::ct_string{"usbfsen"};
+    } else if constexpr (K == 2 and n == "usb") {
+      return stdx::ct_string{"usb1en"};
     } else {
-      return std::pair{en, en};
+      return en;
     }
-  }
+  }();
 
-  /// The third try: the name without its number (L4's adc1 is adcen).
-  template <stdx::ct_string Name>
-  constexpr auto stem_en = clk::stem_name<Name> + stdx::ct_string{"en"};
-
-  template <stdx::ct_string Name, int Reg = 0>
+  template <stdx::ct_string Name, int Reg = 0, int K = 0>
   constexpr auto find_enable() -> enable_bit {
     if constexpr (Reg == std::size(enable_regs)) {
       return {Bus::none, -1, -1};
+    } else if constexpr (K == 4) {
+      return find_enable<Name, Reg + 1, 0>();
+    } else if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>, enable_name<Name, K>>) {
+      return {enable_buses[Reg], Reg, K};
     } else {
-      constexpr auto names = enable_names<Name>();
-      if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>,
-                                   names.first>) {
-        return {enable_buses[Reg], Reg, 0};
-      } else if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>,
-                                          names.second>) {
-        return {enable_buses[Reg], Reg, 1};
-      } else if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>, stem_en<Name>>) {
-        return {enable_buses[Reg], Reg, 2};
-      } else {
-        return find_enable<Name, Reg + 1>();
-      }
+      return find_enable<Name, Reg, K + 1>();
     }
   }
 
@@ -129,16 +144,7 @@ template <auto G>
 void enable_clock() {
   constexpr auto e     = detail::enable_of<G>;
   constexpr auto reg   = detail::enable_reg<e.reg>;
-  constexpr auto names = detail::enable_names<decltype(G)::name>();
-  constexpr auto field = [&] {
-    if constexpr (e.field == 0) {
-      return names.first;
-    } else if constexpr (e.field == 1) {
-      return names.second;
-    } else {
-      return detail::stem_en<decltype(G)::name>;
-    }
-  }();
+  constexpr auto field = detail::enable_name<decltype(G)::name, e.field>;
   detail::set<"rcc", reg>(mcu::rcc, detail::value<field>{1});
   static_cast<void>(detail::get<"rcc", reg, field>(mcu::rcc));
 }
@@ -153,6 +159,8 @@ constexpr std::uint32_t bus_hz = [] {
     return std::uint32_t{clocks::pclk1_hz};
   case detail::Bus::apb2:
     return std::uint32_t{clocks::pclk2_hz};
+  case detail::Bus::apb3:
+    return std::uint32_t{clocks::pclk3_hz};
   default:
     return std::uint32_t{clocks::hclk_hz};
   }
@@ -171,6 +179,7 @@ constexpr std::uint32_t timer_hz = [] {
   auto const bus = detail::enable_of<G>.bus;
   auto const div = bus == detail::Bus::apb1 ? clocks::apb1_div
                    : bus == detail::Bus::apb2 ? clocks::apb2_div
+                   : bus == detail::Bus::apb3 ? clocks::apb3_div
                                               : 1U;
   return div == 1 ? bus_hz<G> : 2 * bus_hz<G>;
 }();

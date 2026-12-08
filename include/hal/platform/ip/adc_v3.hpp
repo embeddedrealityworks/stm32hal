@@ -1,7 +1,8 @@
 #pragma once
 
 /// @file
-/// ADC with ISR/CR/CFGR/SQR (F3, G4, L4, L5, WB), 12 bits, one
+/// ADC with ISR/CR/CFGR/SQR (F3, G4, H5, L4, L5, U3, WB: 12 bits; H7: 16 and
+/// U5's ADC1: 14; H7, U3, U5 with channel preselection, PCSEL), one
 /// software-started conversion at a time, timeouts on hal::clock. init()
 /// leaves deep power-down (where CR has DEEPPWD), runs the voltage regulator
 /// start-up, the single-ended calibration and the enable (RM0316 15.3,
@@ -18,12 +19,18 @@
 
 namespace erworks::hal::ip {
 
-/// ADC v3 (F3, G4, L4, L5, WB): hal::adc_device.
+/// ADC v3 (F3, G4, L4, L5, WB, H7, U5): hal::adc_device.
 /// @tparam G the instance (`mcu::adc1`...`adc4`).
 /// @tparam C its configuration.
 template <auto G, adc_config C>
 struct adc_v3 : adc_base {
-  static constexpr unsigned   bits       = 12;     ///< Resolution.
+  /// H7, U5: a channel converts only when preselected in PCSEL.
+  static constexpr bool pcsel = detail::has_reg<"adc", "pcsel", G>;
+  /// H7: BOOST (the analog bias for the ADC clock), set to its highest.
+  static constexpr bool boost = detail::has_field<"adc", "cr", "boost", G>;
+  /// Resolution, CFGR.RES at reset: 16 bits on H7 (BOOST), 14 on U5's ADC1
+  /// (CALINDEX), else 12 (U3 too, with PCSEL).
+  static constexpr unsigned bits = boost ? 16 : detail::has_field<"adc", "cr", "calindex", G> ? 14 : 12;
   static constexpr millivolts full_scale = C.vref; ///< The voltage of code 2^bits: VREF+.
 
   /// ADC clock HCLK / 2 (CKMODE 2): synchronous, needs no RCC prescaler, at
@@ -37,8 +44,14 @@ struct adc_v3 : adc_base {
   // shortcut: the longest sample time on every channel (601.5 cycles, about
   // 17 us a conversion at 36 MHz); add a sample time to adc_config when a
   // fast scan needs it.
-  static constexpr std::uint32_t smpr1 = 0x3FFF'FFF8; ///< Channels 1 to 9: longest sample time.
-  static constexpr std::uint32_t smpr2 = 0x07FF'FFFF; ///< Channels 10 to 18: longest sample time.
+  /// Channels 1 to 9 (0 to 9 with PCSEL): longest sample time.
+  static constexpr std::uint32_t smpr1 = pcsel ? 0x3FFF'FFFFU : 0x3FFF'FFF8U;
+  /// Channels 10 to 18 (to 19 with PCSEL): longest sample time.
+  static constexpr std::uint32_t smpr2 = pcsel ? 0x3FFF'FFFFU : 0x07FF'FFFFU;
+  // shortcut: H7's ADC clock is HCLK / 4 (CKMODE 3) here; its limit is 50
+  // MHz. Use the CCR prescaler on the kernel clock when an H7 runs above 200 MHz.
+  static_assert(not boost or mcu::config::clocks::hclk_hz / 4 <= 50'000'000,
+                "hal: H7 ADC clock HCLK / 4 above 50 MHz: lower HCLK or add the kernel clock prescaler");
 
   /// tADCVREG_STUP is 10 us: register reads take a cycle or more.
   static constexpr std::uint32_t vreg_polls =
@@ -66,13 +79,16 @@ struct adc_v3 : adc_base {
     }
     detail::set<"adc", "cr">(G, detail::value<"advregen">{0});
     detail::set<"adc", "cr">(G, detail::value<"advregen">{1});
+    if constexpr (boost) {
+      detail::set_reg<"adc", "cr">(G, detail::get_reg<"adc", "cr">(G) | detail::field_mask<"adc", "cr", "boost", G>);
+    }
     for (std::uint32_t i = 0; i < vreg_polls; ++i) {
       static_cast<void>(detail::get_reg<"adc", "isr">(G));
     }
     auto const expired =
       clock{}.deadline(10 * mp_units::si::milli<mp_units::si::second>);
-    detail::set<"adc", "cr">(G, detail::value<"adcaldif">{0},
-                             detail::value<"adcal">{1});
+    // ADCAL (31), ADCALDIF (30) clear: single-ended. Raw: U5 has no ADCALDIF.
+    detail::set_reg<"adc", "cr">(G, (detail::get_reg<"adc", "cr">(G) & ~(1U << 30)) | 1U << 31);
     while (detail::get<"adc", "cr", "adcal">(G) != 0) {
       if (expired()) {
         return std::unexpected(Error::timeout);
@@ -96,10 +112,13 @@ struct adc_v3 : adc_base {
   /// @param channel 1 to 18; 16 and up are internal (temperature on ADC1
   /// only, VBAT, VREFINT); init() turns the temperature sensor and VREFINT on.
   /// @param timeout for the conversion.
-  /// @return the 12-bit code, or Error::timeout.
+  /// @return the code (bits wide), or Error::timeout.
   static auto convert(unsigned channel, milliseconds timeout)
     -> result<std::uint16_t> {
     auto const expired = clock{}.deadline(timeout);
+    if constexpr (pcsel) {
+      detail::set_reg<"adc", "pcsel">(G, 1U << (channel & 0x1FU)); // only while ADSTART is clear
+    }
     detail::set_reg<"adc", "sqr1">(G, (channel & 0x1FU) << 6U); // SQ1, L = 0
     detail::set<"adc", "cr">(G, detail::value<"adstart">{1});
     while (detail::get<"adc", "isr", "eoc">(G) == 0) {

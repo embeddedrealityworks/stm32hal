@@ -21,8 +21,8 @@ namespace detail {
   auto select_adc() {
     if constexpr (has_reg<"adc", "sr", G>) {
       return ip::adc_v1<G, C, Dma>{};
-    } else if constexpr (has_field<"adc", "cr", "advregen", G> and has_reg<"adc", "sqr1", G> and
-                         not has_reg<"adc", "pcsel", G>) { // F3, G4, L4, L5, WB, H5; H7/U5: PCSEL
+    } else if constexpr (has_field<"adc", "cr", "advregen", G> and
+                         has_reg<"adc", "sqr1", G>) { // F3, G4, L4, L5, WB, H5, H7, U5
       static_assert(std::is_same_v<Dma, no_dma>, "hal: ADC v3 has no DMA scan yet");
       return ip::adc_v3<G, C>{};
     } else if constexpr (has_reg<"adc", "cfgr1", G> and has_reg<"adc", "smpr", G> and

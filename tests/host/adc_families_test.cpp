@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 using boost::ut::expect;
@@ -115,6 +116,22 @@ constexpr bool acknowledged = [] {
   }
 }();
 
+// H7, U3, U5: the channel preselected in PCSEL too.
+template <typename A>
+constexpr bool has_pcsel = [] {
+  if constexpr (requires { A::pcsel; }) {
+    return A::pcsel;
+  } else {
+    return false;
+  }
+}();
+template <typename A>
+void preselected(unsigned ch) {
+  if constexpr (has_pcsel<A>) {
+    expect(mock::regs[addr<"pcsel", dep<A>>()] == 1U << ch);
+  }
+}
+
 template <typename A>
 void init_regs() {
   if constexpr (requires { A::regulator; }) { // v2
@@ -153,6 +170,12 @@ auto main() -> int {
       }
     }
     expect(adc::convert(9, 10 * ms).value() == 109U);
+    preselected<adc>(9);
+  };
+
+  "resolution as the part has it"_test = [] {
+    constexpr std::string_view line{erworks::stm32::config::mcu_line};
+    expect(adc::bits == (line == "u585" ? 14U : 12U));
   };
 
   "no end of conversion: timeout"_test = [] {
