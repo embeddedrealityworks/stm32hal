@@ -2,7 +2,8 @@
 
 /// @file
 /// stm32 implementation of <hal/power.hpp>: ip::pwr_v1 (CR/CSR: F0 to F4; CR1/CSR1/CSR2: F7),
-/// ip::pwr_v2 (CR1.LPMS, SR1/SCR: C0, G0, G4, L4, L5, U0, WB, WL).
+/// ip::pwr_v2 (CR1.LPMS, SR1/SCR: C0, G0, G4, L4, L5, U0, WB, WL), ip::pwr_v3
+/// (PMCR or CPUCR/CSR3: H5, H7, N6).
 ///
 /// @code
 /// using power = hal::power<mcu::pwr>;
@@ -13,6 +14,7 @@
 /// Add `pwr` and `exti` to `stm32_peripherals`.
 #include <hal/platform/ip/pwr_v1.hpp>
 #include <hal/platform/ip/pwr_v2.hpp>
+#include <hal/platform/ip/pwr_v3.hpp>
 #include <hal/power.hpp>
 
 namespace erworks::hal {
@@ -20,7 +22,9 @@ namespace erworks::hal {
 namespace detail {
   template <auto G>
   auto select_pwr() {
-    if constexpr ((has_reg<"pwr", "csr", G> and has_reg<"pwr", "cr", G>) or
+    if constexpr (has_reg<"pwr", "pmcr", G> or has_reg<"pwr", "cpucr", G> or has_reg<"pwr", "csr3", G>) {
+      return ip::pwr_v3<G>{}; // first: H7R/S also has CSR2 and CR2
+    } else if constexpr ((has_reg<"pwr", "csr", G> and has_reg<"pwr", "cr", G>) or
                   (has_reg<"pwr", "csr2", G> and has_reg<"pwr", "cr2", G> and not has_reg<"pwr", "d3cr", G>)) { // F7
       return ip::pwr_v1<G>{};
     } else if constexpr (((has_reg<"pwr", "sr1", G> and has_reg<"pwr", "scr", G>) or

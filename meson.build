@@ -102,6 +102,7 @@ host_tests = {
   'flash_v2': ['flash', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'u5', 'wb', 'wba', 'wl']],
   'lpuart': ['lpuart1', []],
   'adc_families': ['adc|adc1', ['c0', 'g0', 'g4', 'l4', 'u0', 'u5', 'wb']],
+  'pwr_v3': ['exti', ['h5', 'h7', 'n6']],
   'pwr_v2': ['exti', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'u3', 'u5', 'wb', 'wba', 'wl']],
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
