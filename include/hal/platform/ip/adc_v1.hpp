@@ -1,9 +1,10 @@
 #pragma once
 
 /// @file
-/// ADC with SR/CR1/CR2/SQR (F1, F2, F4), 12 bits, one software-started
+/// ADC with SR/CR1/CR2/SQR (F1, F2, F4, L1), 12 bits, one software-started
 /// conversion at a time, timeouts on hal::clock. F1 calibrates at init and
-/// has its prescaler in RCC CFGR; F2/F4 have it in the ADC common block.
+/// has its prescaler in RCC CFGR; F2/F4 have it in the ADC common block; L1
+/// (HSI16-clocked) in the ADC's own CCR.
 /// With a DMA channel, scan() converts up to 16 channels in one sequence;
 /// adc_scan_v1 scans continuously on a timer into a circular buffer.
 #include <hal/adc.hpp>
@@ -45,13 +46,19 @@ struct adc_v1 : adc_base {
 
   /// The F1 variant: calibration bits, prescaler in RCC.
   static constexpr bool f1 = detail::has_field<"adc", "cr2", "cal", G>;
+  /// The L1 variant: clocked from HSI16, CCR in the ADC itself, SQ1 in
+  /// SQR5, channels 0 to 9 sampled per SMPR3.
+  static constexpr bool l1 = detail::has_reg<"adc", "sqr5", G>;
 
   /// ADCCLK limit: 14 MHz on F1, 36 MHz on F2/F4 (VDDA 2.4 V and up).
   /// The APB2 clock feeding the prescaler.
   static constexpr std::uint32_t pclk  = bus_hz<G>;
   static constexpr std::uint32_t limit = f1 ? 14'000'000 : 36'000'000; ///< ADCCLK maximum.
-  /// Prescaler code 0 to 3: PCLK2 / 2, 4, 6, 8.
+  /// Prescaler code 0 to 3: PCLK2 / 2, 4, 6, 8; on L1 0, HSI16 / 1.
   static constexpr std::uint32_t adcpre = [] {
+    if (l1) {
+      return 0U;
+    }
     std::uint32_t code = 0;
     while (code < 3 and pclk / (2 * (code + 1)) > limit) {
       ++code;
@@ -61,7 +68,7 @@ struct adc_v1 : adc_base {
   static_assert(pclk / (2 * (adcpre + 1)) <= limit,
                 "hal: APB2 too fast for the ADC prescaler");
   /// The ADC clock.
-  static constexpr std::uint32_t adcclk = pclk / (2 * (adcpre + 1));
+  static constexpr std::uint32_t adcclk = l1 ? 16'000'000 : pclk / (2 * (adcpre + 1));
 
   // shortcut: the longest sample time on every channel (F1 239.5 cycles, F4
   // 480: about 20 us a conversion), fine for any source impedance; add a
@@ -80,6 +87,12 @@ struct adc_v1 : adc_base {
     enable_clock<G>();
     if constexpr (f1) {
       detail::set<"rcc", "cfgr">(mcu::rcc, detail::value<"adcpre">{adcpre});
+    } else if constexpr (l1) {
+      detail::set<"rcc", "cr">(mcu::rcc, detail::value<"hsion">{1});
+      if (auto r = detail::poll([] { return detail::get<"rcc", "cr", "hsirdy">(mcu::rcc) != 0; }); !r) {
+        return r; // HSI never came up
+      }
+      detail::set<"adc", "ccr">(G, detail::value<"adcpre">{adcpre});
     } else {
       static_assert(detail::group<mcu::adc_common>,
                     "hal: no ADC common block (prescaler) on this part");
@@ -91,11 +104,16 @@ struct adc_v1 : adc_base {
     }
     detail::set_reg<"adc", "smpr2">(G, smpr2);
     detail::set_reg<"adc", "smpr1">(G, smpr1);
+    if constexpr (l1) {
+      detail::set_reg<"adc", "smpr3">(G, smpr2); // channels 0 to 9
+    }
     detail::set<"adc", "cr2">(G, detail::value<"adon">{1});
     // shortcut: the temperature sensor and VREFINT (channels 16, 17) always
     // on, a few uA; enable them on demand if that matters.
     if constexpr (f1) {
       detail::set<"adc", "cr2">(G, detail::value<"tsvrefe">{1});
+    } else if constexpr (l1) {
+      detail::set<"adc", "ccr">(G, detail::value<"tsvrefe">{1});
     } else {
       detail::set<"adc", "ccr">(mcu::adc_common, detail::value<"tsvrefe">{1});
     }
@@ -135,7 +153,8 @@ struct adc_v1 : adc_base {
   static auto convert(unsigned channel, milliseconds timeout)
     -> result<std::uint16_t> {
     auto const expired = clock{}.deadline(timeout);
-    detail::set_reg<"adc", "sqr3">(G, channel & 0x1FU); // one conversion: SQ1
+    detail::set_reg<"adc", l1 ? stdx::ct_string{"sqr5"} : stdx::ct_string{"sqr3"}>(
+      G, channel & 0x1FU); // one conversion: SQ1
     detail::set<"adc", "cr2">(G, detail::value<"swstart">{1});
     while (detail::get<"adc", "sr", "eoc">(G) == 0) {
       if (expired()) {
@@ -159,6 +178,9 @@ struct adc_v1 : adc_base {
     -> result<>
     requires(not std::is_same_v<Dma, no_dma>)
   {
+    // shortcut: F1-F4 sequence layout; L1's (SQ1 in SQR5, length in SQR1
+    // 24:20) when a scan on L1 is needed.
+    static_assert(not l1, "hal: ADC scan on L1 not implemented yet");
     auto const n = static_cast<std::uint32_t>(channels.size());
     if (n == 0 or n > 16 or out.size() != channels.size()) {
       return std::unexpected(Error::bus);

@@ -35,6 +35,15 @@ static_assert(hal::ip::i2c_v2_timing(48'000'000, 400'000) >> 28U == 5); // RM035
 static_assert(hal::ip::i2c_v2_timing(4'000'000, 400'000) == 0);
 static_assert(hal::ip::i2c_v2_timing(170'000'000, 400'000) != 0);
 
+// F0 has one I2C1 interrupt for events and errors, F3 two; hal::interrupts
+// takes the repeated IRQ once.
+#ifdef HOST_FAMILY_F0
+static_assert(not i2c_t::split and std::same_as<i2c_t::ev_irq, i2c_t::er_irq>);
+static_assert(std::same_as<hal::interrupts<i2c_t::ev_irq, i2c_t::er_irq>, hal::interrupts_of<i2c_t::ev_irq>>);
+#else
+static_assert(i2c_t::split and hal::device_irq<"i2c1_er"> != hal::device_irq<"i2c1_ev">);
+#endif
+
 auto addr(auto reg) { return mock::address(mcu::i2c1, reg); }
 
 constexpr std::uint32_t txis = 1U << 1U, rxne = 1U << 2U, nackf = 1U << 4U,

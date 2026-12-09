@@ -92,25 +92,19 @@ struct pin : pin_base {
   /// Drives the pin, atomically through BSRR.
   /// @param high the level.
   void write(bool high) const {
-    if (high) {
-      detail::set<"gpio", "bsrr">(Port,
-                                  detail::value<detail::indexed<"bs", N>>{1});
-    } else {
-      detail::set<"gpio", "bsrr">(Port,
-                                  detail::value<detail::indexed<"br", N>>{1});
-    }
+    detail::set_reg<"gpio", "bsrr">(Port, 1U << (high ? N : N + 16));
   }
 
   /// output_pin: the level written, from ODR.
   /// @return true for high.
   [[nodiscard]] auto driven() const -> bool {
-    return detail::get<"gpio", "odr", detail::indexed<"odr", N>>(Port) != 0;
+    return ((detail::get_reg<"gpio", "odr">(Port) >> N) & 1U) != 0;
   }
 
   /// input_pin: the level on the pin, from IDR.
   /// @return true for high.
   [[nodiscard]] auto read() const -> bool {
-    return detail::get<"gpio", "idr", detail::indexed<"idr", N>>(Port) != 0;
+    return ((detail::get_reg<"gpio", "idr">(Port) >> N) & 1U) != 0;
   }
 };
 

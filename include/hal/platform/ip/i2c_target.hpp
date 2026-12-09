@@ -4,7 +4,8 @@
 /// I2C as a target: the MCU answers at its own 7-bit address, clock
 /// stretching on, and hands each write to the Handler (hal::i2c_target_handler)
 /// and asks it for each byte read, from the event and error interrupts. A
-/// cib component: list it, and its ev_irq and er_irq in hal::interrupts.
+/// cib component: list it, and its ev_irq and er_irq in hal::interrupts
+/// (the same IRQ on parts with one I2C interrupt).
 /// shortcut: one address, 7 bits, no general call, writes up to N bytes (the
 /// rest dropped); add OAR2/10-bit when a protocol needs them.
 #include <hal/i2c.hpp>
@@ -21,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 
 namespace erworks::hal::ip {
 
@@ -43,12 +45,26 @@ struct i2c_target_irqs {
   struct er_flow : flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_er"},
                                  flow::log_policies::none> {};
   static constexpr std::size_t irq_priority = 8;
-  using ev_irq = interrupt::irq<name + stdx::ct_string{"_ev"}, device_irq<name + stdx::ct_string{"_ev"}>,
+  /// Separate event and error IRQs; else one for both (I2C v2 on C0, F0, G0...).
+  static constexpr bool split = has_split_irq<name, "_ev">;
+  using ev_irq = interrupt::irq<name + stdx::ct_string{"_ev"}, split_irq<name, "_ev">,
                                 irq_priority, interrupt::no_field_t, interrupt::policies<>, ev_flow>;
-  using er_irq = interrupt::irq<name + stdx::ct_string{"_er"}, device_irq<name + stdx::ct_string{"_er"}>,
-                                irq_priority, interrupt::no_field_t, interrupt::policies<>, er_flow>;
+  using er_irq = std::conditional_t<
+    split,
+    interrupt::irq<name + stdx::ct_string{"_er"}, split_irq<name, "_er">, irq_priority,
+                   interrupt::no_field_t, interrupt::policies<>, er_flow>,
+    ev_irq>;
+  // With one IRQ (I2C v2 only), ISR BERR, ARLO or OVR goes to the error handler.
   static constexpr auto on_ev =
-    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_target_ev"}>([] { on_target_ev_of<T>(); });
+    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_target_ev"}>([] {
+      if constexpr (not split) {
+        if ((detail::get_reg<"i2c", "isr">(G) & 0x7U << 8U) != 0) {
+          on_target_er_of<T>();
+          return;
+        }
+      }
+      on_target_ev_of<T>();
+    });
   static constexpr auto on_er =
     flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_target_er"}>([] { on_target_er_of<T>(); });
   constexpr static auto config = cib::config(cib::exports<ev_flow, er_flow>, cib::extend<ev_flow>(*on_ev),

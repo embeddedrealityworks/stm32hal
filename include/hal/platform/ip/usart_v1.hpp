@@ -109,7 +109,9 @@ struct usart_v1 : serial_base<clock> {
   /// Turns the TXE interrupt on or off (for serial_base::async_write).
   /// @param on true to enable.
   static void tx_irq(bool on) {
-    detail::set<"usart", "cr1">(G, detail::value<"txeie">{on ? 1U : 0U});
+    // CR1 bit 7: TXEIE, or TXFNFIE on FIFO USARTs (C0, G0, H5, U5...).
+    auto const cr = detail::get_reg<"usart", "cr1">(G);
+    detail::set_reg<"usart", "cr1">(G, on ? cr | 1U << 7U : cr & ~(1U << 7U));
   }
 
   static constexpr auto name       = decltype(G)::name; ///< The instance name, e.g. "usart2".

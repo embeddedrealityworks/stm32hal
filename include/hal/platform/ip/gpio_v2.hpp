@@ -10,32 +10,38 @@
 namespace erworks::hal::ip {
 
 /// GPIO v2 pin setup (MODER/OTYPER/OSPEEDR/PUPDR/AFR), behind hal::pin.
+/// Whole-register read-modify-writes: the layout (2 bits a pin, 1 for
+/// OTYPER, 4 for AFR) is the same on every family, the field names are not
+/// (`moder5`, `mode5`; `afrl5`, `afsel5`).
 /// @tparam Port the port instance.
 /// @tparam N the pin, 0 to 15.
 template <auto Port, unsigned N>
 struct gpio_v2 {
 
+  /// Writes pin N's Width-bit field in R, at bit Shift.
+  template <stdx::ct_string R, unsigned Width, unsigned Shift = N * Width>
+  static void put(std::uint32_t v) {
+    constexpr std::uint32_t mask = ((1U << Width) - 1U) << Shift;
+    detail::set_reg<"gpio", R>(Port, (detail::get_reg<"gpio", R>(Port) & ~mask) |
+                                       ((v << Shift) & mask));
+  }
+
   /// Writes MODER.
   static void mode(stm32::common::gpio_mode m) {
-    detail::set<"gpio", "moder">(Port,
-                                 detail::value<detail::indexed<"moder", N>>{
-                                   static_cast<std::uint32_t>(m)});
+    put<"moder", 2>(static_cast<std::uint32_t>(m));
   }
 
   /// Writes PUPDR.
-  static void pull(Pull p) {
-    detail::set<"gpio", "pupdr">(Port,
-                                 detail::value<detail::indexed<"pupdr", N>>{
-                                   static_cast<std::uint32_t>(p)});
-  }
+  static void pull(Pull p) { put<"pupdr", 2>(static_cast<std::uint32_t>(p)); }
 
   /// Writes OTYPER and OSPEEDR.
   static void drive(Drive d, Speed s) {
-    detail::set<"gpio", "otyper">(Port, detail::value<detail::indexed<"ot", N>>{
-                                          static_cast<std::uint32_t>(d)});
-    detail::set<"gpio", "ospeedr">(Port,
-                                   detail::value<detail::indexed<"ospeedr", N>>{
-                                     static_cast<std::uint32_t>(s)});
+    put<"otyper", 1>(static_cast<std::uint32_t>(d));
+    if constexpr (detail::has_reg<"gpio", "ospeedr", Port>) {
+      put<"ospeedr", 2>(static_cast<std::uint32_t>(s));
+    } else {
+      put<"ospeeder", 2>(static_cast<std::uint32_t>(s)); // L1's SVD spelling
+    }
   }
 
   /// General-purpose output.
@@ -54,11 +60,9 @@ struct gpio_v2 {
   /// Alternate function af (AFRL/AFRH).
   static void alternate(unsigned af, Drive d, Speed s, Pull p) {
     if constexpr (N < 8) {
-      detail::set<"gpio", "afrl">(
-        Port, detail::value<detail::indexed<"afrl", N>>{af});
+      put<"afrl", 4>(af);
     } else {
-      detail::set<"gpio", "afrh">(
-        Port, detail::value<detail::indexed<"afrh", N>>{af});
+      put<"afrh", 4, (N - 8) * 4>(af);
     }
     drive(d, s);
     pull(p);

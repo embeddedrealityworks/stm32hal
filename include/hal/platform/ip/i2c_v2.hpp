@@ -7,7 +7,8 @@
 /// A write then read is a write without AUTOEND, then a repeated START.
 /// async_write runs on the event and error interrupts: TXIS feeds TXDR,
 /// STOPF ends it (after a NACK too, which AUTOEND follows with the STOP). A
-/// cib component: list it, and its ev_irq and er_irq in hal::interrupts.
+/// cib component: list it, and its ev_irq and er_irq in hal::interrupts
+/// (the same IRQ on parts with one I2C interrupt).
 #include <hal/i2c.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/interrupt.hpp>
@@ -22,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 
 namespace erworks::hal::ip {
 
@@ -226,16 +228,29 @@ struct i2c_v2 : i2c_base {
 
   static constexpr std::size_t irq_priority = 8; ///< Mid-range of 0 to 15.
 
-  /// The event interrupt, for hal::interrupts.
-  using ev_irq = interrupt::irq<name + stdx::ct_string{"_ev"}, device_irq<name + stdx::ct_string{"_ev"}>,
-                                irq_priority, interrupt::no_field_t, interrupt::policies<>, ev_flow>;
-  /// The error interrupt, for hal::interrupts.
-  using er_irq = interrupt::irq<name + stdx::ct_string{"_er"}, device_irq<name + stdx::ct_string{"_er"}>,
-                                irq_priority, interrupt::no_field_t, interrupt::policies<>, er_flow>;
+  /// Separate event and error IRQs; else one for both (C0, F0, G0, L0...).
+  static constexpr bool split = has_split_irq<name, "_ev">;
 
-  /// ev_flow's step.
-  static constexpr auto on_ev = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_ev_step"}>(
-    [] { on_v2_ev_irq_of<i2c_v2>(); });
+  /// The event interrupt, for hal::interrupts.
+  using ev_irq = interrupt::irq<name + stdx::ct_string{"_ev"}, split_irq<name, "_ev">,
+                                irq_priority, interrupt::no_field_t, interrupt::policies<>, ev_flow>;
+  /// The error interrupt, for hal::interrupts: ev_irq where they are one.
+  using er_irq = std::conditional_t<
+    split,
+    interrupt::irq<name + stdx::ct_string{"_er"}, split_irq<name, "_er">, irq_priority,
+                   interrupt::no_field_t, interrupt::policies<>, er_flow>,
+    ev_irq>;
+
+  /// ev_flow's step; with one IRQ, the error handler when BERR or ARLO is set.
+  static constexpr auto on_ev = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_ev_step"}>([] {
+    if constexpr (not split) {
+      if ((detail::get_reg<"i2c", "isr">(G) & (berr | arlo)) != 0) {
+        on_v2_er_irq_of<i2c_v2>();
+        return;
+      }
+    }
+    on_v2_ev_irq_of<i2c_v2>();
+  });
   /// er_flow's step.
   static constexpr auto on_er = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_er_step"}>(
     [] { on_v2_er_irq_of<i2c_v2>(); });

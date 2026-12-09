@@ -58,8 +58,9 @@ namespace detail {
   /// The enable bit's candidate names, tried in order K = 0 to 3: <name>en;
   /// a family's spelling (F1: GPIO ports iop<x>en, the single CAN canen; F3:
   /// ADC pairs adc12en/adc34en, usb_fs usben, syscfg_comp_opamp syscfgen;
-  /// dac1en for dac; H5: fdcan12en, usbfsen); a second one (L1: gpiop<x>en;
-  /// U3: usb1en; H503: dac12en); the name without its number (L4's adc1 is
+  /// dac1en for dac; H5: fdcan12en, usbfsen; F7: lptmi1en); a second one
+  /// (L1: gpiop<x>en; H503: dac12en; an unnumbered name numbered 1: C0's dma
+  /// is dma1en, U3's usb usb1en); the name without its number (L4's adc1 is
   /// adcen). A K with no spelling repeats <name>en.
   template <stdx::ct_string Name, int K>
   constexpr auto enable_name = [] {
@@ -98,8 +99,10 @@ namespace detail {
       return stdx::ct_string{"adcdigen"}; // WB0x/WL3x; adc_v4 sets ADCANAEN too
     } else if constexpr (K == 1 and n == "usb") {
       return stdx::ct_string{"usbfsen"};
-    } else if constexpr (K == 2 and n == "usb") {
-      return stdx::ct_string{"usb1en"};
+    } else if constexpr (K == 1 and n == "lptim1") {
+      return stdx::ct_string{"lptmi1en"}; // F7's SVD spelling
+    } else if constexpr (K == 2 and n.find_last_not_of("0123456789") == n.size() - 1) {
+      return Name + stdx::ct_string{"1en"}; // C0 dma, WBA i2c, gpdma, L0 lptim, L1 adc, U3 usb
     } else {
       return en;
     }

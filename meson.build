@@ -86,6 +86,7 @@ host_tests = {
   'tim_layout': ['tim5', ['g4']], # registers named tim2_*
   'tim': ['tim3', []],    # and tim1 (advanced)
   'exti': ['exti', []],
+  'gpio': ['gpioa', []],
   'watchdog': ['iwdg', []], # and wwdg
   'flash': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4']],
   'crc': ['crc', []],
