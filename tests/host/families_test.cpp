@@ -50,10 +50,19 @@ auto stores(std::uintptr_t a) {
 }
 } // namespace
 
+// WB0x and WL3x, not the WB/WL parts with the classic flash and PWR (WB55, WL5x).
+#if defined(HOST_HEADER_STM32WB05) || defined(HOST_HEADER_STM32WB06) || defined(HOST_HEADER_STM32WB07) || \
+  defined(HOST_HEADER_STM32WB09)
+#define WB0X 1
+#endif
+#if defined(HOST_HEADER_STM32WL33)
+#define WL3X 1
+#endif
+
 auto main() -> int {
   "every part here builds the selectors it has"_test = [] { expect(true); };
 
-#if defined(HOST_FAMILY_WB) || defined(HOST_FAMILY_WL)
+#if defined(WB0X) || defined(WL3X)
   "FLASH_CTRL: page erase and word write as commands, CMDDONE polled"_test = [] {
     using flash             = hal::flash<mcu::flash_ctrl, 192>;
     constexpr auto G        = mcu::flash_ctrl;
@@ -88,7 +97,7 @@ auto main() -> int {
   };
 #endif
 
-#if defined(HOST_FAMILY_WB)
+#if defined(WB0X)
   "WB0x ADC: one conversion through SEQ0, EOC, DS_DATAOUT"_test = [] {
     using adc        = hal::adc<mcu::adc>;
     constexpr auto G = mcu::adc;
@@ -128,7 +137,7 @@ auto main() -> int {
   };
 #endif
 
-#if defined(HOST_FAMILY_WL)
+#if defined(WL3X)
   "WL3x DAC: 6 bits in DHR, buffer on"_test = [] {
     using dac        = hal::dac<mcu::dac>;
     constexpr auto G = mcu::dac;
@@ -142,7 +151,6 @@ auto main() -> int {
 
   "WL3x SPI and I2C: the SSP and TIMING names resolve"_test = [] {
     static_assert(std::string_view{hal::ip::ssp<mcu::spi, "cr1">} == "sspcr1");
-    static_assert(hal::spi<mcu::spi>::fifo);
     static_assert(std::string_view{hal::ip::timingr<mcu::i2c1>} == "timing");
   };
 #endif

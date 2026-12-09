@@ -77,7 +77,7 @@ struct pin_irq_exti {
 
   static_assert(detail::group<mcu::exti>, "hal: add exti to stm32_peripherals");
   static_assert(detail::exticr_in_exti or detail::group<mcu::exticr>,
-                "hal: add afio (F1) or syscfg to stm32_peripherals (EXTICR)");
+                "hal: add afio (F1), sbs (H7R/S) or syscfg to stm32_peripherals (EXTICR)");
 
   /// The port select, the edges, a stale edge cleared, the line unmasked.
   static void enable() {
@@ -90,10 +90,17 @@ struct pin_irq_exti {
       if constexpr (detail::has_enable<mcu::exticr>) { // always clocked on WB
         enable_clock<mcu::exticr>();
       }
+      // H7R/S: SBS numbers them EXTICR0-3.
+      constexpr bool sbs   = detail::has_reg<"sbs", "exticr0", mcu::exticr>;
+      constexpr auto p     = [] {
+        if constexpr (sbs) { return stdx::ct_string{"sbs"}; } else { return stdx::ct_string{"syscfg"}; }
+      }();
+      constexpr auto r = [&] {
+        if constexpr (sbs) { return stdx::ct_string{"exticr"} + detail::num<parts::n / 4>; } else { return exticr; }
+      }();
       constexpr auto shift = 4U * (parts::n % 4);
-      detail::set_reg<"syscfg", exticr>(
-        mcu::exticr, (detail::get_reg<"syscfg", exticr>(mcu::exticr) & ~(0xFU << shift)) |
-                       parts::port << shift);
+      detail::set_reg<p, r>(mcu::exticr,
+                            (detail::get_reg<p, r>(mcu::exticr) & ~(0xFU << shift)) | parts::port << shift);
     }
     update<detail::exti_reg<"rtsr">>(E != Edge::falling);
     update<detail::exti_reg<"ftsr">>(E != Edge::rising);

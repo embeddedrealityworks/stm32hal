@@ -100,7 +100,7 @@ host_tests = {
   'otg_fs': ['otg_fs_global', []],
   'sd': ['sdio', []],
   'flash_pecr': ['flash', ['l0', 'l1']],
-  'flash_words': ['flash', ['h5', 'h7']],
+  'flash_words': ['flash', ['h5', 'h7', '!h7r3', '!h7r7', '!h7s3', '!h7s7']], # H7R/S in families_test
   'flash_v2': ['flash', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'u5', 'wb', 'wba', 'wl']],
   'lpuart': ['lpuart1', []],
   'adc_families': ['adc|adc1', ['c0', 'g0', 'g4', 'l4', 'u0', 'u5', 'wb55']],

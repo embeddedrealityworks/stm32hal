@@ -134,7 +134,7 @@ void preselected(unsigned ch) {
 
 template <typename A>
 void init_regs() {
-  if constexpr (requires { A::regulator; }) { // v2
+  if constexpr (requires { A::tsen; }) { // v2
     expect(mock::regs[addr<"cfgr2", dep<A>>()] == A::ckmode and mock::regs[addr<"smpr", dep<A>>()] == 7U);
     expect((mock::regs[addr<"ccr", dep<A>>()] & (A::tsen | A::vrefen)) == (A::tsen | A::vrefen));
     auto const reg = A::regulator ? A::advregen : 0U;

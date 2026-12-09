@@ -26,10 +26,14 @@ auto exti() -> std::uintptr_t {
 // EXTICR in SYSCFG/AFIO, four bits a line, or in EXTI, a byte a line (C0, G0, U0).
 constexpr bool     in_exti = hal::detail::exticr_in_exti;
 constexpr unsigned width   = in_exti ? 8 : 4;
-template <stdx::ct_string R>
+// EXTICR N (1-4); SBS on H7R/S numbers them 0-3.
+template <unsigned N>
 auto cr() -> std::uintptr_t {
+  constexpr auto R = hal::detail::indexed<"exticr", N>;
   if constexpr (in_exti) {
     return hal::detail::reg_address<"exti", R>(mcu::exti);
+  } else if constexpr (hal::detail::has_reg<"sbs", "exticr0", mcu::exticr>) {
+    return hal::detail::reg_address<"sbs", hal::detail::indexed<"exticr", N - 1>>(mcu::exticr);
   } else {
     return hal::detail::reg_address<"syscfg", R>(mcu::exticr);
   }
@@ -50,11 +54,11 @@ auto main() -> int {
 
   "enable: port C on line 13, falling edge, unmasked"_test = [] {
     mock::reset();
-    mock::regs[cr<"exticr4">()] = 0xFFFFU; // other lines' selections stay
+    mock::regs[cr<4>()] = 0xFFFFU; // other lines' selections stay
     mock::regs[exti<"rtsr">()]  = 1U << 13U;
     press::enable();
     auto const mask = ((1U << width) - 1U) << width; // line 13: the second field of EXTICR4
-    expect(mock::regs[cr<"exticr4">()] == ((0xFFFFU & ~mask) | 2U << width));
+    expect(mock::regs[cr<4>()] == ((0xFFFFU & ~mask) | 2U << width));
     expect((mock::regs[exti<"rtsr">()] & (1U << 13U)) == 0U);
     expect((mock::regs[exti<"ftsr">()] & (1U << 13U)) != 0U);
     expect((mock::regs[exti<"imr">()] & (1U << 13U)) != 0U);
@@ -63,7 +67,7 @@ auto main() -> int {
   "both edges on line 2, port A"_test = [] {
     mock::reset();
     hal::pin_irq<other, hal::Edge::both>::enable();
-    expect((mock::regs[cr<"exticr1">()] & (((1U << width) - 1U) << 2 * width)) == 0U);
+    expect((mock::regs[cr<1>()] & (((1U << width) - 1U) << 2 * width)) == 0U);
     expect(mock::regs[exti<"rtsr">()] == 4U);
     expect(mock::regs[exti<"ftsr">()] == 4U);
   };
