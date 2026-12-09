@@ -57,6 +57,9 @@ void run() {
 #ifdef PROBE_PWR
   probe_pwr();
 #endif
+#ifdef PROBE_CAN
+  probe_can();
+#endif
 }
 
 struct probe {

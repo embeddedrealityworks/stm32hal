@@ -111,7 +111,7 @@ namespace detail {
       }
       constexpr operator std::string_view() const { return {buf.data(), size}; }
     };
-    for (joined const c : {joined{n}, joined{first}, joined{first, unnumbered ? "1" : ""}}) {
+    for (joined const &c : {joined{n}, joined{first}, joined{first, unnumbered ? "1" : ""}}) {
       joined const name{c, suffix};
       if (auto const *e = find([&](std::string_view s) { return s == std::string_view{name}; })) {
         return e;

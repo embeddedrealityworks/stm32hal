@@ -27,3 +27,4 @@ void probe_basic_tim();
 void probe_lptim();
 void probe_flash();
 void probe_pwr();
+void probe_can();
