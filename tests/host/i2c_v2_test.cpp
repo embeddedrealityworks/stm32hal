@@ -25,6 +25,16 @@ using fast_t = hal::i2c<mcu::i2c1, hal::i2c_config{.speed = 400 * kHz}>;
 constexpr i2c_t i2c{};
 static_assert(std::derived_from<i2c_t, hal::ip::i2c_v2<mcu::i2c1, hal::i2c_config{}>>);
 
+// TIMINGR from the kernel clock: the reference manuals' tables (RM0316, RM0351)
+// where they give one, and no value below the minimum clock for the speed.
+static_assert(hal::ip::i2c_v2_timing(8'000'000, 100'000) == 0x1042'0F13U);
+static_assert(hal::ip::i2c_v2_timing(8'000'000, 400'000) == 0x0031'0309U);
+static_assert(hal::ip::i2c_v2_timing(16'000'000, 100'000) == 0x3042'0F13U);
+static_assert(hal::ip::i2c_v2_timing(48'000'000, 100'000) == 0xB042'0F13U);
+static_assert(hal::ip::i2c_v2_timing(48'000'000, 400'000) >> 28U == 5); // RM0351: PRESC 5
+static_assert(hal::ip::i2c_v2_timing(4'000'000, 400'000) == 0);
+static_assert(hal::ip::i2c_v2_timing(170'000'000, 400'000) != 0);
+
 auto addr(auto reg) { return mock::address(mcu::i2c1, reg); }
 
 constexpr std::uint32_t txis = 1U << 1U, rxne = 1U << 2U, nackf = 1U << 4U,

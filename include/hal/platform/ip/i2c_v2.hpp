@@ -18,6 +18,7 @@
 #include <flow/flow.hpp>
 #include <stdx/ct_string.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -34,6 +35,47 @@ constexpr auto timingr = [] {
   }
 }();
 
+/// TIMINGR for an I2C v2 kernel clock: PRESC, SCLDEL, SDADEL, SCLH, SCLL
+/// (RM0316 26.4.10, "I2C timings"). The prescaler starts from a 250 ns
+/// (100 kHz) or 125 ns (400 kHz) step and shrinks until every field fits; the
+/// data hold (SDADEL) is at least tf - tAF(min) - 3 kernel clocks (analog
+/// filter on, DNF 0). At 8, 16 and 48 MHz it gives the reference manual's
+/// 100 kHz table values, at 8 MHz its 400 kHz one.
+/// @param f the kernel clock, Hz.
+/// @param speed 100'000 or 400'000.
+/// @return TIMINGR, or 0 when the clock is too slow for the speed.
+constexpr auto i2c_v2_timing(std::uint32_t f, std::uint32_t speed) -> std::uint32_t {
+  bool const fast = speed == 400'000;
+  // ns: SCL low and high, data setup (SCLDEL) and hold (SDADEL) aimed at; fall time, filter delays.
+  std::uint64_t const low = fast ? 1250 : 5000, high = fast ? 500 : 4000, setup = fast ? 500 : 1250,
+                      hold = fast ? 125 : 500, tf = 300, af_min = 50, af_max = 260;
+  // Times are compared as ns * f (a kernel clock is 1e9 there), to stay in integers.
+  std::uint64_t const clk = f, giga = 1'000'000'000;
+  if (4 * giga >= (low - af_max) * clk or giga >= high * clk) {
+    return 0; // the RM's minimum kernel clock for the speed
+  }
+  auto const ceil_div = [](std::uint64_t a, std::uint64_t b) { return (a + b - 1) / b; };
+  std::uint64_t const start = clk * (fast ? 125 : 250) / giga; // PRESC + 1 for the step
+  std::uint64_t const hold_min = tf * clk > af_min * clk + 3 * giga ? tf * clk - af_min * clk - 3 * giga : 0;
+  for (std::uint64_t p1 = std::clamp<std::uint64_t>(start, 1, 16); p1 >= 1; --p1) {
+    auto const steps = [&](std::uint64_t ns) { return ceil_div(ns * clk, p1 * giga); }; // rounded up
+    std::uint64_t const scll = steps(low) - 1, sclh = steps(high) - 1, scldel = steps(setup) - 1;
+    std::uint64_t const sdadel = std::max(steps(hold), ceil_div(hold_min, p1 * giga));
+    if (scll <= 255 and sclh <= 255 and scldel <= 15 and sdadel <= 15) {
+      return static_cast<std::uint32_t>((p1 - 1) << 28U | scldel << 20U | sdadel << 16U | sclh << 8U | scll);
+    }
+  }
+  return 0;
+}
+
+/// The kernel clock of an I2C v2 instance at reset: HSI 8 MHz where RCC has
+/// CFGR3.I2CxSW (F0, F3), else its APB clock (CCIPR I2CxSEL = 0 elsewhere).
+/// shortcut: the reset selection only, like usart_v1's bus_hz; read the
+/// CCIPR field when an app selects HSI16 or SYSCLK.
+template <auto G>
+constexpr std::uint32_t i2c_v2_kernel_hz =
+  detail::has_field<"rcc", "cfgr3", "i2c1sw", mcu::rcc> ? 8'000'000U : bus_hz<G>;
+
 /// @cond INTERNAL
 // The ISR steps, out of the class: instantiated once the bus type is complete.
 template <typename Bus>
@@ -47,7 +89,7 @@ void on_v2_er_irq_of() {
 /// @endcond
 
 /// I2C v2 (F0, F3, F7, L4, G4...): polled hal::i2c_bus; the hardware runs
-/// the bytes. Needs the I2C clock on HSI (8 MHz).
+/// the bytes. TIMINGR from the reset kernel clock (i2c_v2_kernel_hz).
 /// @tparam G the instance.
 /// @tparam C bus speed: 100 or 400 kHz.
 template <auto G, i2c_config C>
@@ -55,16 +97,11 @@ struct i2c_v2 : i2c_base {
   /// SCL target, Hz.
   static constexpr std::uint32_t speed = hz<C.speed>;
 
-  // shortcut: the F0/F3 reset kernel clock, HSI 8 MHz (RCC CFGR3.I2CxSW = 0),
-  // and the reference manual's TIMINGR values for it; other families clock
-  // I2C from PCLK or CCIPR: compute TIMINGR when one is used.
-  static_assert(detail::has_field<"rcc", "cfgr3", "i2c1sw", mcu::rcc>,
-                "hal: I2C v2 timing only for F0/F3 (HSI 8 MHz kernel clock)");
   static_assert(speed == 100'000 or speed == 400'000,
                 "hal: I2C v2 runs at 100 or 400 kHz");
-  /// TIMINGR from RM0316 table 148 (fI2CCLK = 8 MHz): PRESC, SCLDEL, SDADEL, SCLH, SCLL.
-  static constexpr std::uint32_t timingr =
-    speed == 400'000 ? 0x0031'0309U : 0x1042'0F13U;
+  /// TIMINGR for the kernel clock: PRESC, SCLDEL, SDADEL, SCLH, SCLL.
+  static constexpr std::uint32_t timingr = i2c_v2_timing(i2c_v2_kernel_hz<G>, speed);
+  static_assert(timingr != 0, "hal: no I2C v2 timing for this kernel clock (too slow for the speed?)");
 
   /// @cond INTERNAL
   // ISR

@@ -9,6 +9,7 @@
 /// rest dropped); add OAR2/10-bit when a protocol needs them.
 #include <hal/i2c.hpp>
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/i2c_v2.hpp>
 #include <hal/platform/interrupt.hpp>
 #include <hal/platform/rcc.hpp>
 
@@ -142,8 +143,8 @@ struct i2c_target_v2 : i2c_target_irqs<i2c_target_v2<G, Address, Handler, N>, G>
                                  stopf = 1U << 5, errors = 0x7U << 8; // BERR, ARLO, OVR
   /// CR1: PE, TXIE, RXIE, ADDRIE, NACKIE, STOPIE, ERRIE.
   static constexpr std::uint32_t cr1 = 1U | 1U << 1 | 1U << 2 | 1U << 3 | 1U << 4 | 1U << 5 | 1U << 7;
-  /// TIMINGR for 100 kHz at 8 MHz: a target uses its SDADEL/SCLDEL.
-  static constexpr std::uint32_t timingr = 0x1042'0F13U;
+  /// TIMINGR for 100 kHz: a target uses its SDADEL/SCLDEL.
+  static constexpr std::uint32_t timingr = i2c_v2_timing(i2c_v2_kernel_hz<G>, 100'000);
   using buffer = target_buffer<N>;
 
   /// Clock, TIMINGR, own address, interrupts, enable.

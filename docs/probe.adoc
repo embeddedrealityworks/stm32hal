@@ -1,0 +1,83 @@
+= M24 probe: one cross-compiled build per family
+
+`examples/probe.cpp` uses every M24 class through its hal concept, one class
+per `examples/probe_<class>.cpp`. Each family builds alone, layering an overlay
+that lists the instances on the part's cross file (run from `stm32hal`):
+
+----
+meson setup build-g4 --cross-file ../../cross/toolchain.txt \
+  --cross-file ../../cross/hosttest/stm32g474.ini --cross-file ../../cross/probe/g4.ini
+ninja -C build-g4 -j1 examples/probe.elf
+----
+
+Build one family at a time, with `-j1`. The machine these were measured on
+has 9.7 GiB. Before stm32's name index (`stm32/clock/tree.hpp`,
+`clock::index`) probe.cpp in one file took 5.9 GiB on F1 and was OOM-killed
+at 9.5 GiB on H5, and even split, H7, N6, U3 and U5 had files above 8 GiB:
+every `has_reg`/`has_field` probe (the RCC enable search alone makes ~100 per
+peripheral) instantiated groov's resolution over the whole group. The index
+answers those probes from one constexpr name table per group.
+
+== Peak memory per compile (GiB, clang 23, `-Os`)
+
+Measured 2026-12-09 with an 8 GiB address-space cap per step, after the name
+index. ✗: failed to compile (see below), so the figure is only up to the
+error. `-`: the part has no such instance in the overlay. main is probe.cpp:
+`cib::top`, the clock tree, the vector table, GPIO and the pin interrupt.
+Links stay below 0.7 GiB.
+
+[cols="1,1,1,1,1,1,1,1,1,1,1,1,1,1"]
+|===
+|Family |main |usart |spi |i2c |adc |dac |dma |tim |basic_tim |lptim |flash |pwr |Peak
+
+|f1 |2.1 |1.6 |1.7 |2.0 |1.9 |1.1 |1.5 |1.6 |1.5 |- |1.5 |1.6 |2.1
+|c0 |1.3 ✗ |1.0 ✗ |1.0 ✗ |1.0 ✗ |1.1 |- |1.0 ✗ |1.1 |- |- |1.0 |1.1 |1.3
+|f0 |1.5 |1.0 |1.1 |0.9 ✗ |0.9 |0.9 |0.9 |0.9 |0.9 |- |0.8 |0.9 |1.5
+|f2 |1.8 |1.2 |1.4 |1.7 |1.3 |1.1 |1.1 |1.2 |1.1 |- |1.0 |1.1 |1.8
+|f3 |2.5 |1.7 |1.9 |1.8 |1.9 |1.3 |1.7 |1.7 |1.7 |- |1.6 |1.7 |2.5
+|f4 |2.5 |1.7 |1.8 |2.1 |1.8 |- |1.7 |1.7 |- |- |1.6 |1.6 |2.5
+|f7 |1.9 |1.4 |1.5 |1.5 |1.5 |1.3 |1.3 |1.3 |1.3 |1.2 ✗ |1.2 |1.3 |1.9
+|g0 |1.7 |1.2 |1.4 |1.0 ✗ |1.2 |1.0 ✗ |1.1 |1.1 |1.1 |1.1 |1.0 |1.1 |1.7
+|g4 |2.0 |1.4 |1.6 |1.5 |1.7 |1.3 ✗ |1.4 |1.4 |1.4 |1.4 |1.2 |1.4 |2.0
+|gb |1.9 |1.4 |1.6 |1.5 |1.6 |1.2 ✗ |1.3 |1.3 |1.3 |1.3 |1.2 |1.3 |1.9
+|h5 |1.8 ✗ |1.8 |1.7 |1.9 |1.9 |1.5 ✗ |1.7 |1.7 |1.7 |1.7 |1.5 |1.5 |1.9
+|h7 |2.0 ✗ |1.9 |1.9 |2.0 |2.2 |1.7 ✗ |1.9 |1.9 |1.8 |1.8 |1.6 |1.6 |2.2
+|h7rs |1.9 ✗ |1.9 |1.8 |1.6 ✗ |2.0 |- |1.7 ✗ |1.8 |1.8 |- |1.6 |1.6 |2.0
+|l0 |1.1 ✗ |1.0 |1.1 |0.9 ✗ |1.0 |0.9 ✗ |1.0 |1.0 |1.0 |0.9 ✗ |0.9 |1.0 |1.1
+|l1 |1.3 ✗ |1.0 |1.2 |1.6 |1.0 ✗ |1.0 |1.0 |1.0 |1.0 |- |0.9 |1.0 |1.6
+|l4 |1.9 |1.3 |1.5 |1.4 |1.6 |1.2 ✗ |1.3 |1.3 |1.3 |1.3 |1.1 |1.3 |1.9
+|l5 |2.0 |1.6 |1.7 |1.7 |1.8 |1.4 ✗ |1.6 |1.5 |1.5 |1.5 |1.3 |1.5 |2.0
+|n6 |3.0 ✗ |3.1 |3.0 |3.2 |3.2 |- |2.4 ✗ |3.1 |3.0 |3.0 |- |2.3 |3.2
+|u0 |1.3 ✗ |1.2 ✗ |1.4 |1.1 ✗ |1.3 |1.0 ✗ |1.2 |1.2 |1.2 |1.2 |1.0 |1.2 |1.4
+|u3 |1.8 ✗ |1.6 ✗ |1.7 |1.9 |2.0 |1.6 ✗ |1.8 |1.7 |1.7 |1.7 |1.5 |1.7 |2.0
+|u5 |1.9 ✗ |1.7 ✗ |1.8 |1.9 |2.2 |1.6 ✗ |1.8 |1.8 |1.8 |1.8 |1.6 |1.8 |2.2
+|wb |1.8 |1.3 |1.5 |1.4 |1.6 |- |1.3 |1.3 |- |1.2 |1.1 |1.2 |1.8
+|wb0 |1.0 ✗ |0.8 ✗ |- |0.8 ✗ |1.0 |- |0.9 |0.9 |- |- |0.8 |0.8 |1.0
+|wba |1.6 ✗ |1.4 ✗ |1.5 |1.4 ✗ |1.5 |- |1.4 ✗ |1.5 |- |- |1.3 |1.5 |1.6
+|wl |1.8 |1.3 |1.5 |1.4 |1.3 |1.1 ✗ |1.3 |1.3 |- |1.2 |1.1 |1.2 |1.8
+|wl3 |1.1 ✗ |0.9 ✗ |0.9 ✗ |0.9 ✗ |1.1 |0.9 |1.0 |1.0 |- |- |0.9 |0.9 |1.1
+|===
+
+N6 (3.0-3.2 GiB) is the only family above 2.5 GiB; before the index the
+peaks were 5-8+ GiB on G0/G4/GB/H5/H7/H7R/S/N6/U0/U3/U5/WB/WL.
+
+== Builds and failures
+
+Link: F1, F2, F3, F4, WB. Every other family fails on one of these:
+
+. *`clock: no such register field`* (`stm32/clock/tree.hpp`, `w != 0`): the
+  peripheral clock enable from stm32's clock tree; DAC on G0, G4, GB, H5, H7,
+  L0, L4, L5, U0, U3, U5, WL; GPIO and USART on C0, H5, H7, H7R/S, L0, L1,
+  N6, U0, U3, U5, WB0x, WBA, WL3x.
+. *`hal: no RCC enable bit found`* (`rcc.hpp`): C0, F7 (LPTIM), H7R/S, L0
+  (LPTIM), L1, N6 (DMA), WB0x, WBA.
+. *IRQ names* (`interrupt.hpp`): I2C v2 `<i2c>_ev`/`_er` on C0, F0, G0,
+  H7R/S, L0, U0, WB0x, WBA, WL3x (these parts have one combined I2C IRQ);
+  SPI on C0 and WL3x.
+. *L1 ADC*: `adc_v1` wants a common block (prescaler) that L1's ADC has
+  under another name.
+. *U0/WL DAC*: `dac_v1` resolves a register the part's DAC lacks
+  (`invalid_t`).
+
+The I2C v2 clock source is fixed: `i2c_v2_timing()` computes TIMINGR from
+the kernel clock, so I2C builds on F7, G4, GB, H5, H7, L4, L5, U3, U5, WB, WL.
