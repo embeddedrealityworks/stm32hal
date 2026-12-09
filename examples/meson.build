@@ -18,6 +18,7 @@ probe_classes = {
   'FLASH': 'flash|flash_ctrl',
   'PWR': 'pwr|pwrc',
 }
+probe_srcs = ['probe.cpp']
 probe_args = ['-DPROBE_FLASH_KB=@0@'.format(meson.get_external_property('stm32_flash_kb'))]
 foreach cls, alts : probe_classes
   picked = ''
@@ -28,12 +29,14 @@ foreach cls, alts : probe_classes
   endforeach
   if picked != ''
     probe_args += '-DPROBE_' + cls + '=' + picked
+    probe_srcs += 'probe_' + cls.to_lower() + '.cpp'
   endif
 endforeach
 
+# name: [instances it needs, cpp_args, sources]
 examples = {
-  'empty': [[], []],
-  'probe': [[], probe_args],
+  'empty': [[], [], ['empty.cpp']],
+  'probe': [[], probe_args, probe_srcs],
 }
 
 foreach name, ex : examples
@@ -42,7 +45,7 @@ foreach name, ex : examples
     need_ok = need_ok and n in instances
   endforeach
   if need_ok
-    exe = executable(name, name + '.cpp', dependencies: stm32hal_dep, cpp_args: ex[1], name_suffix: 'elf')
+    exe = executable(name, ex[2], dependencies: stm32hal_dep, cpp_args: ex[1], name_suffix: 'elf')
     custom_target(name + '.bin',
       input: exe,
       output: name + '.bin',

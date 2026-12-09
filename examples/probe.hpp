@@ -1,0 +1,29 @@
+#pragma once
+
+// M24 probe: what the per-class files share. Each probe_<class>.cpp defines
+// probe_<class>(), and probe.cpp calls the ones meson built.
+#include <hal/units.hpp>
+
+namespace hal = erworks::hal;
+using namespace hal::units;
+
+// Keeps every result alive, so nothing is optimised away.
+inline bool volatile sink{};
+
+template <typename T> void init() {
+  if constexpr (requires { T::init(); }) {
+    (void)T::init();
+  }
+}
+
+void probe_usart();
+void probe_spi();
+void probe_i2c();
+void probe_adc();
+void probe_dac();
+void probe_dma();
+void probe_tim();
+void probe_basic_tim();
+void probe_lptim();
+void probe_flash();
+void probe_pwr();
