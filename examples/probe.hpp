@@ -31,3 +31,4 @@ void probe_can();
 void probe_usb();
 void probe_sd();
 void probe_qspi();
+void probe_fmc();
