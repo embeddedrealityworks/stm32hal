@@ -64,10 +64,12 @@ static_assert(fd::nominal(16'000'000, 500'000).brp == 1 and fd::nominal(16'000'0
 static_assert(fd::nominal(80'000'000, 500'000).brp == 2 and fd::nominal(80'000'000, 500'000).ts2 == 10);
 static_assert(fd::data(16'000'000, 2'000'000).brp == 1 and fd::data(16'000'000, 2'000'000).ts1 == 5);
 static_assert(fd::nominal(16'000'000, 300'001).brp == 0); // no exact divider
-// SRAMCAN: G4 0x4000A400, G0/C0 0x4000B400, H5/L5/U5 FDCAN1 + 0x800; 0x350 an instance.
-static_assert(fd::ram_of(0x4000'6800, 0x4000'6400, false) == 0x4000'A400 + 0x350);
-static_assert(fd::ram_of(0x4000'6400, 0x4000'6400, true) == 0x4000'B400);
-static_assert(fd::ram_of(0x4000'A400, 0x4000'A400, false) == 0x4000'AC00);
+// SRAMCAN by family and FDCAN1's address; unknown ones refused.
+static_assert(fd::sramcan("g4", 0x4000'6400) == 0x4000'A400 and fd::sramcan("g0", 0x4000'6400) == 0x4000'B400);
+static_assert(fd::sramcan("u5", 0x5000'A400) == 0x5000'AC00 and fd::sramcan("h7", 0x4000'A000) == 0x4000'AC00);
+static_assert(fd::sramcan("n6", 0x4000'A000) == 0 and fd::sramcan("h7", 0x4000'A400) == 0);
+// Instances one after the other in it.
+static_assert(fd_t::ram_at == fd_t::sramcan + fd_t::index * fd_t::ram_bytes);
 
 auto main() -> int {
   "init: timing, loopback, FD with bit rate switch, RAM cleared"_test = [] {
@@ -82,6 +84,12 @@ auto main() -> int {
     expect((cccr & (1U << 7U | 3U << 8U)) == (1U << 7U | 3U << 8U)); // TEST, FDOE, BRSE
     expect(reg<"test">() == 1U << 4U);                 // LBCK
     expect(ram_model::words[fd_t::ram() + 0x10] == 0U);
+    if constexpr (fd_t::configurable) { // H7: 8-element RX FIFO 0 and TX FIFO, 64-byte elements
+      auto const at = static_cast<std::uint32_t>(fd_t::ram_at - fd_t::sramcan);
+      expect(reg<"rxf0c">() == (8U << 16U | at));
+      expect(reg<"txbc">() == (8U << 24U | (at + 8 * 72)));
+      expect(reg<"rxesc">() == 7U and reg<"txesc">() == 7U);
+    }
   };
 
   "init times out when the bus never goes idle"_test = [] {

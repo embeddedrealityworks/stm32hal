@@ -72,7 +72,7 @@ endif
 # first instance the part has, as HOST_INSTANCE in the test.
 host_tests = {
   'can': ['can1|can', []],
-  'fdcan': ['fdcan1', ['c0', 'g0', 'g4', 'gb', 'h5', 'l5', 'u3', 'u5']], # fixed message RAM
+  'fdcan': ['fdcan1|fdcan', ['c0', 'g0', 'g4', 'gb', 'h5', 'l5', 'u3', 'u5', 'h7', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
   'adc': ['adc1', ['f1', 'f2', 'f4']],
   'adc_v3': ['adc2', ['f3']],
   'dac': ['dac', ['!wl33']],

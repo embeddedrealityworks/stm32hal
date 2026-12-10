@@ -1,8 +1,8 @@
 #pragma once
 
 /// @file
-/// FDCAN with the fixed message RAM layout (C0, G0, G4, H5, L5, U3, U5),
-/// polled, timeouts on hal::clock. Each instance has 212 words of message RAM
+/// FDCAN (C0, G0, G4, H5, L5, U3, U5 with the fixed message RAM layout; H7
+/// with the configurable one), polled, timeouts on hal::clock. Each instance has 212 words of message RAM
 /// at fixed offsets (RM0440 44.3.3): 28 11-bit and 8 29-bit filters, two
 /// receive FIFOs of 3, a TX event FIFO and 3 TX buffers, 72 bytes an element.
 /// No filters: every frame goes to RX FIFO 0 (RXGFC at reset). TX buffers as
@@ -76,21 +76,31 @@ namespace fdcan_detail {
     return d;
   }
 
-  /// The message RAM of the controller whose registers start at base: SRAMCAN
-  /// plus 0x350 bytes per instance before it (registers 0x400 apart).
-  /// shortcut: SRAMCAN by FDCAN1's address and the part's RCC, from the
-  /// reference manuals (G0/C0 0x4000B400, G4 0x4000A400, H5/L5/U3/U5 FDCAN1
-  /// + 0x800); read it from the part data when svd2groov carries it.
-  constexpr auto ram_of(std::uintptr_t base, std::uintptr_t fdcan1, bool apbenr) -> std::uintptr_t {
-    std::uintptr_t const sramcan = (fdcan1 & 0xFFFFU) == 0x6400U ? (apbenr ? fdcan1 + 0x5000U : fdcan1 + 0x4000U)
-                                                                 : fdcan1 + 0x800U;
-    return sramcan + (base - fdcan1) / 0x400U * 0x350U;
+  /// SRAMCAN, the message RAM, by family and FDCAN1's address (secure
+  /// aliases 0x5... as 0x4...); 0 where not known.
+  /// shortcut: from the reference manuals (G0/C0 0x4000B400, G4 0x4000A400,
+  /// H5/L5/U3/U5 0x4000AC00, H7 0x4000AC00); N6 and H7R/S not known. Read it
+  /// from the part data when svd2groov carries it.
+  constexpr auto sramcan(std::string_view family, std::uintptr_t fdcan1) -> std::uintptr_t {
+    std::uintptr_t const alias = fdcan1 & 0xF000'0000U;
+    switch (fdcan1 & 0x0FFF'FFFFU) {
+    case 0x0000'6400U:
+      return family == "g0" or family == "c0" ? alias | 0xB400U : family == "g4" or family == "gb" ? alias | 0xA400U : 0;
+    case 0x0000'A400U:
+      return family == "h5" or family == "l5" or family == "u3" or family == "u5" ? alias | 0xAC00U : 0;
+    case 0x0000'A000U:
+      return family == "h7" ? alias | 0xAC00U : 0; // FDCAN1/2 share it
+    default:
+      return 0;
+    }
   }
 } // namespace fdcan_detail
 /// @endcond
 
-/// FDCAN, fixed message RAM: send and receive of canfd_frame (FD on) or
-/// can_frame (classic), polled, every frame accepted into RX FIFO 0.
+/// FDCAN: send and receive of canfd_frame (FD on) or can_frame (classic),
+/// polled, every frame accepted into RX FIFO 0. The fixed message RAM
+/// layout, or on H7 the configurable one laid out the same way per
+/// instance: RX FIFO 0 and the TX FIFO, 8 elements each, 64 data bytes.
 /// @tparam G the instance (`mcu::fdcan1`).
 /// @tparam C bit rates and mode.
 /// @tparam Fd FD frames on (FDOE, BRSE); false: classic frames only.
@@ -105,6 +115,22 @@ struct fdcan_v1 {
   static constexpr std::uint32_t kernel_hz =
     pclk_reset or pclk_sel ? bus_hz<G> : fdcan_detail::hse_hz<stm32::clock::root_t<typename mcu::config::clocks::sysclk>>;
   static_assert(kernel_hz != 0, "hal: FDCAN runs from HSE on this part: clock the system from an HSE");
+
+  /// The message RAM layout is set in SIDFC, RXF0C, TXBC... (H7), not fixed.
+  static constexpr bool configurable = detail::has_reg<"fdcan", "sidfc", G>;
+  static constexpr std::uintptr_t elements  = configurable ? 8 : 3;          ///< RX FIFO 0, TX FIFO.
+  static constexpr std::uintptr_t element   = 72;                            ///< Bytes an RX or TX element.
+  static constexpr std::uintptr_t rx0_off   = configurable ? 0 : 0x0B0;      ///< RX FIFO 0.
+  static constexpr std::uintptr_t tx_off    = configurable ? elements * element : 0x278; ///< TX buffers.
+  static constexpr std::uintptr_t ram_bytes = configurable ? 2 * elements * element : 0x350; ///< One instance's.
+  /// The instance's registers, FDCAN1's, and the message RAM they share.
+  static constexpr std::uintptr_t base   = detail::reg_address<"fdcan", "crel">(G);
+  static constexpr std::uintptr_t index  = [] {
+    constexpr std::string_view n{decltype(G)::name};
+    return n.back() >= '1' and n.back() <= '9' ? static_cast<std::uintptr_t>(n.back() - '1') : 0U;
+  }();
+  static constexpr std::uintptr_t sramcan = fdcan_detail::sramcan(mcu::config::mcu_family, base - 0x400U * index);
+  static_assert(sramcan != 0, "hal: FDCAN message RAM address not known for this part (N6, H7R/S)");
 
   static constexpr auto nt = fdcan_detail::nominal(kernel_hz, hz<C.bitrate>); ///< Nominal timing.
   static constexpr auto dt = fdcan_detail::data(kernel_hz, hz<C.data_bitrate>); ///< Data phase timing.
@@ -125,6 +151,17 @@ struct fdcan_v1 {
       return r;
     }
     detail::set_reg<"fdcan", "cccr">(G, init_bit | cce);
+    if constexpr (configurable) {
+      // No filters (SIDFC, XIDFC 0); RX FIFO 0 and the TX FIFO, 8 elements of
+      // 64 data bytes, start addresses relative to the RAM (bits 15:2).
+      constexpr std::uint32_t at = ram_at - sramcan;
+      detail::set_reg<"fdcan", "sidfc">(G, 0);
+      detail::set_reg<"fdcan", "xidfc">(G, 0);
+      detail::set_reg<"fdcan", "rxf0c">(G, elements << 16U | ((at + rx0_off) & 0xFFFCU));
+      detail::set_reg<"fdcan", "txbc">(G, elements << 24U | ((at + tx_off) & 0xFFFCU)); // TFQS; FIFO mode
+      detail::set_reg<"fdcan", "rxesc">(G, 7U); // F0DS: 64 bytes
+      detail::set_reg<"fdcan", "txesc">(G, 7U); // TBDS: 64 bytes
+    }
     for (std::uintptr_t a = 0; a < ram_bytes; a += 4) { // undefined after reset
       Mem::store(ram() + a, 0);
     }
@@ -213,25 +250,15 @@ struct fdcan_v1 {
     });
   }
 
-  /// The instance's message RAM.
-  static auto ram() -> std::uintptr_t {
-    constexpr std::uintptr_t base = detail::reg_address<"fdcan", "crel">(G);
-    constexpr std::string_view name{decltype(G)::name};
-    constexpr std::uintptr_t index = name.back() >= '1' and name.back() <= '9'
-                                       ? static_cast<std::uintptr_t>(name.back() - '1') : 0;
-    return fdcan_detail::ram_of(base, base - 0x400U * index, pclk_reset);
-  }
-
-  static constexpr std::uintptr_t ram_bytes = 0x350; ///< One instance's message RAM.
-  static constexpr std::uintptr_t rx0_off   = 0x0B0; ///< RX FIFO 0.
-  static constexpr std::uintptr_t tx_off    = 0x278; ///< TX buffers.
-  static constexpr std::uintptr_t element   = 72;    ///< Bytes an RX or TX element.
+  /// The instance's part of the message RAM.
+  static constexpr std::uintptr_t ram_at = sramcan + index * ram_bytes;
+  static auto ram() -> std::uintptr_t { return ram_at; }
 
 private:
   static constexpr std::uint32_t init_bit = 1U << 0U, cce = 1U << 1U, mon = 1U << 5U, test = 1U << 7U,
                                  fdoe = 1U << 8U, brse = 1U << 9U;         // CCCR
   static constexpr std::uint32_t xtd = 1U << 30U, rtr = 1U << 29U;        // element word 0
-  static constexpr std::uint32_t tffl = 0x7U, tfqf = 1U << 21U;           // TXFQS
+  static constexpr std::uint32_t tfqf = 1U << 21U;                        // TXFQS
 
   static auto cccr() -> std::uint32_t { return detail::get_reg<"fdcan", "cccr">(G); }
 
@@ -258,7 +285,7 @@ private:
       }
       txfqs = detail::get_reg<"fdcan", "txfqs">(G);
     }
-    std::uint32_t const  put = (txfqs >> 16U) & 0x3U; // TFQPI
+    std::uint32_t const  put = (txfqs >> 16U) & (configurable ? 0x1FU : 0x3U); // TFQPI
     std::uintptr_t const a   = ram() + tx_off + put * element;
     Mem::store(a, w0);
     Mem::store(a + 4, w1);
@@ -286,13 +313,13 @@ private:
     using frame = decltype(read(0U, 0U, std::uintptr_t{}));
     auto const expired = clock{}.deadline(timeout);
     auto       rxf0s   = detail::get_reg<"fdcan", "rxf0s">(G);
-    while ((rxf0s & 0xFU) == 0) { // F0FL
+    while ((rxf0s & (configurable ? 0x7FU : 0xFU)) == 0) { // F0FL
       if (expired()) {
         return result<frame>{std::unexpected(Error::timeout)};
       }
       rxf0s = detail::get_reg<"fdcan", "rxf0s">(G);
     }
-    std::uint32_t const  get = (rxf0s >> 8U) & 0x3U; // F0GI
+    std::uint32_t const  get = (rxf0s >> 8U) & (configurable ? 0x3FU : 0x3U); // F0GI
     std::uintptr_t const a   = ram() + rx0_off + get * element;
     frame const          f   = read(Mem::load(a), Mem::load(a + 4), a + 8);
     detail::set_reg<"fdcan", "rxf0a">(G, get);
