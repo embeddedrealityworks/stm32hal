@@ -60,6 +60,9 @@ void run() {
 #ifdef PROBE_CAN
   probe_can();
 #endif
+#ifdef PROBE_USB
+  probe_usb();
+#endif
 }
 
 struct probe {
