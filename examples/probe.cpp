@@ -87,6 +87,9 @@ void run() {
 #ifdef PROBE_CEC
   probe_cec();
 #endif
+#ifdef PROBE_SPDIFRX
+  probe_spdifrx();
+#endif
 }
 
 struct probe {
