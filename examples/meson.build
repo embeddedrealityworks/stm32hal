@@ -24,6 +24,7 @@ probe_classes = {
   'FMC': 'fmc|fsmc',
   'ETH': 'ethernet_mac|eth',
   'SAI': 'sai1|sai',
+  'I3C': 'i3c1|i3c',
 }
 probe_srcs = ['probe.cpp']
 probe_args = ['-DPROBE_FLASH_KB=@0@'.format(meson.get_external_property('stm32_flash_kb'))]

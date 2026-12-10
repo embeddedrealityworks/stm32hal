@@ -78,6 +78,9 @@ void run() {
 #ifdef PROBE_SAI
   probe_sai();
 #endif
+#ifdef PROBE_I3C
+  probe_i3c();
+#endif
 }
 
 struct probe {
