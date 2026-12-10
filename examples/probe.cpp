@@ -81,6 +81,9 @@ void run() {
 #ifdef PROBE_I3C
   probe_i3c();
 #endif
+#ifdef PROBE_UCPD
+  probe_ucpd();
+#endif
 }
 
 struct probe {
