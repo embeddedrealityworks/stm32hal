@@ -33,3 +33,4 @@ void probe_sd();
 void probe_qspi();
 void probe_fmc();
 void probe_eth();
+void probe_sai();

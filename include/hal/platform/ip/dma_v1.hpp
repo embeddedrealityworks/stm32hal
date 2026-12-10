@@ -13,10 +13,32 @@
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 
+#include <irq_numbers.hpp> // generated from the part's irq_vector.cpp
+
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <string_view>
 
 namespace erworks::hal {
+
+namespace detail {
+  /// The part's vector table has Name exactly.
+  template <stdx::ct_string Name>
+  constexpr bool has_exact_irq =
+    std::ranges::any_of(device_irqs, [](irq_entry const &e) { return e.name == std::string_view{Name}; });
+
+  /// The first of First, More... that the vector table has exactly, else First
+  /// (find_irq's fallbacks would take a neighbouring channel's vector).
+  template <stdx::ct_string First, stdx::ct_string... More>
+  constexpr auto exact_irq() {
+    if constexpr (has_exact_irq<First> or not (has_exact_irq<More> or ...)) {
+      return First;
+    } else {
+      return exact_irq<More...>();
+    }
+  }
+} // namespace detail
 
 /// Transfer direction, seen from memory.
 enum class DmaDir : std::uint8_t { to_memory, to_peripheral };
@@ -67,20 +89,50 @@ struct dma_v1 {
   template <unsigned Size>
   static void start(DmaDir dir, std::uint32_t periph, void const *mem,
                     std::uint16_t n) {
-    static_assert(Size == 1 or Size == 2 or Size == 4);
-    constexpr std::uint32_t size = Size / 2; // 0, 1, 2
-    detail::set_reg<"dma", ccr>(G, 0); // the others are writable only when off
-    detail::set_reg<"dma", "ifcr">(G, 0xFU << shift);
-    detail::set_reg<"dma", cpar>(G, periph);
-    detail::set_reg<"dma", cmar>(
-      G, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(mem)));
-    detail::set_reg<"dma", cndtr>(G, n);
-    // The buffer is in memory before the channel reads it.
-    std::atomic_signal_fence(std::memory_order_seq_cst);
-    auto const to_p = dir == DmaDir::to_peripheral ? 1U : 0U;
-    detail::set_reg<"dma", ccr>(G, size << 10U | size << 8U | 1U << 7U |
-                                     to_p << 4U | 1U);
+    program(periph, mem, n);
+    detail::set_reg<"dma", ccr>(G, start_bits<Size>(dir));
   }
+
+  /// Starts moving n items round and round between periph and mem until
+  /// stop(), raising the channel's interrupt at the half (HTIF) and the end
+  /// (TCIF) of mem; take_half() says which.
+  /// @tparam Size bytes per item: 1, 2 or 4.
+  /// @param n items in the whole buffer, even, 2 to 65534.
+  template <unsigned Size>
+  static void start_circular(DmaDir dir, std::uint32_t periph, void const *mem, std::uint16_t n) {
+    program(periph, mem, n);
+    detail::set_reg<"dma", ccr>(G, start_bits<Size>(dir) | 1U << 5U | 1U << 2U | 1U << 1U); // CIRC, HTIE, TCIE
+  }
+
+  /// The half of a circular buffer the channel has just finished, from its
+  /// interrupt: 0 (HTIF), 1 (TCIF) or -1 (neither); clears the flag. A
+  /// transfer error (TEIF) stops the channel and gives -1.
+  static auto take_half() -> int {
+    auto const isr = detail::get_reg<"dma", "isr">(G) >> shift;
+    if ((isr & 8U) != 0) {
+      stop();
+      return -1;
+    }
+    // Both set: the irq ran late; the second half (TCIF) is the newer one.
+    if ((isr & 2U) != 0) {
+      detail::set_reg<"dma", "ifcr">(G, 6U << shift);
+      return 1;
+    }
+    if ((isr & 4U) != 0) {
+      detail::set_reg<"dma", "ifcr">(G, 4U << shift);
+      return 0;
+    }
+    return -1;
+  }
+
+  /// Whether the channel is on.
+  static auto running() -> bool { return (detail::get_reg<"dma", ccr>(G) & 1U) != 0; }
+
+  /// The channel's interrupt name, as the part's vector table spells it
+  /// ("dma1_ch1", "dma1_channel1", "bdma_channel0").
+  static constexpr auto irq_name =
+    detail::exact_irq<stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_channel"} + detail::num<N>,
+                      stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_ch"} + detail::num<N>>();
 
   /// Until the last item has moved; then the channel is off.
   /// @param timeout for the rest of the transfer.
@@ -112,6 +164,25 @@ struct dma_v1 {
   }
 
 private:
+  /// Off, flags cleared, addresses and count set.
+  static void program(std::uint32_t periph, void const *mem, std::uint16_t n) {
+    detail::set_reg<"dma", ccr>(G, 0); // the others are writable only when off
+    detail::set_reg<"dma", "ifcr">(G, 0xFU << shift);
+    detail::set_reg<"dma", cpar>(G, periph);
+    detail::set_reg<"dma", cmar>(G, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(mem)));
+    detail::set_reg<"dma", cndtr>(G, n);
+    // The buffer is in memory before the channel reads it.
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+  }
+
+  /// CCR for start(): sizes, MINC, DIR, EN.
+  template <unsigned Size>
+  static constexpr auto start_bits(DmaDir dir) -> std::uint32_t {
+    static_assert(Size == 1 or Size == 2 or Size == 4);
+    constexpr std::uint32_t size = Size / 2; // 0, 1, 2
+    return size << 10U | size << 8U | 1U << 7U | (dir == DmaDir::to_peripheral ? 1U << 4U : 0U) | 1U;
+  }
+
   static auto stop(Error e) -> result<> {
     stop();
     return std::unexpected(e);

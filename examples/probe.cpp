@@ -75,6 +75,9 @@ void run() {
 #ifdef PROBE_ETH
   probe_eth();
 #endif
+#ifdef PROBE_SAI
+  probe_sai();
+#endif
 }
 
 struct probe {

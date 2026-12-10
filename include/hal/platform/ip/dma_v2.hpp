@@ -50,9 +50,10 @@ struct dma_v2 {
   /// @param periph the peripheral register's bus address (detail::reg_address).
   /// @param mem the buffer; it must outlive the transfer.
   /// @param n items, 1 to 65535.
+  /// @param extra more CR bits (start_circular's).
   template <unsigned Size>
   static void start(DmaDir dir, std::uint32_t periph, void const *mem,
-                    std::uint16_t n) {
+                    std::uint16_t n, std::uint32_t extra = 0) {
     static_assert(Size == 1 or Size == 2 or Size == 4);
     constexpr std::uint32_t size = Size / 2;
     detail::set_reg<"dma", cr>(G, 0);
@@ -67,7 +68,7 @@ struct dma_v2 {
     std::atomic_signal_fence(std::memory_order_seq_cst);
     auto const to_p = dir == DmaDir::to_peripheral ? 1U : 0U;
     detail::set_reg<"dma", cr>(G, (chsel ? Ch : 0U) << 25U | size << 13U | size << 11U |
-                                    1U << 10U | to_p << 6U | 1U);
+                                    1U << 10U | to_p << 6U | extra | 1U);
   }
 
   /// Starts moving n items round and round between periph and mem until
@@ -81,10 +82,8 @@ struct dma_v2 {
   template <unsigned Size>
   static void start_circular(DmaDir dir, std::uint32_t periph, void const *mem,
                              std::uint16_t n) {
-    start<Size>(dir, periph, mem, n);
-    // CIRC, TCIE, HTIE on top of start()'s; EN stays set.
-    detail::set_reg<"dma", cr>(G, detail::get_reg<"dma", cr>(G) | 1U << 8U |
-                                    1U << 4U | 1U << 3U);
+    // CIRC (writable only while EN is 0, so in the one write), TCIE, HTIE.
+    start<Size>(dir, periph, mem, n, 1U << 8U | 1U << 4U | 1U << 3U);
   }
 
   /// The half of a circular buffer the stream has just finished, from its
@@ -112,9 +111,12 @@ struct dma_v2 {
   /// Whether the stream is moving.
   static auto running() -> bool { return detail::get<"dma", cr, "en">(G) != 0; }
 
-  /// The stream's interrupt name, as the part's vector table spells it ("dma1_stream4").
+  /// The stream's interrupt name, as the part's vector table spells it
+  /// ("dma1_stream4"; H7 "dma_str0" for DMA1, "dma2_str0").
   static constexpr auto irq_name =
-    stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_stream"} + detail::num<N>;
+    detail::exact_irq<stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_stream"} + detail::num<N>,
+                      stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_str"} + detail::num<N>,
+                      stdx::ct_string{"dma_str"} + detail::num<N>>();
 
   /// Until the last item has moved; then the stream is off. FEIF and DMEIF
   /// are not errors in direct mode: the stream goes on.

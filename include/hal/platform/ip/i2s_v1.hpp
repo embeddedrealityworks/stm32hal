@@ -84,7 +84,8 @@ namespace detail {
   }
 
   /// The PLLI2S input: the main PLL's source over PLLM.
-  template <typename Clocks>
+  /// @tparam G the instance, so the check waits for a port to be used.
+  template <typename Clocks, auto G>
   consteval auto plli2s_input() -> std::uint32_t {
     using S = typename Clocks::sysclk;
     static_assert(clk::is_pll<S>, "hal: I2S needs SYSCLK from the PLL (PLLI2S shares its input)");
@@ -93,7 +94,7 @@ namespace detail {
   }
 
   /// PLLM, for the parts with their own PLLI2SM in PLLI2SCFGR[5:0].
-  template <typename Clocks>
+  template <typename Clocks, auto G>
   consteval auto pll_m() -> std::uint32_t {
     return clk::pll_traits<typename Clocks::sysclk>::template get<clk::m, 16>;
   }
@@ -125,7 +126,7 @@ struct i2s_out_v1 {
   static constexpr bool wide = C.bits > 16; ///< 32-bit channels, samples as two halfwords.
   /// The clock settings for C.rate.
   static constexpr detail::i2s_clock clock = detail::i2s_divider(
-    detail::plli2s_input<mcu::config::clocks>(), hz<C.rate>, C.mclk ? 256 : wide ? 64 : 32);
+    detail::plli2s_input<mcu::config::clocks, G>(), hz<C.rate>, C.mclk ? 256 : wide ? 64 : 32);
   static_assert(clock.hz != 0 and
                   (clock.hz > hz<C.rate> ? clock.hz - hz<C.rate> : hz<C.rate> - clock.hz) * 1000 <=
                     hz<C.rate>,
@@ -144,7 +145,7 @@ struct i2s_out_v1 {
     // Written whole: bits 5:0 are PLLI2SM on the parts that have it (F411,
     // F446; the SVD calls them reserved), reserved on the others.
     detail::set_reg<"rcc", "plli2scfgr">(
-      mcu::rcc, clock.r << 28U | clock.n << 6U | detail::pll_m<mcu::config::clocks>());
+      mcu::rcc, clock.r << 28U | clock.n << 6U | detail::pll_m<mcu::config::clocks, G>());
     detail::set<"rcc", "cr">(mcu::rcc, detail::value<"plli2son">{1});
     static_cast<void>(detail::poll(
       [] -> result<bool> { return detail::get<"rcc", "cr", "plli2srdy">(mcu::rcc) != 0; }));

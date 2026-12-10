@@ -23,6 +23,7 @@ probe_classes = {
   'QSPI': 'quadspi|octospi1|octospi|xspi1|hspi1',
   'FMC': 'fmc|fsmc',
   'ETH': 'ethernet_mac|eth',
+  'SAI': 'sai1|sai',
 }
 probe_srcs = ['probe.cpp']
 probe_args = ['-DPROBE_FLASH_KB=@0@'.format(meson.get_external_property('stm32_flash_kb'))]
