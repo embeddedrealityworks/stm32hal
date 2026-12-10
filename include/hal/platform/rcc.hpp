@@ -58,7 +58,7 @@ namespace detail {
   /// The enable bit's candidate names, tried in order K = 0 to 3: <name>en;
   /// a family's spelling (F1: GPIO ports iop<x>en, the single CAN canen; F3:
   /// ADC pairs adc12en/adc34en, usb_fs usben, quadspi qspien, octospi1 ospi1en, otg_hs otghsen, H7's otg1_hs usb1otghsen,
-  /// syscfg_comp_opamp syscfgen;
+  /// syscfg_comp_opamp syscfgen; hdmi_cec cecen (F446: cec);
   /// dac1en for dac; H5: fdcan12en, usbfsen; F7: lptmi1en); a second one
   /// (L1: gpiop<x>en; H503: dac12en; an unnumbered name numbered 1: C0's dma
   /// is dma1en, U3's usb usb1en; H5/U5 otg_fs otgen,
@@ -122,6 +122,10 @@ namespace detail {
     } else if constexpr (K == 1 and (n == "octospi1" or n == "octospi2")) {
       char const s[] = {'o', 's', 'p', 'i', n[7], 'e', 'n', 0};
       return stdx::ct_string<8>{s, 7}; // L4+, L5, H7 ospi1en
+    } else if constexpr (K == 1 and n == "hdmi_cec") {
+      return stdx::ct_string{"cecen"}; // F446, G0
+    } else if constexpr (K == 2 and n == "hdmi_cec") {
+      return stdx::ct_string{"cec"}; // F446's SVD spelling
     } else if constexpr (K == 1 and n == "lptim1") {
       return stdx::ct_string{"lptmi1en"}; // F7's SVD spelling
     } else if constexpr (K == 2 and n.find_last_not_of("0123456789") == n.size() - 1) {

@@ -36,3 +36,4 @@ void probe_eth();
 void probe_sai();
 void probe_i3c();
 void probe_ucpd();
+void probe_cec();
