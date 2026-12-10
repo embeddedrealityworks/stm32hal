@@ -17,7 +17,7 @@ namespace detail {
       return ip::usb_fs_v1<G>{};
     } else if constexpr (has_reg<"usb", "chep0r", G>) {
       return ip::usb_drd_v1<G>{};
-    } else if constexpr (has_reg<"otg", "fs_grxfsiz", G>) {
+    } else if constexpr (ip::otg_detail::core<G>() != 0) {
       return ip::otg_fs_v1<G>{};
     } else {
       static_assert(group<G>, "hal: USB not in the stm32 peripherals option");
@@ -27,9 +27,10 @@ namespace detail {
 } // namespace detail
 
 /// The USB device controller: ip::usb_fs_v1 (F1, F3), ip::usb_drd_v1 (C0,
-/// G0, H5, U0, U3) or ip::otg_fs_v1 (F2, F4: OTG FS as a device).
+/// G0, H5, U0, U3) or ip::otg_fs_v1 (an OTG FS or HS core as a full-speed device).
 /// @tparam G the instance (`mcu::usb` on F1, `mcu::usb_fs` on F3,
-/// `mcu::otg_fs_global` on F4).
+/// `mcu::otg_fs_global` / `mcu::otg_hs_global` on F2/F4/F7,
+/// `mcu::otg1_hs_global` on H7, `mcu::otg_fs` on H5/U5).
 template <auto G>
 struct usb : decltype(detail::select_usb<G>()) {};
 

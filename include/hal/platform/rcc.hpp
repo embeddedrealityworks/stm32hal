@@ -57,10 +57,12 @@ namespace detail {
 
   /// The enable bit's candidate names, tried in order K = 0 to 3: <name>en;
   /// a family's spelling (F1: GPIO ports iop<x>en, the single CAN canen; F3:
-  /// ADC pairs adc12en/adc34en, usb_fs usben, syscfg_comp_opamp syscfgen;
+  /// ADC pairs adc12en/adc34en, usb_fs usben, otg_hs otghsen, H7's otg1_hs usb1otghsen,
+  /// syscfg_comp_opamp syscfgen;
   /// dac1en for dac; H5: fdcan12en, usbfsen; F7: lptmi1en); a second one
   /// (L1: gpiop<x>en; H503: dac12en; an unnumbered name numbered 1: C0's dma
-  /// is dma1en, U3's usb usb1en); the name without its number (L4's adc1 is
+  /// is dma1en, U3's usb usb1en; H5/U5 otg_fs otgen,
+  /// H72x otg1_hs usb1otgen); the name without its number (L4's adc1 is
   /// adcen). A K with no spelling repeats <name>en.
   template <stdx::ct_string Name, int K>
   constexpr auto enable_name = [] {
@@ -85,6 +87,16 @@ namespace detail {
       return stdx::ct_string{"usben"};
     } else if constexpr (K == 1 and n.starts_with("otg_fs")) {
       return stdx::ct_string{"otgfsen"};
+    } else if constexpr (K == 2 and n.starts_with("otg_fs")) {
+      return stdx::ct_string{"otgen"}; // H5, U5
+    } else if constexpr (K == 1 and n.starts_with("otg_hs")) {
+      return stdx::ct_string{"otghsen"};
+    } else if constexpr (K == 1 and (n.starts_with("otg1_hs") or n.starts_with("otg2_hs"))) {
+      char const s[] = {'u', 's', 'b', n[3], 'o', 't', 'g', 'h', 's', 'e', 'n', 0};
+      return stdx::ct_string<12>{s, 11}; // H7 usb1otghsen, usb2otghsen
+    } else if constexpr (K == 2 and (n.starts_with("otg1_hs") or n.starts_with("otg2_hs"))) {
+      char const s[] = {'u', 's', 'b', n[3], 'o', 't', 'g', 'e', 'n', 0};
+      return stdx::ct_string<10>{s, 9}; // H72x/H73x usb1otgen
     } else if constexpr (K == 1 and n.starts_with("syscfg_")) {
       return stdx::ct_string{"syscfgen"};
     } else if constexpr (K == 1 and n == "dac") {

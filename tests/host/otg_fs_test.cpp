@@ -60,9 +60,12 @@ struct model {
     mem[a] = v;
   }
 };
-using usb = hal::ip::otg_fs_v1<mcu::otg_fs_global, model>;
+using usb = hal::ip::otg_fs_v1<mcu::HOST_INSTANCE, model>;
 static_assert(hal::usb_controller<usb>);
-static_assert(std::is_base_of_v<hal::ip::otg_fs_v1<mcu::otg_fs_global>, hal::usb<mcu::otg_fs_global>>);
+static_assert(std::is_base_of_v<hal::ip::otg_fs_v1<mcu::HOST_INSTANCE>, hal::usb<mcu::HOST_INSTANCE>>);
+static_assert(hal::ip::otg_detail::hs_phy_only("f7", "f723", "otg_hs_global"));
+static_assert(not hal::ip::otg_detail::hs_phy_only("f7", "f746", "otg_hs_global"));
+static_assert(not hal::ip::otg_detail::hs_phy_only("u5", "u5a5", "otg_fs"));
 
 auto r(std::uintptr_t off) -> std::uint32_t & { return mem[base + off]; }
 void fresh() {
@@ -72,7 +75,7 @@ void fresh() {
   rx_status.clear();
   tx_words.clear();
   stores.clear();
-  base = erworks::hal::detail::reg_address<"otg", "fs_gotgctl">(mcu::otg_fs_global);
+  base = usb::core;
   r(0x010) = 1U << 31; // AHBIDL
 }
 // One RX FIFO entry: endpoint, bytes, packet status.
@@ -94,7 +97,11 @@ auto main() -> int {
     done = true;
     ticker.join();
     expect(r(0x00C) == (1U << 30 | 6U << 10 | 1U << 6));
-    expect(r(0x038) == (1U << 16 | 1U << 21));
+    if constexpr (usb::vbden) { // no VBUS sensing: B-valid overridden
+      expect(r(0x038) == 1U << 16 and r(0x000) == (1U << 6 | 1U << 7));
+    } else {
+      expect(r(0x038) == (1U << 16 | 1U << 21));
+    }
     expect(r(0x024) == 128U and r(0x028) == (16U << 16 | 128U));
     expect(r(0x104) == (48U << 16 | 144U) and r(0x10C) == (48U << 16 | 240U)); // ends at 288 of 320 words
     expect(r(0x804) == 2U and r(0x800) == 3U);

@@ -1,18 +1,25 @@
 #pragma once
 
 /// @file
-/// USB OTG FS core (F2, F4, F7, L4...) as a full-speed device: a polled
-/// hal::usb_controller. Pins PA11/PA12 alternate function 10; no VBUS
-/// sensing (PA9 free). Its registers sit at fixed offsets from the global
-/// block, reached through Mem (the chip's memory, or a model in tests).
+/// USB OTG core (OTG FS on F2, F4, F7, L4, H5, U5; OTG HS on F2, F4, F7,
+/// H7 through its embedded full-speed PHY) as a full-speed device: a polled
+/// hal::usb_controller. Pins PA11/PA12 (OTG HS on F2/F4/F7: PB14/PB15)
+/// alternate function 10 or 12; no VBUS sensing (PA9 free). Its registers
+/// sit at fixed offsets from the global block, reached through Mem (the
+/// chip's memory, or a model in tests).
+///
+/// The application provides the 48 MHz clock and, where the chip has one,
+/// the USB supply (L4/U5 PWR USV, H7 PWR USB33DEN).
 ///
 /// Received packets come through one shared RX FIFO that must be emptied
 /// as they arrive: poll() copies each into its endpoint's buffer and reports
 /// it; read() hands it over and re-arms the endpoint, which NAKs until then.
 ///
-/// FIFO RAM (320 words): RX 128, EP0 TX 16, EP1-3 TX 48 each.
+/// FIFO RAM (320 words: the smallest core's): RX 128, EP0 TX 16, EP1-3 TX 48 each.
 /// shortcut: 4 endpoints of up to 64 bytes, one packet per write(); no
-/// isochronous, no OTG roles (SRP/HNP), no low-power clock gating.
+/// isochronous, no OTG roles (SRP/HNP), no low-power clock gating. The integrated HS PHYs
+/// (F723/F730/F733 and U59x/U5Ax OTG HS; H5 OTG HS, H7R/S, N6) are refused:
+/// they need PHY setup, not done. F722/F732 OTG HS is taken to have the FS PHY.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/mapped_words.hpp>
 #include <hal/platform/rcc.hpp>
@@ -24,14 +31,56 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace erworks::hal::ip {
+
+/// @cond INTERNAL
+namespace otg_detail {
+  /// GOTGCTL's address: the register prefix differs by layout (`fs_`,
+  /// `otg_hs_`, `otg_fs_`, `otg_`, none); 0 when G is no OTG global block.
+  template <auto G>
+  constexpr auto core() -> std::uintptr_t {
+    if constexpr (detail::has_reg<"otg", "fs_gotgctl", G>) {
+      return detail::reg_address<"otg", "fs_gotgctl">(G);
+    } else if constexpr (detail::has_reg<"otg", "otg_hs_gotgctl", G>) {
+      return detail::reg_address<"otg", "otg_hs_gotgctl">(G);
+    } else if constexpr (detail::has_reg<"otg", "otg_fs_gotgctl", G>) {
+      return detail::reg_address<"otg", "otg_fs_gotgctl">(G);
+    } else if constexpr (detail::has_reg<"otg", "otg_gotgctl", G>) {
+      return detail::reg_address<"otg", "otg_gotgctl">(G);
+    } else if constexpr (detail::has_reg<"otg", "gotgctl", G>) {
+      return detail::reg_address<"otg", "gotgctl">(G);
+    } else {
+      return 0;
+    }
+  }
+  /// A GCCFG field, under any prefix.
+  template <stdx::ct_string F, auto G>
+  constexpr bool gccfg_has = detail::has_field<"otg", "fs_gccfg", F, G> or detail::has_field<"otg", "otg_hs_gccfg", F, G> or
+                             detail::has_field<"otg", "otg_fs_gccfg", F, G> or detail::has_field<"otg", "otg_gccfg", F, G> or
+                             detail::has_field<"otg", "gccfg", F, G>;
+  /// The HS instances wired only to an integrated HS PHY.
+  constexpr auto hs_phy_only(std::string_view family, std::string_view line, std::string_view name) -> bool {
+    return name.find("hs") != std::string_view::npos and
+           (line == "f723" or line == "f730" or line == "f733" or family == "u5");
+  }
+} // namespace otg_detail
+/// @endcond
 
 /// USB OTG FS as a device.
 /// @tparam G the global block (`mcu::otg_fs_global`).
 /// @tparam Mem word access (mapped_words on the chip).
 template <auto G, typename Mem = mapped_words>
 struct otg_fs_v1 {
+  static constexpr std::uintptr_t core = otg_detail::core<G>(); ///< GOTGCTL, the registers' base.
+  static_assert(core != 0, "hal: not an OTG global block");
+  static_assert(otg_detail::gccfg_has<"pwrdwn", G> and
+                  not otg_detail::hs_phy_only(mcu::config::mcu_family, mcu::config::mcu_line,
+                                              std::string_view{decltype(G)::name}),
+                "hal: OTG with an integrated HS PHY: PHY setup not done");
+  /// Newer cores: GCCFG.VBDEN turns VBUS sensing on; B-valid is overridden instead.
+  static constexpr bool vbden = otg_detail::gccfg_has<"vbden", G>;
   /// Register offsets.
   static constexpr std::uintptr_t gusbcfg = 0x00C, grstctl = 0x010, gintsts = 0x014, grxstsp = 0x020,
                                   grxfsiz = 0x024, dieptxf0 = 0x028, gccfg = 0x038, dieptxf1 = 0x104,
@@ -62,7 +111,12 @@ struct otg_fs_v1 {
     wait_clear(grstctl, 1U, 0);
     wr(gusbcfg, 1U << 30 | 6U << 10 | 1U << 6); // FDMOD, TRDT 6 (AHB over 32 MHz), PHYSEL
     clock{}.delay(25 * mp_units::si::milli<mp_units::si::second>); // force mode takes 25 ms
-    wr(gccfg, 1U << 16 | 1U << 21);    // PWRDWN off (transceiver on), NOVBUSSENS
+    if constexpr (vbden) {
+      wr(gccfg, 1U << 16);                       // PWRDWN off (transceiver on), VBDEN off
+      wr(0, rd(0) | 1U << 6 | 1U << 7);          // GOTGCTL BVALOEN, BVALOVAL
+    } else {
+      wr(gccfg, 1U << 16 | 1U << 21);            // PWRDWN off, NOVBUSSENS
+    }
     wr(pcgcctl, 0);
     wr(dcfg, 3U);                     // full speed
     wr(dctl, 1U << 1);                // SDIS: disconnected
@@ -200,9 +254,8 @@ private:
   static inline std::array<std::size_t, endpoints>                         rx_len{};
   static inline std::array<std::uint16_t, endpoints>                       mps{64, 64, 64, 64};
 
-  static auto base() -> std::uintptr_t { return detail::reg_address<"otg", "fs_gotgctl">(G); }
-  static auto rd(std::uintptr_t off) -> std::uint32_t { return Mem::load(base() + off); }
-  static void wr(std::uintptr_t off, std::uint32_t v) { Mem::store(base() + off, v); }
+  static auto rd(std::uintptr_t off) -> std::uint32_t { return Mem::load(core + off); }
+  static void wr(std::uintptr_t off, std::uint32_t v) { Mem::store(core + off, v); }
 
   // Bits set to wait while (set), or clear to wait for (clear); a stuck
   // core gives up after a while rather than hang init().
