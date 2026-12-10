@@ -90,6 +90,9 @@ void run() {
 #ifdef PROBE_SPDIFRX
   probe_spdifrx();
 #endif
+#ifdef PROBE_SWPMI
+  probe_swpmi();
+#endif
 }
 
 struct probe {
