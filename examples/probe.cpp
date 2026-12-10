@@ -72,6 +72,9 @@ void run() {
 #ifdef PROBE_FMC
   probe_fmc();
 #endif
+#ifdef PROBE_ETH
+  probe_eth();
+#endif
 }
 
 struct probe {

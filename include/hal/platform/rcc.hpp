@@ -111,6 +111,10 @@ namespace detail {
       return stdx::ct_string{"adcdigen"}; // WB0x/WL3x; adc_v4 sets ADCANAEN too
     } else if constexpr (K == 1 and n == "usb") {
       return stdx::ct_string{"usbfsen"};
+    } else if constexpr (K == 1 and (n == "ethernet_mac" or n == "eth")) {
+      return stdx::ct_string{"ethmacen"}; // F1, F2, F4, F7
+    } else if constexpr (K == 2 and (n == "ethernet_mac" or n == "eth")) {
+      return stdx::ct_string{"eth1macen"}; // H7 (H5's eth: ethen)
     } else if constexpr (K == 1 and n == "fmc") {
       return stdx::ct_string{"fsmcen"}; // U5
     } else if constexpr (K == 1 and n == "quadspi") {

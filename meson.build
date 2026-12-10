@@ -104,6 +104,7 @@ host_tests = {
   'sd': ['sdio|sdmmc1|sdmmc', []],
   'qspi': ['quadspi|octospi1|octospi|xspi1|hspi1', []],
   'fmc': ['fmc|fsmc', ['!n6']],
+  'eth': ['ethernet_mac|eth', ['!n6']],
   'flash_pecr': ['flash', ['l0', 'l1']],
   'flash_words': ['flash', ['h5', 'h7', '!h7r3', '!h7r7', '!h7s3', '!h7s7']], # H7R/S in families_test
   'flash_v2': ['flash', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'u5', 'wb', 'wba', 'wl']],
