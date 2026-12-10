@@ -29,3 +29,4 @@ void probe_flash();
 void probe_pwr();
 void probe_can();
 void probe_usb();
+void probe_sd();

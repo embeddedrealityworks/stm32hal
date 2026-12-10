@@ -1,4 +1,4 @@
-// SDIO against a model of an SD card behind its registers: each CMD store
+// SDIO/SDMMC (v1 or v2 encoding, by the part) against a model of an SD card behind its registers: each CMD store
 // answers at once; data blocks flow through the FIFO word by word. A
 // thread ticks the host's milliseconds in real time, so waits end.
 #include <hal/platform/sd.hpp>
@@ -27,7 +27,7 @@ namespace {
 struct card {
   bool                       present = true, v2 = true, sdhc = true, write_protect = false, bad_crc = false;
   int                        busy_polls = 2; // ACMD41 answers busy this often
-  std::vector<std::uint32_t> cmds, args;
+  std::vector<std::uint32_t> cmds, args, raw; // raw: CMD register values
   std::deque<std::uint32_t>  rx;           // words for the host to read
   std::vector<std::uint32_t> tx;           // words the host wrote
   std::uint32_t              last_cmd = 0;
@@ -35,7 +35,7 @@ struct card {
 card                                    c;
 std::map<std::uintptr_t, std::uint32_t> mem;
 std::uintptr_t                          base = 0;
-using sd                                = hal::ip::sdio_v1<mcu::sdio, ::model>;
+using sd                                = hal::ip::sdio_v1<mcu::HOST_INSTANCE, ::model, 48'000'000>;
 constexpr std::uint32_t data_words      = 128;
 
 auto r(std::uintptr_t off) -> std::uint32_t & { return mem[base + off]; }
@@ -89,12 +89,12 @@ struct model {
       auto const v = c.rx.front();
       c.rx.pop_front();
       if (c.rx.empty()) {
-        r(sd::sta) = (r(sd::sta) & ~sd::rxdavl) | (c.bad_crc ? sd::dcrcfail : sd::dataend);
+        r(sd::sta) |= c.bad_crc ? sd::dcrcfail : sd::dataend;
       }
       return v;
     }
-    if (off == sd::sta and not c.rx.empty()) {
-      r(sd::sta) |= sd::rxdavl;
+    if (off == sd::sta) {
+      r(sd::sta) = c.rx.empty() ? r(sd::sta) | sd::rxfifoe : r(sd::sta) & ~sd::rxfifoe;
     }
     return mem[a];
   }
@@ -103,7 +103,8 @@ struct model {
     if (off == sd::icr) {
       r(sd::sta) &= ~v;
     } else if (off == sd::cmd) {
-      answer(v & 0x3FU, r(sd::arg), (v >> 6) & 3U);
+      c.raw.push_back(v);
+      answer(v & 0x3FU, r(sd::arg), (v >> (sd::v2 ? 8 : 6)) & 3U);
     } else if (off == sd::fifo) {
       c.tx.push_back(v);
       if (c.tx.size() % data_words == 0) {
@@ -120,12 +121,18 @@ void fresh() {
   mock::reset();
   mem.clear();
   c    = {};
-  base = erworks::hal::detail::reg_address<"sdio", "power">(mcu::sdio);
+  base = sd::base;
 }
 } // namespace
 
 static_assert(hal::block_device<sd>);
-static_assert(std::is_base_of_v<hal::ip::sdio_v1<mcu::sdio>, hal::sd_card<mcu::sdio>>);
+static_assert(std::is_base_of_v<hal::ip::sdio_v1<mcu::HOST_INSTANCE, hal::ip::mapped_words, 48'000'000>,
+                                hal::sd_card<mcu::HOST_INSTANCE, 48'000'000>>);
+// v2 SDMMC_CK = kernel / 2 div: 400 kHz and 8 MHz from 48 MHz, at most from 200 MHz.
+static_assert(hal::ip::sd_detail::v2_div(48'000'000, 400'000) == 60);
+static_assert(hal::ip::sd_detail::v2_div(48'000'000, 8'000'000) == 3);
+static_assert(hal::ip::sd_detail::v2_div(200'000'000, 8'000'000) == 13);
+constexpr std::uint32_t dten = sd::v2 ? 0U : 1U; // v2 starts data from the command (CMDTRANS)
 
 auto main() -> int {
   using namespace erworks::hal::units;
@@ -176,7 +183,9 @@ auto main() -> int {
     std::memcpy(&w1, &b[512], 4);
     std::memcpy(&last, &b[1020], 4);
     expect(w0 == 5000U and w1 == 6000U and last == 6127U);
-    expect(r(sd::dctrl) == (9U << 4 | 1U << 1 | 1U));
+    expect(r(sd::dctrl) == (9U << 4 | 1U << 1 | dten));
+    auto const cmd17 = c.raw.back();
+    expect(sd::v2 ? cmd17 == (1U << 12 | 1U << 8 | 1U << 6 | 17U) : cmd17 == (1U << 10 | 1U << 6 | 17U));
   };
 
   "a data CRC error is reported and the data path stopped"_test = [] {
@@ -199,7 +208,7 @@ auto main() -> int {
     expect(sd::write(9, b, 100 * ms).has_value());
     expect(c.tx.size() == 128U and c.tx[0] == 0x0302'0100U and c.tx[127] == 0xFFFE'FDFCU);
     expect(c.cmds.back() == 13U and c.args[c.args.size() - 2] == 9U);
-    expect(r(sd::dctrl) == (9U << 4 | 1U));
+    expect(r(sd::dctrl) == (9U << 4 | dten));
   };
 
   "a write-protected card refuses"_test = [] {

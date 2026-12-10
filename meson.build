@@ -101,7 +101,7 @@ host_tests = {
   'targets': ['spi1|spi2', ['c0', 'f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'l0', 'l1', 'l4', 'l5', 'u0', 'wb', 'wl']], # and i2c1; spi_v1 families
   'otg_fs': ['otg_fs_global|otg_fs|otg1_hs_global|otg_hs_global', ['!h7r3', '!h7r7', '!h7s3', '!h7s7', '!f723', '!f730', '!f733']],
   'usb_drd': ['usb', ['c0', 'g0', 'h5', 'u0', 'u3']],
-  'sd': ['sdio', []],
+  'sd': ['sdio|sdmmc1|sdmmc', []],
   'flash_pecr': ['flash', ['l0', 'l1']],
   'flash_words': ['flash', ['h5', 'h7', '!h7r3', '!h7r7', '!h7s3', '!h7s7']], # H7R/S in families_test
   'flash_v2': ['flash', ['c0', 'g0', 'g4', 'l4', 'l5', 'u0', 'u5', 'wb', 'wba', 'wl']],

@@ -63,6 +63,9 @@ void run() {
 #ifdef PROBE_USB
   probe_usb();
 #endif
+#ifdef PROBE_SD
+  probe_sd();
+#endif
 }
 
 struct probe {
