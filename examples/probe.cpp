@@ -66,6 +66,9 @@ void run() {
 #ifdef PROBE_SD
   probe_sd();
 #endif
+#ifdef PROBE_QSPI
+  probe_qspi();
+#endif
 }
 
 struct probe {

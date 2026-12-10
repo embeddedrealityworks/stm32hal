@@ -20,6 +20,7 @@ probe_classes = {
   'CAN': 'fdcan1|can1|can',
   'USB': 'usb|usb_fs|otg_fs_global|otg_fs|otg1_hs_global|otg_hs_global',
   'SD': 'sdio|sdmmc1',
+  'QSPI': 'quadspi|octospi1|octospi|xspi1|hspi1',
 }
 probe_srcs = ['probe.cpp']
 probe_args = ['-DPROBE_FLASH_KB=@0@'.format(meson.get_external_property('stm32_flash_kb'))]

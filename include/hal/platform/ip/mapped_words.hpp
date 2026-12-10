@@ -13,6 +13,10 @@ struct mapped_words {
   static auto load(std::uintptr_t a) -> std::uint32_t { return *reinterpret_cast<std::uint32_t volatile *>(a); }
   /// Stores v at a.
   static void store(std::uintptr_t a, std::uint32_t v) { *reinterpret_cast<std::uint32_t volatile *>(a) = v; }
+  /// The byte at a (a FIFO popped one byte at a time).
+  static auto load8(std::uintptr_t a) -> std::uint8_t { return *reinterpret_cast<std::uint8_t volatile *>(a); }
+  /// Stores the byte v at a.
+  static void store8(std::uintptr_t a, std::uint8_t v) { *reinterpret_cast<std::uint8_t volatile *>(a) = v; }
 };
 
 } // namespace erworks::hal::ip
