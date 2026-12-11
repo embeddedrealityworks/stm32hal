@@ -156,6 +156,9 @@ void run() {
 #ifdef PROBE_HASH
   probe_hash();
 #endif
+#ifdef PROBE_PKA
+  probe_pka();
+#endif
 }
 
 struct probe {

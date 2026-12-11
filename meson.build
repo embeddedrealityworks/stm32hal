@@ -98,6 +98,7 @@ host_tests = {
   'multicore': ['hsem', ['!wba', '!wl33']], # and ipcc on WB, WL; WBA's HSEM refused
   'ram_ecc': ['ramcfg|ramecc1|ramecc', []],
   'hash': ['hash', ['!f2']], # F2: no SHA-256
+  'pka': ['pka', ['!wb0']], # WB0x: another PKA IP
   'aes': ['aes|aes1|cryp|saes', ['!l1']], # L1: no AES clock enable in the part data
   'cache': ['flash', ['!h7', '!n6', '!l5']], # ART in FLASH ACR (none on H7, N6, L5); icache, dcache where enabled
   'swpmi': ['swpmi1|swpmi', []],
