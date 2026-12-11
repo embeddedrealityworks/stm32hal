@@ -111,6 +111,9 @@ void run() {
 #ifdef PROBE_PDM
   probe_pdm();
 #endif
+#ifdef PROBE_HRTIM
+  probe_hrtim();
+#endif
 }
 
 struct probe {

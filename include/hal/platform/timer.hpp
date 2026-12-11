@@ -13,6 +13,7 @@
 /// using tick = hal::periodic<mcu::tim3, 100 * Hz>;   // also an ADC trigger
 /// tick::start(); tick::wait(20 * ms);
 /// @endcode
+#include <hal/platform/ip/hrtim_v1.hpp>
 #include <hal/platform/ip/lptim_v1.hpp>
 #include <hal/platform/ip/tim_v1.hpp>
 
@@ -41,13 +42,24 @@ struct pwm : ip::pwm_v1<G, C> {
   static_assert((detail::check_timer<G>(), true));
 };
 
-/// Complementary PWM with dead time (ip::bridge_v1), a hal::complementary_pwm.
-/// @tparam G an advanced timer.
+namespace detail {
+  template <auto G, complementary_config C>
+  auto select_bridge() {
+    if constexpr (hrtim_unit<G> != '\0') {
+      return ip::hrtim_bridge_v1<G, C>{};
+    } else {
+      check_timer<G>();
+      return ip::bridge_v1<G, C>{};
+    }
+  }
+} // namespace detail
+
+/// Complementary PWM with dead time (ip::bridge_v1 on an advanced TIM, ip::hrtim_bridge_v1 on an HRTIM
+/// timing unit), a hal::complementary_pwm.
+/// @tparam G an advanced timer, or `mcu::hrtim_tima`...
 /// @tparam C frequency, dead time.
 template <auto G, complementary_config C = complementary_config{}>
-struct bridge : ip::bridge_v1<G, C> {
-  static_assert((detail::check_timer<G>(), true));
-};
+struct bridge : decltype(detail::select_bridge<G, C>()) {};
 
 /// A quadrature encoder on channels 1 and 2 (ip::encoder_v1), a hal::quadrature_encoder.
 /// @tparam G the timer instance.

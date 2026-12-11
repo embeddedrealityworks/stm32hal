@@ -88,6 +88,7 @@ host_tests = {
   'vrefbuf': ['vrefbuf|syscfg_vrefbuf', []],
   'sdadc': ['sdadc1', []],
   'pdm': ['dfsdm1|dfsdm|mdf1|mdf|adf1|adf', []],
+  'hrtim': ['hrtim_tima', []],
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],

@@ -45,3 +45,4 @@ void probe_opamp();
 void probe_vrefbuf();
 void probe_sdadc();
 void probe_pdm();
+void probe_hrtim();
