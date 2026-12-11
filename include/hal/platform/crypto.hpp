@@ -4,7 +4,8 @@
 /// AES, a hal::aes_cipher: ip::aes_v1 on AES and SAES (and F7's CRYP of
 /// that layout), ip::cryp_v1 on the FIFO CRYP (F2, F4, F7, H7, N6); SHA-256
 /// on HASH (ip::hash_v1), a hal::hash_unit; ECDSA P-256 verification on PKA
-/// (ip::pka_v1), a hal::ecdsa_verifier:
+/// (ip::pka_v1), a hal::ecdsa_verifier; OTFDEC (ip::otfdec_v1), a
+/// hal::memory_decryptor:
 ///
 /// @code
 /// using aes = hal::aes<mcu::aes>;
@@ -20,6 +21,7 @@
 #include <hal/platform/ip/aes_v1.hpp>
 #include <hal/platform/ip/cryp_v1.hpp>
 #include <hal/platform/ip/hash_v1.hpp>
+#include <hal/platform/ip/otfdec_v1.hpp>
 #include <hal/platform/ip/pka_v1.hpp>
 
 namespace erworks::hal {
@@ -39,6 +41,11 @@ namespace detail {
 /// @tparam G the instance (`mcu::aes`, `aes1`, `aes2`, `saes`, `cryp`).
 template <auto G>
 struct aes : decltype(detail::select_aes<G>()) {};
+
+/// On-the-fly decryption on OTFDEC.
+/// @tparam G the instance (`mcu::otfdec1`, `mcu::otfdec2`).
+template <auto G>
+struct otfdec : ip::otfdec_v1<G> {};
 
 /// ECDSA P-256 verification on PKA.
 /// @tparam G the instance (`mcu::pka`).

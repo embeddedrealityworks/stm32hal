@@ -159,6 +159,9 @@ void run() {
 #ifdef PROBE_PKA
   probe_pka();
 #endif
+#ifdef PROBE_OTFDEC
+  probe_otfdec();
+#endif
 }
 
 struct probe {
