@@ -94,6 +94,7 @@ host_tests = {
   'tamp': ['tamp', []],
   'lcd': ['lcd', ['!l0']], # L0: no LCDEN in the part data
   'dts': ['dts', ['!n6']],  # N6: another IP
+  'math': ['cordic', []], # and fmac
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],

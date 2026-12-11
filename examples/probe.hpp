@@ -51,3 +51,4 @@ void probe_crs();
 void probe_tamp();
 void probe_lcd();
 void probe_dts();
+void probe_math();

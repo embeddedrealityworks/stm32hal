@@ -129,6 +129,9 @@ void run() {
 #ifdef PROBE_DTS
   probe_dts();
 #endif
+#ifdef PROBE_MATH
+  probe_math();
+#endif
 }
 
 struct probe {
