@@ -153,6 +153,9 @@ void run() {
 #ifdef PROBE_AES
   probe_aes();
 #endif
+#ifdef PROBE_HASH
+  probe_hash();
+#endif
 }
 
 struct probe {

@@ -59,3 +59,4 @@ void probe_icache();
 void probe_dcache();
 void probe_ram_ecc();
 void probe_aes();
+void probe_hash();
