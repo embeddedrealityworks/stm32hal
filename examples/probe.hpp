@@ -40,3 +40,4 @@ void probe_cec();
 void probe_spdifrx();
 void probe_swpmi();
 void probe_mdios();
+void probe_comp();

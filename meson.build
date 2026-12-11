@@ -83,6 +83,7 @@ host_tests = {
   'i2s': ['spi2', ['f2', 'f4', 'f7']],
   'i3c': ['i3c1|i3c', ['h5', 'u3', 'n6']],
   'mdios': ['mdios', []],
+  'comp': ['comp|comp1|syscfg_comp_opamp|syscfg_comp', []],
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],

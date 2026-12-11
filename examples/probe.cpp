@@ -96,6 +96,9 @@ void run() {
 #ifdef PROBE_MDIOS
   probe_mdios();
 #endif
+#ifdef PROBE_COMP
+  probe_comp();
+#endif
 }
 
 struct probe {

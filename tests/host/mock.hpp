@@ -56,5 +56,6 @@ using test_bus_list = mocks<"rcc",
                             "syscfg_comp_opamp",
                             "syscfg_vrefbuf",
                             "syscfg_comp",
+                            "comp", "comp1",
                             "wwdg">;
 } // namespace groov::test

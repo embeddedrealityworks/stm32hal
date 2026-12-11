@@ -59,7 +59,8 @@ namespace detail {
   /// a family's spelling (F1: GPIO ports iop<x>en, the single CAN canen; F3:
   /// ADC pairs adc12en/adc34en, usb_fs usben, quadspi qspien, octospi1 ospi1en, otg_hs otghsen, H7's otg1_hs usb1otghsen,
   /// syscfg_comp_opamp syscfgen; hdmi_cec cecen (F446: cec);
-  /// spdif_rx spdifrxen (F446: spdifen); H7 swpmi swpen;
+  /// spdif_rx spdifrxen (F446: spdifen); H7 swpmi swpen; comp comp12en (H7),
+  /// else syscfgen;
   /// dac1en for dac; H5: fdcan12en, usbfsen; F7: lptmi1en); a second one
   /// (L1: gpiop<x>en; H503: dac12en; an unnumbered name numbered 1: C0's dma
   /// is dma1en, U3's usb usb1en; H5/U5 otg_fs otgen,
@@ -133,6 +134,10 @@ namespace detail {
       return stdx::ct_string{"spdifen"}; // F446
     } else if constexpr (K == 1 and n == "swpmi") {
       return stdx::ct_string{"swpen"}; // H742/H743/H75x
+    } else if constexpr (K == 1 and (n == "comp" or n == "comp1")) {
+      return stdx::ct_string{"comp12en"}; // H7
+    } else if constexpr (K == 2 and n == "comp") {
+      return stdx::ct_string{"syscfgen"}; // G0, G4, L4, L5, WB, WL: COMP on the SYSCFG clock
     } else if constexpr (K == 1 and n == "lptim1") {
       return stdx::ct_string{"lptmi1en"}; // F7's SVD spelling
     } else if constexpr (K == 2 and n.find_last_not_of("0123456789") == n.size() - 1) {
