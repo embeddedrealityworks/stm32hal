@@ -82,6 +82,7 @@ host_tests = {
   'i2c_v2': ['i2c1', ['f0', 'f3']],
   'i2s': ['spi2', ['f2', 'f4', 'f7']],
   'i3c': ['i3c1|i3c', ['h5', 'u3', 'n6']],
+  'mdios': ['mdios', []],
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],

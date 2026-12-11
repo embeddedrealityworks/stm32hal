@@ -93,6 +93,9 @@ void run() {
 #ifdef PROBE_SWPMI
   probe_swpmi();
 #endif
+#ifdef PROBE_MDIOS
+  probe_mdios();
+#endif
 }
 
 struct probe {
