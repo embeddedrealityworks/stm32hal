@@ -99,6 +99,9 @@ void run() {
 #ifdef PROBE_COMP
   probe_comp();
 #endif
+#ifdef PROBE_OPAMP
+  probe_opamp();
+#endif
 }
 
 struct probe {

@@ -41,3 +41,4 @@ void probe_spdifrx();
 void probe_swpmi();
 void probe_mdios();
 void probe_comp();
+void probe_opamp();
