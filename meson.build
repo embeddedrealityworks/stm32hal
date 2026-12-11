@@ -96,6 +96,7 @@ host_tests = {
   'dts': ['dts', ['!n6']],  # N6: another IP
   'math': ['cordic', []], # and fmac
   'multicore': ['hsem', ['!wba', '!wl33']], # and ipcc on WB, WL; WBA's HSEM refused
+  'ram_ecc': ['ramcfg|ramecc1|ramecc', []],
   'cache': ['flash', ['!h7', '!n6', '!l5']], # ART in FLASH ACR (none on H7, N6, L5); icache, dcache where enabled
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],

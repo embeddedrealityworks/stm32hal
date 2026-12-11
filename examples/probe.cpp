@@ -147,6 +147,9 @@ void run() {
 #ifdef PROBE_DCACHE
   probe_dcache();
 #endif
+#ifdef PROBE_RAM_ECC
+  probe_ram_ecc();
+#endif
 }
 
 struct probe {

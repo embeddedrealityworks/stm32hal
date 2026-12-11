@@ -57,3 +57,4 @@ void probe_ipcc();
 void probe_cache();
 void probe_icache();
 void probe_dcache();
+void probe_ram_ecc();
