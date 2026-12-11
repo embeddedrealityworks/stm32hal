@@ -1,4 +1,5 @@
-// DAC on mock registers: init enables the channels without a trigger, a
+// DAC on mock registers: init enables the channels without a trigger (and
+// on G4, H5, U3, U5 sets HFSEL for the AHB clock and waits for DACxRDY), a
 // write lands in the 12-bit right-aligned holding register.
 #include <hal/platform/dac.hpp>
 
@@ -12,21 +13,45 @@ namespace hal = erworks::hal;
 using namespace hal::units;
 
 namespace {
-using dac_t = hal::dac<mcu::dac>;
+constexpr auto G = mcu::HOST_INSTANCE;
+struct dac_t : hal::dac<G> {
+  using group = decltype(G);
+};
 constexpr dac_t dac{};
 
 // A register's address: names are "cr" or "dac_cr" depending on the part.
-template <stdx::ct_string R, typename G = decltype(mcu::dac)>
-constexpr auto addr = hal::detail::clk::reg_address<G, "dac", R>;
+template <stdx::ct_string R, typename GT = decltype(G)>
+constexpr auto addr = hal::detail::clk::reg_address<GT, "dac", R>;
+
+// SR's DACxRDY set at once where the part has them.
+template <typename D = dac_t>
+void ready() {
+  if constexpr (D::ready_flags) {
+    mock::on_load[addr<"sr", typename D::group>] = [](std::uint32_t &v) { v |= 1U << 11 | 1U << 27; };
+  }
+}
 
 // Channel 2, in a template so a one-channel part never names DHR12R2.
-template <typename D, typename G = decltype(mcu::dac)>
+template <typename D, typename GT = decltype(G)>
 void check_channel2(D d) {
   if constexpr (D::two_channels) {
     expect(d.write(1, 0xFFFF, 1 * ms).has_value()); // 12 bits kept
-    expect(mock::regs[addr<"dhr12r2", G>] == 0xFFFU);
+    expect(mock::regs[addr<"dhr12r2", GT>] == 0xFFFU);
   } else {
     expect(d.write(1, 0xFFFF, 1 * ms).error() == hal::Error::absent);
+  }
+}
+// MCR, in a template so a part without one never names it.
+template <typename D = dac_t>
+void check_hfsel() {
+  if constexpr (D::hfsel) {
+    constexpr auto hz = mcu::config::clocks::hclk_hz;
+    mock::reset();
+    ready();
+    D::init();
+    constexpr auto mode = D::internal ? 3U | 3U << 16 : 0U; // G4 DAC3/DAC4: on-chip only
+    expect(mock::regs[addr<"mcr", typename D::group>] ==
+           ((hz > 160'000'000 ? 2U << 14 : hz > 80'000'000 ? 1U << 14 : 0U) | mode));
   }
 }
 } // namespace
@@ -34,13 +59,17 @@ void check_channel2(D d) {
 auto main() -> int {
   "init enables both channels, buffered, untriggered"_test = [] {
     mock::reset();
+    ready();
     dac_t::init();
     expect(mock::regs[addr<"cr">] == ((dac_t::two_channels ? 1U << 16U : 0U) | 1U)); // EN2, EN1
   };
 
+  "HFSEL from the AHB clock, MODEx"_test = [] { check_hfsel(); };
+
   "one channel only"_test = [] {
     mock::reset();
-    hal::dac<mcu::dac, {.channel2 = false}>::init();
+    ready();
+    hal::dac<G, {.channel2 = false}>::init();
     expect(mock::regs[addr<"cr">] == 1U);
   };
 

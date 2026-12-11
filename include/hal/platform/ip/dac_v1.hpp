@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// DAC with CR/DHR12Rx (F1 high density, F2, F4, L1): two 12-bit channels,
+/// DAC with CR/DHR12Rx (every family with a DAC but WL3x): two 12-bit channels (one on U0, WL and small parts),
 /// output buffer on, no trigger, so the output follows each write one APB
 /// cycle later.
 #include <hal/dac.hpp>
@@ -9,6 +9,7 @@
 #include <hal/platform/rcc.hpp>
 
 #include <cstdint>
+#include <string_view>
 
 namespace erworks::hal {
 
@@ -32,13 +33,43 @@ struct dac_v1 : dac_base {
   static constexpr unsigned   bits       = 12;     ///< Resolution.
   static constexpr millivolts full_scale = C.vref; ///< The voltage of code 2^bits: VREF+.
 
-  /// Clock on, the configured channels enabled with their buffer.
+  /// HFSEL (MCR[15:14], G4, H5, U3, U5): 1 above 80 MHz AHB, 2 above 160 MHz.
+  static constexpr bool hfsel = detail::has_field<"dac", "mcr", "hfsel", G> or
+                                detail::has_field<"dac", "mcr", "hfsel0", G>;
+  static constexpr std::uint32_t hfsel_code = [] {
+    constexpr std::uint32_t hz = mcu::config::clocks::hclk_hz;
+    return hz > 160'000'000 ? 2U : hz > 80'000'000 ? 1U : 0U;
+  }();
+  /// G4's DAC3 and DAC4 have no pins: MODEx 3, on-chip peripherals, buffer off.
+  static constexpr bool internal = [] {
+    constexpr std::string_view n{decltype(G)::name};
+    return n == "dac3" or n == "dac4";
+  }();
+  static constexpr bool ready_flags = detail::has_field<"dac", "sr", "dac1rdy", G>;
+
+  /// Clock on, the configured channels enabled with their buffer; where SR
+  /// has DACxRDY (G4, H5, U3, U5), waits for each.
+  ///
+  /// shortcut: a channel that never gets ready is not reported (init() is
+  /// void in hal::dac_device); write() then goes ahead.
   static void init() {
     enable_clock<G>();
+    if constexpr (hfsel or internal) {
+      // MODEx 0 (pin, buffered) where the buffer moved to MCR (G0, G4, H5,
+      // H7, L4, L5, U0, U3, U5), or 3 on G4's internal DACs.
+      constexpr std::uint32_t mode = internal ? 3U : 0U;
+      detail::set_reg<"dac", "mcr">(G, hfsel_code << 14 | mode | (two_channels ? mode << 16 : 0U));
+    }
     // EN1 (bit 0), EN2 (bit 16); trigger off, buffer on: BOFFx = 0 on F1-F4/L1,
     // and the reset MCR (MODEx = 0) where the buffer moved there (G4, L4, U5...).
     detail::set_reg<"dac", "cr">(G, (C.channel1 ? 1U : 0U) |
                                       (two_channels and C.channel2 ? 1U << 16U : 0U));
+    if constexpr (ready_flags) {
+      std::uint32_t const want = (C.channel1 ? 1U << 11 : 0U) | (two_channels and C.channel2 ? 1U << 27 : 0U);
+      static_cast<void>(detail::poll([want] -> result<bool> {
+        return (detail::get_reg<"dac", "sr">(G) & want) == want;
+      }));
+    }
   }
 
   /// Sets one output (DHR12Rx), in effect one APB cycle later.
