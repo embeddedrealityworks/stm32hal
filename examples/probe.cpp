@@ -102,6 +102,9 @@ void run() {
 #ifdef PROBE_OPAMP
   probe_opamp();
 #endif
+#ifdef PROBE_VREFBUF
+  probe_vrefbuf();
+#endif
 }
 
 struct probe {

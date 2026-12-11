@@ -42,3 +42,4 @@ void probe_swpmi();
 void probe_mdios();
 void probe_comp();
 void probe_opamp();
+void probe_vrefbuf();

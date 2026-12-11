@@ -85,6 +85,7 @@ host_tests = {
   'mdios': ['mdios', []],
   'comp': ['comp|comp1|syscfg_comp_opamp|syscfg_comp', []],
   'opamp': ['opamp|opamp1|syscfg_comp_opamp', []],
+  'vrefbuf': ['vrefbuf|syscfg_vrefbuf', []],
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],
