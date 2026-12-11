@@ -62,6 +62,7 @@ namespace detail {
   /// spdif_rx spdifrxen (F446: spdifen); H7 swpmi swpen; comp comp12en (H7),
   /// else syscfgen; opamp compen (L1), else syscfgen (G4); vrefbuf vrefen,
   /// else syscfgen; sdadcN sdadNen (F37x); hrtim_* hrtim1en, H7 hrtimen;
+  /// tamp rtcapben;
   /// dac1en for dac; H5: fdcan12en, usbfsen; F7: lptmi1en); a second one
   /// (L1: gpiop<x>en; H503: dac12en; an unnumbered name numbered 1: C0's dma
   /// is dma1en, U3's usb usb1en; H5/U5 otg_fs otgen,
@@ -154,6 +155,8 @@ namespace detail {
       return stdx::ct_string{"hrtim1en"}; // F334, G4: one clock for every HRTIM part
     } else if constexpr (K == 2 and n.starts_with("hrtim_")) {
       return stdx::ct_string{"hrtimen"}; // H7
+    } else if constexpr (K == 1 and n == "tamp") {
+      return stdx::ct_string{"rtcapben"}; // TAMP on the RTC's APB clock
     } else if constexpr (K == 1 and n == "lptim1") {
       return stdx::ct_string{"lptmi1en"}; // F7's SVD spelling
     } else if constexpr (K == 2 and n.find_last_not_of("0123456789") == n.size() - 1) {

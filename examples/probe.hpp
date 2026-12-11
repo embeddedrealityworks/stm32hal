@@ -46,3 +46,6 @@ void probe_vrefbuf();
 void probe_sdadc();
 void probe_pdm();
 void probe_hrtim();
+void probe_rng();
+void probe_crs();
+void probe_tamp();

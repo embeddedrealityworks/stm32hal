@@ -114,6 +114,15 @@ void run() {
 #ifdef PROBE_HRTIM
   probe_hrtim();
 #endif
+#ifdef PROBE_RNG
+  probe_rng();
+#endif
+#ifdef PROBE_CRS
+  probe_crs();
+#endif
+#ifdef PROBE_TAMP
+  probe_tamp();
+#endif
 }
 
 struct probe {
