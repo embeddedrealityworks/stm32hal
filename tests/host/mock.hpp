@@ -58,6 +58,6 @@ using test_bus_list = mocks<"rcc",
                             "syscfg_comp",
                             "comp", "comp1", "opamp", "opamp1", "vrefbuf", "sdadc1",
                             "dfsdm", "dfsdm1", "mdf", "mdf1", "adf", "adf1",
-                            "hrtim_tima", "hrtim_master", "hrtim_common", "rng", "crs", "tamp", "lcd", "dts", "cordic", "fmac",
+                            "hrtim_tima", "hrtim_master", "hrtim_common", "rng", "crs", "tamp", "lcd", "dts", "cordic", "fmac", "hsem", "ipcc",
                             "wwdg">;
 } // namespace groov::test

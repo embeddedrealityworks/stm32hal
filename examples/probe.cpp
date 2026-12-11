@@ -132,6 +132,12 @@ void run() {
 #ifdef PROBE_MATH
   probe_math();
 #endif
+#ifdef PROBE_HSEM
+  probe_hsem();
+#endif
+#ifdef PROBE_IPCC
+  probe_ipcc();
+#endif
 }
 
 struct probe {
