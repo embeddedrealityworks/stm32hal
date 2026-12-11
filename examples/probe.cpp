@@ -150,6 +150,9 @@ void run() {
 #ifdef PROBE_RAM_ECC
   probe_ram_ecc();
 #endif
+#ifdef PROBE_AES
+  probe_aes();
+#endif
 }
 
 struct probe {
