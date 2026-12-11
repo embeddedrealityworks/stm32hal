@@ -62,3 +62,4 @@ void probe_aes();
 void probe_hash();
 void probe_pka();
 void probe_otfdec();
+void probe_trustzone();

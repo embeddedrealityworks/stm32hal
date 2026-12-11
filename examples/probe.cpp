@@ -162,6 +162,9 @@ void run() {
 #ifdef PROBE_OTFDEC
   probe_otfdec();
 #endif
+#ifdef PROBE_TRUSTZONE
+  probe_trustzone();
+#endif
 }
 
 struct probe {
