@@ -105,6 +105,12 @@ void run() {
 #ifdef PROBE_VREFBUF
   probe_vrefbuf();
 #endif
+#ifdef PROBE_SDADC
+  probe_sdadc();
+#endif
+#ifdef PROBE_PDM
+  probe_pdm();
+#endif
 }
 
 struct probe {

@@ -3,7 +3,8 @@
 /// @file
 /// Audio out, picked by the registers the instance has: SPI in I2S mode
 /// (ip::i2s_out_v1, F2/F4/F7) or SAI (ip::sai_out_v1, with its kernel clock
-/// as KernelHz); audio in from S/PDIF (ip::spdifrx_in_v1). Each a
+/// as KernelHz); audio in from S/PDIF (ip::spdifrx_in_v1) or a PDM
+/// microphone (ip::dfsdm_in_v1, ip::mdf_in_v1 on MDF and ADF). Each a
 /// hal::audio_port and a cib component:
 ///
 /// @code
@@ -11,7 +12,9 @@
 ///                            sine, hal::dma<mcu::dma1, 4, 0>>;
 /// cib::components<hal::system, out, hal::interrupts<out::irq>, app>
 /// @endcode
+#include <hal/platform/ip/dfsdm_v1.hpp>
 #include <hal/platform/ip/i2s_v1.hpp>
+#include <hal/platform/ip/mdf_v1.hpp>
 #include <hal/platform/ip/sai_v1.hpp>
 #include <hal/platform/ip/spdifrx_v1.hpp>
 
@@ -35,9 +38,13 @@ namespace detail {
   auto select_audio_in() {
     if constexpr (has_spdifrx<G>) {
       return ip::spdifrx_in_v1<G, C, Handler, Dma>{};
+    } else if constexpr (has_dfsdm<G>) {
+      return ip::dfsdm_in_v1<G, C, Handler, Dma>{};
+    } else if constexpr (has_mdf<G>) {
+      return ip::mdf_in_v1<G, C, Handler, Dma>{};
     } else {
       static_assert(group<G>, "hal: audio port not in the stm32 peripherals option");
-      static_assert(!group<G>, "hal: audio input IP not implemented yet (SPDIFRX only)");
+      static_assert(!group<G>, "hal: audio input IP not implemented yet (SPDIFRX, DFSDM, MDF, ADF)");
     }
   }
 } // namespace detail
@@ -51,8 +58,9 @@ namespace detail {
 template <auto G, audio_config C, typename Handler, typename Dma, std::uint32_t KernelHz = 0>
 struct audio_out : decltype(detail::select_audio_out<G, C, Handler, Dma, KernelHz>()) {};
 
-/// An audio input (ip::spdifrx_in_v1 on SPDIFRX) whose halves Handler consumes.
-/// @tparam G the instance (`mcu::spdifrx`...).
+/// An audio input (ip::spdifrx_in_v1 on SPDIFRX, ip::dfsdm_in_v1 on DFSDM,
+/// ip::mdf_in_v1 on MDF and ADF) whose halves Handler consumes.
+/// @tparam G the instance (`mcu::spdifrx`, `mcu::dfsdm1`, `mcu::adf1`...).
 /// @tparam C the port settings.
 /// @tparam Handler a stream_sink of audio_frame<C>.
 /// @tparam Dma the instance's RX DMA stream, from the request table.

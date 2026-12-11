@@ -43,3 +43,5 @@ void probe_mdios();
 void probe_comp();
 void probe_opamp();
 void probe_vrefbuf();
+void probe_sdadc();
+void probe_pdm();

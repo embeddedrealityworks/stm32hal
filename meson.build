@@ -86,6 +86,8 @@ host_tests = {
   'comp': ['comp|comp1|syscfg_comp_opamp|syscfg_comp', []],
   'opamp': ['opamp|opamp1|syscfg_comp_opamp', []],
   'vrefbuf': ['vrefbuf|syscfg_vrefbuf', []],
+  'sdadc': ['sdadc1', []],
+  'pdm': ['dfsdm1|dfsdm|mdf1|mdf|adf1|adf', []],
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],

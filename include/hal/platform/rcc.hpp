@@ -61,7 +61,7 @@ namespace detail {
   /// syscfg_comp_opamp syscfgen; hdmi_cec cecen (F446: cec);
   /// spdif_rx spdifrxen (F446: spdifen); H7 swpmi swpen; comp comp12en (H7),
   /// else syscfgen; opamp compen (L1), else syscfgen (G4); vrefbuf vrefen,
-  /// else syscfgen;
+  /// else syscfgen; sdadcN sdadNen (F37x);
   /// dac1en for dac; H5: fdcan12en, usbfsen; F7: lptmi1en); a second one
   /// (L1: gpiop<x>en; H503: dac12en; an unnumbered name numbered 1: C0's dma
   /// is dma1en, U3's usb usb1en; H5/U5 otg_fs otgen,
@@ -147,6 +147,9 @@ namespace detail {
       return stdx::ct_string{"vrefen"}; // H5, H7, U3, U5
     } else if constexpr (K == 2 and n == "vrefbuf") {
       return stdx::ct_string{"syscfgen"}; // G0, G4, L4, L5, U0, WL
+    } else if constexpr (K == 1 and n.starts_with("sdadc") and n.size() == 6) {
+      char const s[] = {'s', 'd', 'a', 'd', n[5], 'e', 'n', 0};
+      return stdx::ct_string<8>{s, 7}; // F37x's SVD spelling sdad1en
     } else if constexpr (K == 1 and n == "lptim1") {
       return stdx::ct_string{"lptmi1en"}; // F7's SVD spelling
     } else if constexpr (K == 2 and n.find_last_not_of("0123456789") == n.size() - 1) {
