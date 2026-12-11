@@ -96,6 +96,7 @@ host_tests = {
   'dts': ['dts', ['!n6']],  # N6: another IP
   'math': ['cordic', []], # and fmac
   'multicore': ['hsem', ['!wba', '!wl33']], # and ipcc on WB, WL; WBA's HSEM refused
+  'cache': ['flash', ['!h7', '!n6', '!l5']], # ART in FLASH ACR (none on H7, N6, L5); icache, dcache where enabled
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],
@@ -135,6 +136,16 @@ host_tests = {
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
   ut_dep = subproject('ut').get_variable('boostut_dep')
+  # Optional blocks a test checks too when the part has them enabled.
+  host_has = []
+  if 'icache' in part['instances'].split(',')
+    host_has += '-DHOST_HAS_ICACHE'
+  endif
+  foreach n : ['dcache1', 'dcache']
+    if n in part['instances'].split(',') and '-DHOST_HAS_DCACHE' not in host_has
+      host_has += ['-DHOST_HAS_DCACHE', '-DHOST_DCACHE=' + n]
+    endif
+  endforeach
   foreach name, which : host_tests
     inst = ''
     foreach alt : which[0].split('|')
@@ -169,7 +180,7 @@ if not meson.is_subproject() and add_languages('cpp', native: true, required: fa
           '-DHOST_HEADER_' + part['stm32_mcu'].to_upper(), # STM32H7S, STM32WB05...
           '-Wno-missing-braces',
           '-U_GLIBCXX_ASSERTIONS',
-        ] + meson.get_compiler('cpp', native: true).get_supported_arguments(
+        ] + host_has + meson.get_compiler('cpp', native: true).get_supported_arguments(
           '-Wno-subobject-linkage', '-Wno-unused-template',
         ),
         override_options: ['b_lto=false', 'cpp_std=c++23'],

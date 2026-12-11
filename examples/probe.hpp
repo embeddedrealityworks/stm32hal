@@ -54,3 +54,6 @@ void probe_dts();
 void probe_math();
 void probe_hsem();
 void probe_ipcc();
+void probe_cache();
+void probe_icache();
+void probe_dcache();

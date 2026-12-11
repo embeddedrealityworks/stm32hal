@@ -138,6 +138,15 @@ void run() {
 #ifdef PROBE_IPCC
   probe_ipcc();
 #endif
+#ifdef PROBE_CACHE
+  probe_cache();
+#endif
+#ifdef PROBE_ICACHE
+  probe_icache();
+#endif
+#ifdef PROBE_DCACHE
+  probe_dcache();
+#endif
 }
 
 struct probe {
