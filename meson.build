@@ -92,6 +92,8 @@ host_tests = {
   'rng': ['rng', ['!wb05', '!wb06', '!wb07', '!wb09', '!wl33']], # WB0x, WL3x: another IP
   'crs': ['crs', []],
   'tamp': ['tamp', []],
+  'lcd': ['lcd', ['!l0']], # L0: no LCDEN in the part data
+  'dts': ['dts', ['!n6']],  # N6: another IP
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],

@@ -39,6 +39,8 @@ probe_classes = {
   'RNG': 'rng',
   'CRS': 'crs',
   'TAMP': 'tamp',
+  'LCD': 'lcd',
+  'DTS': 'dts',
 }
 probe_srcs = ['probe.cpp']
 probe_args = ['-DPROBE_FLASH_KB=@0@'.format(meson.get_external_property('stm32_flash_kb'))]

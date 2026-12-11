@@ -123,6 +123,12 @@ void run() {
 #ifdef PROBE_TAMP
   probe_tamp();
 #endif
+#ifdef PROBE_LCD
+  probe_lcd();
+#endif
+#ifdef PROBE_DTS
+  probe_dts();
+#endif
 }
 
 struct probe {

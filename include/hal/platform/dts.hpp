@@ -1,0 +1,20 @@
+#pragma once
+
+/// @file
+/// The digital temperature sensor (ip::dts_v1), a hal::temperature_sensor:
+///
+/// @code
+/// using dts = hal::dts<mcu::dts>;
+/// dts::init();
+/// if (auto t = dts::temperature(1 * ms)) { use(*t); }   // millicelsius
+/// @endcode
+#include <hal/platform/ip/dts_v1.hpp>
+
+namespace erworks::hal {
+
+/// The digital temperature sensor.
+/// @tparam G the instance (`mcu::dts`).
+template <auto G>
+struct dts : ip::dts_v1<G> {};
+
+} // namespace erworks::hal
