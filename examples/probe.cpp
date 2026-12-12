@@ -165,6 +165,9 @@ void run() {
 #ifdef PROBE_TRUSTZONE
   probe_trustzone();
 #endif
+#ifdef PROBE_LTDC
+  probe_ltdc();
+#endif
 }
 
 struct probe {
