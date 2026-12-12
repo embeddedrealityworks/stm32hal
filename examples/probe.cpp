@@ -171,6 +171,9 @@ void run() {
 #ifdef PROBE_DMA2D
   probe_dma2d();
 #endif
+#ifdef PROBE_GFXMMU
+  probe_gfxmmu();
+#endif
 }
 
 struct probe {
