@@ -56,6 +56,7 @@ probe_classes = {
   'LTDC': 'ltdc',
   'DMA2D': 'dma2d',
   'GFXMMU': 'gfxmmu',
+  'GFXTIM': 'gfxtim',
   'JPEG': 'jpeg',
   'DSI': 'dsi|dsihost',
   'DCMI': 'dcmi',
@@ -76,6 +77,12 @@ foreach cls, alts : probe_classes
     probe_srcs += 'probe_' + cls.to_lower() + '.cpp'
   endif
 endforeach
+
+# The WL's SUBGHZ radio sits on spi3, a name other families use for a plain SPI.
+if part['mcu_family'] == 'wl' and part['mcu_line'] != 'wl33' and 'spi3' in instances
+  probe_args += '-DPROBE_SUBGHZ'
+  probe_srcs += 'probe_subghz.cpp'
+endif
 
 # name: [instances it needs, cpp_args, sources]
 examples = {

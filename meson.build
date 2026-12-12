@@ -104,9 +104,11 @@ host_tests = {
   'ltdc': ['ltdc', []],
   'dma2d': ['dma2d', []],
   'gfxmmu': ['gfxmmu', []],
+  'gfxtim': ['gfxtim', []],
   'jpeg': ['jpeg', []],
   'dsi': ['dsi|dsihost', []],
   'camera': ['dcmi|pssi|dcmipp', []],
+  'subghz': ['spi3', ['wl', '!wl33']], # WL's SUBGHZSPI (WL3x: another radio)
   'aes': ['aes|aes1|cryp|saes', ['!l1']], # L1: no AES clock enable in the part data
   'cache': ['flash', ['!h7', '!n6', '!l5']], # ART in FLASH ACR (none on H7, N6, L5); icache, dcache where enabled
   'swpmi': ['swpmi1|swpmi', []],

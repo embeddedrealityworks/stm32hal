@@ -174,6 +174,12 @@ void run() {
 #ifdef PROBE_GFXMMU
   probe_gfxmmu();
 #endif
+#ifdef PROBE_GFXTIM
+  probe_gfxtim();
+#endif
+#ifdef PROBE_SUBGHZ
+  probe_subghz();
+#endif
 #ifdef PROBE_JPEG
   probe_jpeg();
 #endif

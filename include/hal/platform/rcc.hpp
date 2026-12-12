@@ -59,7 +59,7 @@ namespace detail {
   /// a family's spelling (F1: GPIO ports iop<x>en, the single CAN canen; F3:
   /// ADC pairs adc12en/adc34en, usb_fs usben, quadspi qspien, octospi1 ospi1en, otg_hs otghsen, H7's otg1_hs usb1otghsen,
   /// syscfg_comp_opamp syscfgen; hdmi_cec cecen (F446: cec);
-  /// spdif_rx spdifrxen (F446: spdifen); dcmi, pssi dcmi_pssien (N6's dcmi: pssien); H7 swpmi swpen; comp comp12en (H7),
+  /// spdif_rx spdifrxen (F446: spdifen); dcmi, pssi dcmi_pssien (N6's dcmi: pssien); WL's spi3 subghzspien; H7 swpmi swpen; comp comp12en (H7),
   /// else syscfgen; opamp compen (L1), else syscfgen (G4); vrefbuf vrefen,
   /// else syscfgen; sdadcN sdadNen (F37x); hrtim_* hrtim1en, H7 hrtimen;
   /// tamp rtcapben; aes, L0/F423 crypen; cryp, H7 crypten;
@@ -134,6 +134,8 @@ namespace detail {
       return stdx::ct_string{"spdifrxen"}; // F446, F74x
     } else if constexpr (K == 2 and n == "spdif_rx") {
       return stdx::ct_string{"spdifen"}; // F446
+    } else if constexpr (K == 1 and n == "spi3") {
+      return stdx::ct_string{"subghzspien"}; // WL: spi3 is SUBGHZSPI
     } else if constexpr (K == 1 and (n == "dcmi" or n == "pssi")) {
       return stdx::ct_string{"dcmi_pssien"}; // H5, H7A/B, H72x/73x, U5: one clock for both
     } else if constexpr (K == 2 and n == "dcmi") {
