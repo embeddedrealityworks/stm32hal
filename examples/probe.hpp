@@ -67,3 +67,4 @@ void probe_ltdc();
 void probe_dma2d();
 void probe_gfxmmu();
 void probe_jpeg();
+void probe_dsi();

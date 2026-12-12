@@ -177,6 +177,9 @@ void run() {
 #ifdef PROBE_JPEG
   probe_jpeg();
 #endif
+#ifdef PROBE_DSI
+  probe_dsi();
+#endif
 }
 
 struct probe {
