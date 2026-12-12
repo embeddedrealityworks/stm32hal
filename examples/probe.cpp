@@ -168,6 +168,9 @@ void run() {
 #ifdef PROBE_LTDC
   probe_ltdc();
 #endif
+#ifdef PROBE_DMA2D
+  probe_dma2d();
+#endif
 }
 
 struct probe {

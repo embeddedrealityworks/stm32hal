@@ -102,6 +102,7 @@ host_tests = {
   'otfdec': ['otfdec1', []],
   'trustzone': ['gtzc1_tzsc|gtzc_tzsc', []],
   'ltdc': ['ltdc', []],
+  'dma2d': ['dma2d', []],
   'aes': ['aes|aes1|cryp|saes', ['!l1']], # L1: no AES clock enable in the part data
   'cache': ['flash', ['!h7', '!n6', '!l5']], # ART in FLASH ACR (none on H7, N6, L5); icache, dcache where enabled
   'swpmi': ['swpmi1|swpmi', []],
