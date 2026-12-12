@@ -68,3 +68,6 @@ void probe_dma2d();
 void probe_gfxmmu();
 void probe_jpeg();
 void probe_dsi();
+void probe_dcmi();
+void probe_pssi();
+void probe_dcmipp();

@@ -180,6 +180,15 @@ void run() {
 #ifdef PROBE_DSI
   probe_dsi();
 #endif
+#ifdef PROBE_DCMI
+  probe_dcmi();
+#endif
+#ifdef PROBE_PSSI
+  probe_pssi();
+#endif
+#ifdef PROBE_DCMIPP
+  probe_dcmipp();
+#endif
 }
 
 struct probe {
