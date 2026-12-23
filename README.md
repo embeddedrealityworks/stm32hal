@@ -214,4 +214,4 @@ scan::start();
 ## API reference
 
 The headers carry Doxygen comments: in a stm32hal build directory,
-`ninja docs`, then open `docs/html/index.html`.
+`ninja docs` (Doxygen 1.18 or newer), then open `docs/reference/index.html`.

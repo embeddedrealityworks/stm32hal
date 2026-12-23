@@ -1,0 +1,3 @@
+/// @defgroup ip IP drivers
+/// The implementations, one per version of a peripheral. The other pages pick
+/// one by the registers the instance has.
