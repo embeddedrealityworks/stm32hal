@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup flash_v2 flash_v2
+/// @ingroup ip
 /// Internal page flash, PNB in CR: C0, G0, G4, L4, L5, U0, WB, WL with
 /// 64-bit programming, U3, U5 and WBA with 128-bit (quad words; 8 KB pages,
 /// 4 KB on U3). Pages
@@ -18,6 +19,8 @@
 #include <array>
 
 namespace erworks::hal::ip {
+/// @addtogroup flash_v2
+/// @{
 
 /// Page flash, 64- or 128-bit programming.
 /// @tparam G the instance (`mcu::flash`).
@@ -128,4 +131,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

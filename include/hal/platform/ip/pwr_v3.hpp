@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup pwr_v3 pwr_v3
+/// @ingroup ip
 /// PWR with the low-power mode in a per-core register (H5: PMCR/PMSR; H7:
 /// CPUCR; H7R/S: CSR3; N6: CPUCR): sleep, stop and standby as ip::pwr_v1
 /// does them. Stop clears the power-down bits (LPMS, PDDS*), standby sets
@@ -12,6 +13,8 @@
 #include <hal/platform/ip/pwr_v1.hpp> // pwr_detail, system_clocks
 
 namespace erworks::hal::ip {
+/// @addtogroup pwr_v3
+/// @{
 
 /// PWR v3: a hal::power_control.
 /// @tparam G the instance (`mcu::pwr`).
@@ -116,4 +119,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

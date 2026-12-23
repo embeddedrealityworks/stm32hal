@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup internal_sensors Internal sensors
 /// The chip's own temperature and its supply (VDDA), through an ADC's
 /// internal channels: a hal::adc_internal.
 ///
@@ -28,6 +28,8 @@
 #include <string_view>
 
 namespace erworks::hal {
+/// @addtogroup internal_sensors
+/// @{
 
 namespace detail {
   /// A family's internal channels and calibration (RM, datasheet).
@@ -135,4 +137,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal

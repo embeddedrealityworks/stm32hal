@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup ipcc_v1 ipcc_v1
+/// @ingroup ip
 /// IPCC (WB, WL) as a hal::mailbox, CPU1's side, simplex channels 1 to 6:
 /// send() sets CHxS when C1TOC2SR shows the last one taken; pending() reads
 /// C2TOC1SR; done() clears it with CHxC.
@@ -16,6 +17,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup ipcc_v1
+/// @{
 
 /// IPCC, CPU1.
 /// @tparam G the instance (`mcu::ipcc`).
@@ -64,4 +67,5 @@ private:
   static constexpr auto bit(unsigned ch) -> std::uint32_t { return 1U << (ch - 1); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

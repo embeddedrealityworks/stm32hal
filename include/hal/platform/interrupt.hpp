@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup interrupt Interrupt
 /// Interrupts through cib's interrupt::manager on the NVIC, and the vector
 /// table generated from it. hal::interrupts<Irqs...> is a cib component; the
 /// components that use an interrupt export its flow and give its config:
@@ -59,6 +59,8 @@ void                 _systick();
 /// @endcond
 
 namespace erworks::hal {
+/// @addtogroup interrupt
+/// @{
 
 using interrupt::irq_num_t;
 
@@ -319,4 +321,5 @@ template <typename... Irqs>
 using interrupts =
   boost::mp11::mp_rename<boost::mp11::mp_unique<boost::mp11::mp_list<Irqs...>>, interrupts_of>;
 
+/// @}
 } // namespace erworks::hal

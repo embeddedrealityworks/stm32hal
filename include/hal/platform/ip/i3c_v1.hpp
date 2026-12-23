@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup i3c_v1 i3c_v1
+/// @ingroup ip
 /// I3C controller (H5, U3, N6) as a polled hal::i3c_bus: ENTDAA dynamic
 /// address assignment, private SDR transfers, broadcast and direct CCCs, and
 /// in-band interrupts from the targets assign() found (the first four, in
@@ -29,6 +30,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup i3c_v1
+/// @{
 
 /// @cond INTERNAL
 namespace i3c_detail {
@@ -245,4 +248,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

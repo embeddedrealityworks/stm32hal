@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup spi_v1 spi_v1
+/// @ingroup ip
 /// SPI with CR1.DFF and no FIFO (F1, F2, F4, L1), or CR2.DS and a 4-byte
 /// FIFO (F0, F3, F7, L4, G4): polled controller, 8-bit frames, timeouts on
 /// hal::clock. The FIFO kind takes byte accesses to DR (a wider one moves two
@@ -27,6 +28,8 @@
 #include <type_traits>
 
 namespace erworks::hal::ip {
+/// @addtogroup spi_v1
+/// @{
 
 /// A register's name: SSPCR1, SSPCR2, SSPSR, SSPDR on WL3x, else as given.
 template <auto G, stdx::ct_string R>
@@ -341,4 +344,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

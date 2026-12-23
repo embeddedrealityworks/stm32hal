@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup otg_fs_v1 otg_fs_v1
+/// @ingroup ip
 /// USB OTG core (OTG FS on F2, F4, F7, L4, H5, U5; OTG HS on F2, F4, F7,
 /// H7 through its embedded full-speed PHY) as a full-speed device: a polled
 /// hal::usb_controller. Pins PA11/PA12 (OTG HS on F2/F4/F7: PB14/PB15)
@@ -34,6 +35,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup otg_fs_v1
+/// @{
 
 /// @cond INTERNAL
 namespace otg_detail {
@@ -293,4 +296,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

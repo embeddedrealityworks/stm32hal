@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup opamp_v1 opamp_v1
+/// @ingroup ip
 /// OPAMPx as a hal::analog_opamp, found by name on each layout:
 /// - VM_SEL picks the mode (F3, G4, H5, H7): 3 follower, 2 PGA, 0 the VINM0
 ///   pin; PGA_GAIN's low bits 0 to 3 give x2 to x16, non-inverting.
@@ -26,6 +27,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup opamp_v1
+/// @{
 
 /// Op-amp N of instance G.
 /// @tparam G the instance (`mcu::opamp`, `mcu::opamp1` on H5, `mcu::syscfg_comp_opamp` on F3).
@@ -144,4 +147,5 @@ struct opamp_v1 {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

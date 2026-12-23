@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dfsdm_v1 dfsdm_v1
+/// @ingroup ip
 /// DFSDM (F4, F7, H7, L4, L5) as a PDM microphone input (hal::audio_port):
 /// channel 0 in SPI mode on DATIN0, clocked by CKOUT (SPICKSEL 01, rising
 /// edge), filter 0 converting it continuously (sinc4, FOSR from the plan,
@@ -23,6 +24,8 @@
 #include <cstdint>
 
 namespace erworks::hal {
+/// @addtogroup dfsdm_v1
+/// @{
 
 namespace detail {
   /// Channel 0's and filter 0's register names.
@@ -53,6 +56,8 @@ namespace detail {
 } // namespace detail
 
 namespace ip {
+  /// @addtogroup dfsdm_v1
+  /// @{
 
 /// DFSDM as a PDM microphone input.
 /// @tparam G the instance (`mcu::dfsdm1`, `mcu::dfsdm`).
@@ -114,5 +119,7 @@ private:
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

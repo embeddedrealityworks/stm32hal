@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dma2d_v1 dma2d_v1
+/// @ingroup ip
 /// DMA2D as a hal::blitter on RGB565 surfaces, polled, after ST's HAL
 /// (HAL_DMA2D_Init, _Start, _BlendingStart):
 ///
@@ -31,6 +32,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup dma2d_v1
+/// @{
 
 /// DMA2D.
 /// @tparam G the instance (`mcu::dma2d`).
@@ -157,4 +160,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

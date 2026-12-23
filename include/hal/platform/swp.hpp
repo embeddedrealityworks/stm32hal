@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup swp SWP
 /// An SWP master on SWPMI (ip::swpmi_v1: L4, H7), a hal::swp_link:
 ///
 /// @code
@@ -12,6 +12,8 @@
 #include <hal/platform/ip/swpmi_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup swp
+/// @{
 
 /// An SWP master.
 /// @tparam G the instance (`mcu::swpmi1`, H7 `mcu::swpmi`).
@@ -20,4 +22,5 @@ namespace erworks::hal {
 template <auto G, std::uint32_t BitRate = 1'000'000, bool ClassB = true>
 struct swp : ip::swpmi_v1<G, BitRate, ClassB> {};
 
+/// @}
 } // namespace erworks::hal

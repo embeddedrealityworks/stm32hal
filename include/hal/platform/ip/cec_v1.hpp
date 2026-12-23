@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup cec_v1 cec_v1
+/// @ingroup ip
 /// HDMI-CEC (F0, F3, F4x6, F7, G0, H5, H7: CR, CFGR, TXDR, RXDR, ISR) as a
 /// polled hal::cec_bus. The hardware times the bits, arbitrates and retries
 /// lost arbitration; the header byte goes first with TXSOM, TXEOM before the
@@ -26,6 +27,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup cec_v1
+/// @{
 
 /// @cond INTERNAL
 namespace cec_detail {
@@ -155,4 +158,5 @@ private:
   static inline std::uint8_t own = 0;
 };
 
+/// @}
 } // namespace erworks::hal::ip

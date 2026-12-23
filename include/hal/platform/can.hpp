@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup can CAN
 /// stm32 implementation of <hal/can.hpp>, picked by the registers the
 /// instance has: hal::can (classic) and hal::canfd. The application sets the pins (TX alternate(), RX
 /// alternate_input(); F1 PA11/PA12 without a remap) and calls init() once
@@ -10,6 +10,8 @@
 #include <hal/platform/ip/fdcan_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup can
+/// @{
 
 namespace detail {
   template <auto G, can_config C>
@@ -49,4 +51,5 @@ struct can : decltype(detail::select_can<G, C>()) {};
 template <auto G, canfd_config C = canfd_config{}>
 struct canfd : decltype(detail::select_canfd<G, C>()) {};
 
+/// @}
 } // namespace erworks::hal

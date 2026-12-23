@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup usart_v1 usart_v1
+/// @ingroup ip
 /// USART with SR/DR/BRR (F1, F2, F4, L1) or ISR/TDR/RDR/ICR (F0, F3, F7, L4),
 /// 16x oversampling; 7 or 8 data bits, parity, 1 or 2 stop bits, half-duplex
 /// (HDSEL: TX only, both ways, the receiver hears its own bytes) and RS-485
@@ -24,6 +25,8 @@
 #include <optional>
 
 namespace erworks::hal::ip {
+/// @addtogroup usart_v1
+/// @{
 
 /// @cond INTERNAL
 // The ISR step, out of the class: instantiated once the port type is complete.
@@ -194,4 +197,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

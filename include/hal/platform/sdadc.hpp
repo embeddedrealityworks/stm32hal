@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup sdadc SDADC
 /// The F37x sigma-delta ADC (ip::sdadc_v1), a hal::adc_device:
 ///
 /// @code
@@ -11,6 +11,8 @@
 #include <hal/platform/ip/sdadc_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup sdadc
+/// @{
 
 /// A sigma-delta ADC.
 /// @tparam G the instance (`mcu::sdadc1`, 2 or 3).
@@ -18,4 +20,5 @@ namespace erworks::hal {
 template <auto G, sdadc_config C = {}>
 struct sdadc : ip::sdadc_v1<G, C> {};
 
+/// @}
 } // namespace erworks::hal

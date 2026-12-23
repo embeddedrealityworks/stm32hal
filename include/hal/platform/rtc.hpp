@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup rtc RTC
 /// stm32 implementation of <hal/rtc.hpp>, picked by the registers the
 /// instance has: ip::rtc_v1 (F1, a seconds counter) or ip::rtc_v2 (the
 /// calendar RTC).
@@ -21,6 +21,8 @@
 #include <hal/rtc.hpp>
 
 namespace erworks::hal {
+/// @addtogroup rtc
+/// @{
 
 namespace detail {
   template <auto G, rtc_config C>
@@ -43,4 +45,5 @@ namespace detail {
 template <auto G, rtc_config C = rtc_config{}>
 struct rtc : decltype(detail::select_rtc<G, C>()) {};
 
+/// @}
 } // namespace erworks::hal

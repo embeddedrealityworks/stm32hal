@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup spdifrx_v1 spdifrx_v1
+/// @ingroup ip
 /// S/PDIF receiver (SPDIFRX: F446, F7, H7, H7R/S, N6) as an audio input
 /// stream: stereo, samples left aligned in 32 bits (DRFMT 01, the parity,
 /// validity, user, channel status and preamble bits masked to 0), a circular
@@ -36,6 +37,8 @@
 #include <span>
 
 namespace erworks::hal {
+/// @addtogroup spdifrx_v1
+/// @{
 
 namespace detail {
   /// The register name prefix: "spdifrx_" (H7R/S, N6) or none.
@@ -64,6 +67,8 @@ namespace detail {
 } // namespace detail
 
 namespace ip {
+  /// @addtogroup spdifrx_v1
+  /// @{
 
 /// SPDIFRX as an audio input.
 /// @tparam G the instance (`mcu::spdifrx`, F446/F74x `mcu::spdif_rx`).
@@ -150,5 +155,7 @@ private:
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

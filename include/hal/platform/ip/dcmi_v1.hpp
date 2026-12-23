@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dcmi_v1 dcmi_v1
+/// @ingroup ip
 /// DCMI or PSSI as a hal::camera_port: 8-bit parallel RGB565 frames by
 /// circular DMA from DR into one frame buffer, after ST's HAL
 /// (HAL_DCMI_Init, _Start_DMA; HAL_PSSI_Init, _Receive_DMA). The DMA
@@ -37,6 +38,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup dcmi_v1
+/// @{
 
 /// DCMI or PSSI capture.
 /// @tparam G the instance (`mcu::dcmi`, `mcu::pssi`).
@@ -126,4 +129,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

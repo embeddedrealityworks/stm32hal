@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup lptim_v1 lptim_v1
+/// @ingroup ip
 /// LPTIM as a periodic timer (every family that has one): ARR match at a
 /// rate, prescaler a power of two up to 128 (CFGR.PRESC), counting from
 /// ENABLE then CNTSTRT; ARR is written while enabled and, where ISR has
@@ -15,6 +16,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup lptim_v1
+/// @{
 
 namespace lptim_detail {
   struct div {
@@ -92,4 +95,5 @@ struct lptim_periodic_v1 {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

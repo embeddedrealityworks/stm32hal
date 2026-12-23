@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup hash_v1 hash_v1
+/// @ingroup ip
 /// HASH (F4, F7, H5, H7, L4, L5, N6, U3, U5, WBA) as a SHA-256
 /// hal::hash_unit, polled: begin() sets CR (ALGO SHA-256: bits 18 and 7 on
 /// F4/F7/H7/L4, the field at 17 elsewhere; DATATYPE 2: bytes swapped, so
@@ -28,6 +29,8 @@
 #include <utility>
 
 namespace erworks::hal::ip {
+/// @addtogroup hash_v1
+/// @{
 
 /// HASH as SHA-256.
 /// @tparam G the instance (`mcu::hash`).
@@ -130,4 +133,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

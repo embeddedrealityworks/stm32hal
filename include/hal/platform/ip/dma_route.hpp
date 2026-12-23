@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dma_route dma_route
+/// @ingroup ip
 /// Which peripheral request a DMA channel or stream serves, on the parts
 /// where that is not fixed: DMAMUX (C0, G0, G4, H7, L4+, L5, U0, WB, WL),
 /// whose channel 0 follows DMA1's first channel and DMA2's after all of
@@ -17,6 +18,8 @@
 #include <type_traits>
 
 namespace erworks::hal::ip {
+/// @addtogroup dma_route
+/// @{
 
 namespace dma_detail {
   template <auto G>
@@ -66,4 +69,5 @@ void dma_route() {
   }
 }
 
+/// @}
 } // namespace erworks::hal::ip

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup pdm_in pdm_in
+/// @ingroup ip
 /// What DFSDM and MDF/ADF share as a PDM microphone input: the clock plan
 /// (the microphone clock from the kernel clock through a divider, and the
 /// sinc4 decimation down to the rate) and the stream (a circular DMA from
@@ -26,6 +27,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup pdm_in
+/// @{
 
 /// A microphone clock and decimation for one rate.
 struct pdm_plan {
@@ -123,4 +126,5 @@ protected:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

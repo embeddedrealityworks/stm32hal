@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup qspi QSPI
 /// stm32 implementation of hal::qspi_bus (<hal/qspi.hpp>), picked by the
 /// instance's registers: ip::quadspi_v1 or ip::octospi_v1 (OCTOSPI, XSPI, HSPI).
 #include <hal/platform/ip/octospi_v1.hpp>
@@ -10,6 +10,8 @@
 #include <string_view>
 
 namespace erworks::hal {
+/// @addtogroup qspi
+/// @{
 
 namespace detail {
   template <auto G, qspi_config C>
@@ -31,4 +33,5 @@ namespace detail {
 template <auto G, qspi_config C = qspi_config{}>
 struct qspi : decltype(detail::select_qspi<G, C>()) {};
 
+/// @}
 } // namespace erworks::hal

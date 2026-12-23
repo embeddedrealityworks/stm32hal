@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup i2s_v1 i2s_v1
+/// @ingroup ip
 /// SPI in I2S mode (I2SCFGR, F2/F4/F7) as a hal::audio_port: transmit, the
 /// MCU driving the clocks from PLLI2S, a circular DMA buffer whose halves
 /// the Handler renders from the stream's interrupt.
@@ -37,6 +38,8 @@
 #include <span>
 
 namespace erworks::hal {
+/// @addtogroup i2s_v1
+/// @{
 
 namespace detail {
   /// PLLI2S and I2S prescaler settings, and the rate they give.
@@ -101,6 +104,8 @@ namespace detail {
 } // namespace detail
 
 namespace ip {
+  /// @addtogroup i2s_v1
+  /// @{
 
 /// SPI-I2S transmit (F2, F4, F7): a hal::audio_port fed by Handler::render.
 /// @tparam G the SPI instance (`mcu::spi2`...).
@@ -228,5 +233,7 @@ struct i2s_out_v1 {
     cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

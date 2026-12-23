@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup gpio_f1 gpio_f1
+/// @ingroup ip
 /// F1 CRL/CRH ports: MODE is input or output speed, CNF the kind; ODR picks
 /// pull-up or pull-down for a pulled input.
 #include <hal/gpio.hpp>
@@ -9,6 +10,8 @@
 #include <stm32/common/fieldtypes.hpp>
 
 namespace erworks::hal::ip {
+/// @addtogroup gpio_f1
+/// @{
 
 /// F1 pin setup (CRL/CRH), behind hal::pin.
 /// @tparam Port the port instance.
@@ -78,4 +81,5 @@ struct gpio_f1 {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

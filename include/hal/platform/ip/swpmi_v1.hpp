@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup swpmi_v1 swpmi_v1
+/// @ingroup ip
 /// SWPMI (L4, H7) as a polled hal::swp_link: the SWP master with its
 /// SWPMI_IO transceiver. No software buffer mode: a frame goes out as 32-bit
 /// words, the first holding the byte count and the first three bytes; TCF
@@ -28,6 +29,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup swpmi_v1
+/// @{
 
 /// @cond INTERNAL
 namespace swpmi_detail {
@@ -170,4 +173,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

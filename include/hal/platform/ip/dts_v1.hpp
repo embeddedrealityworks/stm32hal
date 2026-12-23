@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dts_v1 dts_v1
+/// @ingroup ip
 /// The digital temperature sensor (H5, H7R/S) as a hal::temperature_sensor:
 /// the sensor's frequency counted against the APB clock (REFCLK_SEL 0) over
 /// 15 sensor cycles, started by software (TS1_START), and turned into
@@ -20,6 +21,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup dts_v1
+/// @{
 
 /// T in millidegrees from the count and the factory values.
 /// @param pclk_hz the reference (APB) clock
@@ -83,4 +86,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

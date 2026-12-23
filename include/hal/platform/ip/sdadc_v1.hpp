@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup sdadc_v1 sdadc_v1
+/// @ingroup ip
 /// SDADC (F37x), a 16-bit sigma-delta converter, as a hal::adc_device:
 /// single-ended offset mode at gain 1 (0 V to the reference reads 0 to
 /// 65535), one software-started injected conversion per convert().
@@ -26,6 +27,8 @@
 #include <string_view>
 
 namespace erworks::hal {
+/// @addtogroup sdadc_v1
+/// @{
 
 /// The SDADC's reference (CR1.REFV).
 enum class SdadcRef : std::uint8_t {
@@ -42,6 +45,8 @@ struct sdadc_config {
 };
 
 namespace ip {
+  /// @addtogroup sdadc_v1
+  /// @{
 
 /// SDADC.
 /// @tparam G the instance (`mcu::sdadc1`, 2 or 3).
@@ -144,5 +149,7 @@ private:
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

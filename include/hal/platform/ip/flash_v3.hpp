@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup flash_v3 flash_v3
+/// @ingroup ip
 /// Internal flash with PECR (L0, L1): pages of 128 bytes (L0) or 256 (L1),
 /// word programming, two-stage unlock (PEKEYR, then PRGKEYR). Polled,
 /// timeouts on hal::clock (RM0377 3.3, RM0038 3.4).
@@ -14,6 +15,8 @@
 #include <hal/platform/ip/flash_v1.hpp> // mapped_flash, flash_detail
 
 namespace erworks::hal::ip {
+/// @addtogroup flash_v3
+/// @{
 
 /// PECR page flash, word programming.
 /// @tparam G the instance (`mcu::flash`).
@@ -94,4 +97,5 @@ private:
   static void lock() { detail::set_reg<"flash", "pecr">(G, pelock); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

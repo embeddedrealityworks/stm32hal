@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup flash Flash
 /// stm32 implementation of <hal/flash.hpp> for the internal flash, picked by
 /// the registers the instance has:
 ///
@@ -21,6 +21,8 @@
 #include <cstdint>
 
 namespace erworks::hal {
+/// @addtogroup flash
+/// @{
 
 namespace detail {
   template <auto G, std::uint32_t Kb, typename Mem>
@@ -60,4 +62,5 @@ namespace detail {
 template <auto G, std::uint32_t Kb, typename Mem = ip::mapped_flash>
 struct flash : decltype(detail::select_flash<G, Kb, Mem>()) {};
 
+/// @}
 } // namespace erworks::hal

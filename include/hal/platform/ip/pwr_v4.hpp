@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup pwr_v4 pwr_v4
+/// @ingroup ip
 /// PWRC (WB05, WB06, WB07, WB09, WL3x): sleep and standby (SHUTDOWN, CR1.LPMS
 /// 1: off but the wake-up logic, waking through a reset). Wake-up source 0
 /// (CR3.EWU0, the RM's first wake-up I/O) for pins, the internal line
@@ -15,6 +16,8 @@
 #include <hal/platform/ip/pwr_v1.hpp> // pwr_detail, system_clocks
 
 namespace erworks::hal::ip {
+/// @addtogroup pwr_v4
+/// @{
 
 /// PWR v4: a hal::power_control.
 /// @tparam G the instance (`mcu::pwrc`).
@@ -89,4 +92,5 @@ struct pwr_v4 {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

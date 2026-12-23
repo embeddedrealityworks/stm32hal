@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup ethernet Ethernet
 /// stm32 implementation of hal::ethernet_mac and hal::mdio_bus
 /// (<hal/ethernet.hpp>): ip::eth_v1 (F107, F2, F4, F7) or ip::eth_v2 (the
 /// QoS MAC: H5, H7), by the instance's registers.
@@ -9,6 +9,8 @@
 #include <hal/platform/ip/eth_v2.hpp>
 
 namespace erworks::hal {
+/// @addtogroup ethernet
+/// @{
 
 namespace detail {
   template <auto G, std::uint8_t Phy>
@@ -31,4 +33,5 @@ namespace detail {
 template <auto G, std::uint8_t Phy = 0>
 struct eth : decltype(detail::select_eth<G, Phy>()) {};
 
+/// @}
 } // namespace erworks::hal

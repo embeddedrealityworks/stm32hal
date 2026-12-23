@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup fmc_v1 fmc_v1
+/// @ingroup ip
 /// FSMC/FMC (F1, F2, F3, F4, F7, G4, H5, H7, L1, L4, L5, U5): memory-mapped
 /// banks as hal::memory_bank. NOR/PSRAM/SRAM sub-banks NE1-NE4 at
 /// 0x60000000 + 64 MB each, asynchronous mode 1, timings from
@@ -21,6 +22,8 @@
 #include <expected>
 
 namespace erworks::hal::ip {
+/// @addtogroup fmc_v1
+/// @{
 
 /// @cond INTERNAL
 namespace fmc_detail {
@@ -192,4 +195,5 @@ struct fmc_sdram_v1 {
   static auto base() -> std::byte * { return reinterpret_cast<std::byte *>(Bank == 1 ? 0xC000'0000U : 0xD000'0000U); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

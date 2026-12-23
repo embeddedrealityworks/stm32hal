@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup opamp Op-amps
 /// An op-amp on OPAMPx (ip::opamp_v1: every family with one), a
 /// hal::analog_opamp:
 ///
@@ -15,6 +15,8 @@
 #include <hal/platform/ip/opamp_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup opamp
+/// @{
 
 /// Op-amp N of instance G.
 /// @tparam G the instance.
@@ -23,4 +25,5 @@ namespace erworks::hal {
 template <auto G, unsigned N, opamp_config C = {}>
 struct opamp : ip::opamp_v1<G, N, C> {};
 
+/// @}
 } // namespace erworks::hal

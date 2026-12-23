@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup camera Camera
 /// Camera ports (hal::camera_port): DCMI or PSSI by circular DMA
 /// (ip::dcmi_v1), DCMIPP pipe 0 by its own bus master (ip::dcmipp_v1):
 ///
@@ -19,6 +19,8 @@
 #include <type_traits>
 
 namespace erworks::hal {
+/// @addtogroup camera
+/// @{
 
 namespace detail {
   template <auto G, camera_config C, typename Handler, typename Dma>
@@ -40,4 +42,5 @@ namespace detail {
 template <auto G, camera_config C, typename Handler, typename Dma = no_dma>
 struct camera : decltype(detail::select_camera<G, C, Handler, Dma>()) {};
 
+/// @}
 } // namespace erworks::hal

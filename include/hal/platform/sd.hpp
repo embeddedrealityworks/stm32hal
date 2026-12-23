@@ -1,12 +1,14 @@
 #pragma once
 
-/// @file
+/// @defgroup sd SD card
 /// The SD card host: hal::sd_card<mcu::sdio> (or `mcu::sdmmc1`) is a
 /// hal::block_device (ip::sdio_v1, which also drives SDMMC v1 and v2).
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/sdio_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup sd
+/// @{
 namespace detail {
   template <auto G, std::uint32_t KernelHz>
   auto select_sd() {
@@ -26,4 +28,5 @@ namespace detail {
 template <auto G, std::uint32_t KernelHz = 0>
 struct sd_card : decltype(detail::select_sd<G, KernelHz>()) {};
 
+/// @}
 } // namespace erworks::hal

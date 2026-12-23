@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup quadspi_v1 quadspi_v1
+/// @ingroup ip
 /// QUADSPI (F4, F7, G4, H7, L4, WB): a polled hal::qspi_bus. Indirect
 /// transfers through the FIFO a byte at a time, and memory-mapped reads.
 /// The kernel clock is taken as the AHB clock (the reset choice; H7's
@@ -21,6 +22,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup quadspi_v1
+/// @{
 
 /// @cond INTERNAL
 namespace qspi_detail {
@@ -198,4 +201,5 @@ private:
   static void wr(std::uintptr_t o, std::uint32_t v) { Mem::store(regs + o, v); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

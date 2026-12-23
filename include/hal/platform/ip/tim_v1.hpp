@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup tim_v1 tim_v1
+/// @ingroup ip
 /// General-purpose and advanced timers (TIMx with CCMR/CCER, F1, F3, F4: the
 /// same register names): one timer instance in one role. PWM, complementary
 /// PWM with dead time, quadrature encoder, one pulse, and a periodic update
@@ -18,6 +19,8 @@
 #include <cstdint>
 
 namespace erworks::hal {
+/// @addtogroup tim_v1
+/// @{
 
 namespace detail {
   /// A prescaler and auto-reload: the counter runs at clk / (psc + 1) and
@@ -86,6 +89,8 @@ namespace detail {
 } // namespace detail
 
 namespace ip {
+  /// @addtogroup tim_v1
+  /// @{
 
 /// CCMR1/CCMR2 as the SVD names them: ccmr1_output (with ccmr1_input at the
 /// same address), or plain ccmr1 (C0, G4, H5, U5...). Written whole, so the
@@ -277,5 +282,7 @@ struct periodic_v1 : tim_v1<G> {
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

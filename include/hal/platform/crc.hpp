@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup crc CRC
 /// stm32 implementation of <hal/crc.hpp>: the CRC unit at its reset settings
 /// (F1/F2/F4 have no others; F0/F3/F7/L4 keep their defaults): CRC-32 poly
 /// 0x04C11DB7, init 0xFFFFFFFF, 32-bit little-endian words MSB first, no
@@ -21,6 +21,8 @@
 #include <span>
 
 namespace erworks::hal {
+/// @addtogroup crc
+/// @{
 
 /// The CRC unit.
 /// @tparam G the instance (`mcu::crc`).
@@ -48,4 +50,5 @@ struct crc {
   }
 };
 
+/// @}
 } // namespace erworks::hal

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup hrtim_v1 hrtim_v1
+/// @ingroup ip
 /// HRTIM (F334, G4, H7) timing unit X as complementary PWM with dead time
 /// (hal::complementary_pwm): output X1 set on the period (SETx1R.PER) and
 /// reset on compare 1 (RSTx1R.CMP1), X2 its complement through the dead-time
@@ -30,6 +31,8 @@
 #include <string_view>
 
 namespace erworks::hal {
+/// @addtogroup hrtim_v1
+/// @{
 
 namespace detail {
   /// G is an HRTIM timing unit (hrtim_tima...): its letter, or 0.
@@ -45,6 +48,8 @@ namespace detail {
 } // namespace detail
 
 namespace ip {
+  /// @addtogroup hrtim_v1
+  /// @{
 
 /// The HRTIM prescaler and period for a frequency.
 struct hrtim_div {
@@ -174,5 +179,7 @@ private:
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

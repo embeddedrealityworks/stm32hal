@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup rng_v1 rng_v1
+/// @ingroup ip
 /// RNG (every family with one but WB0x and WL3x) as a hal::random_source: RNGEN on
 /// with the reset configuration (on U5, H5, L5, WL, N6 the reset CONFIGx
 /// and NISTC); next() waits for DRDY and reads DR. A seed or clock error
@@ -23,6 +24,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup rng_v1
+/// @{
 
 /// RNG.
 /// @tparam G the instance (`mcu::rng`).
@@ -85,4 +88,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

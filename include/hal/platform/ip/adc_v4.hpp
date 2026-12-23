@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup adc_v4 adc_v4
+/// @ingroup ip
 /// ADC with CONF/CTRL/SEQ_1/DS_DATAOUT (WB05, WB06, WB07, WB09, WL3x): one
 /// software-started conversion at a time through the down-sampler at ratio
 /// 1 and 12 bits (DS_CONF at reset). The channel is the input code SEQ0
@@ -23,6 +24,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup adc_v4
+/// @{
 
 /// ADC v4: hal::adc_device.
 /// @tparam G the instance (`mcu::adc`).
@@ -68,4 +71,5 @@ struct adc_v4 : adc_base {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

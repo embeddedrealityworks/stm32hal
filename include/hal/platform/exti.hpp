@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup exti EXTI
 /// An edge on one pin through its EXTI line (every family; SYSTEM_CTRL on
 /// WB0x/WL3x): a
 /// hal::pin_interrupt, polled.
@@ -34,6 +34,8 @@
 #include <type_traits>
 
 namespace erworks::hal {
+/// @addtogroup exti
+/// @{
 
 namespace detail {
   template <typename>
@@ -69,6 +71,9 @@ namespace detail {
 } // namespace detail
 
 namespace ip {
+  /// @addtogroup exti
+  /// @{
+
 /// An edge on Pin through its EXTI line.
 template <auto Pin, Edge E>
 struct pin_irq_exti {
@@ -192,6 +197,7 @@ private:
     detail::set_reg<"system_ctrl", R>(mcu::system_ctrl, on ? v | bit : v & ~bit);
   }
 };
+  /// @}
 } // namespace ip
 
 namespace detail {
@@ -216,4 +222,5 @@ namespace detail {
 template <auto Pin, Edge E>
 struct pin_irq : std::conditional_t<detail::has_exti, ip::pin_irq_exti<Pin, E>, ip::pin_irq_io<Pin, E>> {};
 
+/// @}
 } // namespace erworks::hal

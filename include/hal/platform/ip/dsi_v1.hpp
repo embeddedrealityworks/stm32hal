@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dsi_v1 dsi_v1
+/// @ingroup ip
 /// DSI host in video burst mode behind the LTDC, polled, after ST's HAL
 /// (HAL_DSI_Init, _ConfigVideoMode, _ConfigCommand, _ConfigPhyTimer, _Start,
 /// _ShortWrite, _LongWrite):
@@ -34,6 +35,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup dsi_v1
+/// @{
 
 /// DSI link settings.
 struct dsi_config {
@@ -226,4 +229,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

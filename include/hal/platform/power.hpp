@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup power Power
 /// stm32 implementation of <hal/power.hpp>: ip::pwr_v1 (CR/CSR: F0 to F4; CR1/CSR1/CSR2: F7),
 /// ip::pwr_v2 (CR1.LPMS, SR1/SCR: C0, G0, G4, L4, L5, U0, WB, WL), ip::pwr_v3
 /// (PMCR or CPUCR/CSR3: H5, H7, N6), ip::pwr_v4 (PWRC: WB0x, WL3x, `mcu::pwrc`).
@@ -19,6 +19,8 @@
 #include <hal/power.hpp>
 
 namespace erworks::hal {
+/// @addtogroup power
+/// @{
 
 namespace detail {
   template <auto G>
@@ -48,4 +50,5 @@ namespace detail {
 template <auto G>
 struct power : decltype(detail::select_pwr<G>()) {};
 
+/// @}
 } // namespace erworks::hal

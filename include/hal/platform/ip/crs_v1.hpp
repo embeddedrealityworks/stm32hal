@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup crs_v1 crs_v1
+/// @ingroup ip
 /// CRS (C0, F0, G4, H5, H7, L0, L4, L5, U0, U3, U5, WB) trimming HSI48 on
 /// the USB start of frame: CFGR at SYNCSRC 10 (USB SOF), RELOAD 47999 and
 /// FELIM 34 (the reset values, 48 MHz from a 1 kHz SOF), then AUTOTRIMEN and
@@ -17,6 +18,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup crs_v1
+/// @{
 
 /// CRS.
 /// @tparam G the instance (`mcu::crs`).
@@ -45,4 +48,5 @@ struct crs_v1 {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

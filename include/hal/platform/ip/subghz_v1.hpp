@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup subghz_v1 subghz_v1
+/// @ingroup ip
 /// STM32WL SUBGHZ radio in LoRa mode: a hal::packet_radio. The radio is an
 /// SX126x core on SUBGHZSPI (the part data's spi3 at 0x5801'0000), its chip
 /// select in PWR SUBGHZSPICR.NSS (SUBGHZSPI driven here, polled, as ST's
@@ -34,6 +35,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup subghz_v1
+/// @{
 
 /// Which power amplifier the board wires to its antenna (SetPaConfig).
 enum class subghz_pa : std::uint8_t {
@@ -355,4 +358,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

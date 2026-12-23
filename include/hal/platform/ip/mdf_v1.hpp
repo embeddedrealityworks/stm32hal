@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup mdf_v1 mdf_v1
+/// @ingroup ip
 /// MDF and ADF (H5, H7R/S, N6, U3, U5; ADF is MDF with one filter) as a PDM
 /// microphone input (hal::audio_port): CCK0 out from the clock generator,
 /// serial interface 0 in normal SPI mode on it, bitstream 0 (rising edge)
@@ -25,6 +26,8 @@
 #include <cstdint>
 
 namespace erworks::hal {
+/// @addtogroup mdf_v1
+/// @{
 
 namespace detail {
   template <auto G>
@@ -32,6 +35,8 @@ namespace detail {
 } // namespace detail
 
 namespace ip {
+  /// @addtogroup mdf_v1
+  /// @{
 
 /// MDF or ADF as a PDM microphone input.
 /// @tparam G the instance (`mcu::mdf1`, `mcu::adf1`, `mcu::adf`...).
@@ -111,5 +116,7 @@ private:
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

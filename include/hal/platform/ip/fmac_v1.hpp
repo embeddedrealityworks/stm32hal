@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup fmac_v1 fmac_v1
+/// @ingroup ip
 /// FMAC (G4, H5, H7, U5) as a FIR hal::filter_unit, q1.15, polled: load()
 /// puts the N taps (1 to 120) in X2 at 0, and sets X1 (N + 8 at N) and Y (8
 /// after X1); run() resets the pointers, preloads X1 with N - 1 zeros (so
@@ -23,6 +24,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup fmac_v1
+/// @{
 
 /// FMAC as a FIR filter.
 /// @tparam G the instance (`mcu::fmac`).
@@ -96,4 +99,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

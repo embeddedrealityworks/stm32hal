@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup onewire 1-Wire
 /// A hal::onewire_bus on a USART in half-duplex (Maxim AN214): the reset is
 /// 0xF0 at 9600 baud, which a presence pulse changes; each bit is one byte at
 /// 115200 baud, 0xFF for a 1 and 0x00 for a 0, and a device answering 0
@@ -18,6 +18,8 @@
 #include <cstdint>
 
 namespace erworks::hal {
+/// @addtogroup onewire
+/// @{
 
 /// 1-Wire on USART G.
 /// @tparam G the instance (`mcu::usart1`...).
@@ -86,4 +88,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dma_v3 dma_v3
+/// @ingroup ip
 /// GPDMA, LPDMA and HPDMA channels (CxCR/CxTR1/CxTR2/CxBR1: H5, H7R/S, N6,
 /// U3, U5, WBA): as dma_v1, one polled block between a peripheral register
 /// and memory, the peripheral's request picked by REQSEL (the reference
@@ -18,6 +19,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup dma_v3
+/// @{
 
 /// DMA v3 channel: a polled block transfer.
 /// @tparam G the controller (`mcu::gpdma1`, `mcu::lpdma1`, `mcu::hpdma1`).
@@ -156,4 +159,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

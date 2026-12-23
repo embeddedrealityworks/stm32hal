@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup dma DMA
 /// A DMA channel (F1/F3...; BDMA), stream (F4, H7), GPDMA/LPDMA/HPDMA
 /// channel or MDMA channel, picked by the registers the instance has; drivers take one as a parameter and use it for their bulk
 /// transfers:
@@ -20,6 +20,8 @@
 #include <hal/platform/ip/mdma_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup dma
+/// @{
 
 namespace detail {
   template <auto G, unsigned N, unsigned Request>
@@ -47,4 +49,5 @@ namespace detail {
 template <auto G, unsigned N, unsigned Request = 0>
 struct dma : decltype(detail::select_dma<G, N, Request>()) {};
 
+/// @}
 } // namespace erworks::hal

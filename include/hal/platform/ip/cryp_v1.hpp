@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup cryp_v1 cryp_v1
+/// @ingroup ip
 /// CRYP (F2, F4, F7, H7, N6) as a hal::aes_cipher: AES ECB, CBC, CTR with
 /// 128- or 256-bit keys, polled through its FIFOs.
 ///
@@ -29,6 +30,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup cryp_v1
+/// @{
 
 /// CRYP.
 /// @tparam G the instance (`mcu::cryp`).
@@ -151,4 +154,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

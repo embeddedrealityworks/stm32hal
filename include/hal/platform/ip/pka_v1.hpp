@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup pka_v1 pka_v1
+/// @ingroup ip
 /// PKA as an ECDSA P-256 hal::ecdsa_verifier (mode 0x26), polled, after ST's
 /// HAL (HAL_PKA_ECDSAVerif):
 ///
@@ -33,6 +34,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup pka_v1
+/// @{
 
 /// ECDSA verification's PKA RAM offsets (bytes from the PKA base).
 struct pka_ecdsa_map {
@@ -47,6 +50,8 @@ inline constexpr pka_ecdsa_map pka_new{0x408, 0x4C8, 0x468, 0x470, 0x4D0, 0x678,
 
 /// NIST P-256 (SEC 2 secp256r1), big-endian.
 namespace p256 {
+  /// @addtogroup pka_v1
+  /// @{
   inline constexpr std::array<std::uint8_t, 32> p{0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
                                                   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff,
                                                   0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
@@ -65,6 +70,7 @@ namespace p256 {
     a[31] = 3;
     return a;
   }();
+  /// @}
 } // namespace p256
 
 /// PKA.
@@ -173,4 +179,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

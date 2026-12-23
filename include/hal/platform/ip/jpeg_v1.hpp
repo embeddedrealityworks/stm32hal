@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup jpeg_v1 jpeg_v1
+/// @ingroup ip
 /// JPEG codec, decoding, polled, after ST's HAL (HAL_JPEG_Init, _Decode,
 /// _GetInfo): JCEN, FIFOs flushed, flags cleared, CONFR1 DE and HDR (the
 /// header parsed by the codec, its tables loaded from the stream), START;
@@ -31,6 +32,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup jpeg_v1
+/// @{
 
 /// What the codec found in the header.
 struct jpeg_info {
@@ -188,4 +191,5 @@ inline auto jpeg_rgb565(jpeg_info const &i, std::span<std::byte const> mcus, sur
   return {};
 }
 
+/// @}
 } // namespace erworks::hal::ip

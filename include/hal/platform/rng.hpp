@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup rng RNG
 /// The random number generator (ip::rng_v1), a hal::random_source:
 ///
 /// @code
@@ -12,10 +12,13 @@
 #include <hal/rng.hpp>
 
 namespace erworks::hal {
+/// @addtogroup rng
+/// @{
 
 /// The random number generator.
 /// @tparam G the instance (`mcu::rng`).
 template <auto G>
 struct rng : ip::rng_v1<G> {};
 
+/// @}
 } // namespace erworks::hal

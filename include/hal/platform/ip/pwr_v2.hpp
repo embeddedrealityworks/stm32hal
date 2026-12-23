@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup pwr_v2 pwr_v2
+/// @ingroup ip
 /// PWR with CR1.LPMS and SR1/SCR (C0, G0, G4, L4, L5, U0, WB, WL): sleep,
 /// stop and standby as ip::pwr_v1 does them. Stop is Stop 1 (Stop 0 on C0,
 /// which has no low-power regulator); standby is LPMS 3, woken by WKUP1
@@ -12,6 +13,8 @@
 #include <hal/platform/ip/pwr_v1.hpp> // pwr_detail, system_clocks
 
 namespace erworks::hal::ip {
+/// @addtogroup pwr_v2
+/// @{
 
 /// PWR v2: a hal::power_control.
 /// @tparam G the instance (`mcu::pwr`).
@@ -120,4 +123,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

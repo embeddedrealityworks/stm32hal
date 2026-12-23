@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup system System
 /// The platform's cib component: the clock tree from the cross file, applied in
 /// cib::EarlyRuntimeInit so every component's RuntimeInit runs at full speed.
 /// @code
@@ -15,6 +15,8 @@
 #include <flow/flow.hpp>
 
 namespace erworks::hal {
+/// @addtogroup system
+/// @{
 
 /// The platform's cib component: applies the clock tree from the cross file
 /// in cib::EarlyRuntimeInit.
@@ -28,4 +30,5 @@ struct system {
     cib::config(cib::extend<cib::EarlyRuntimeInit>(*clock_tree));
 };
 
+/// @}
 } // namespace erworks::hal

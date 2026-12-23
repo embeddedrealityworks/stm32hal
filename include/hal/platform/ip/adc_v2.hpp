@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup adc_v2 adc_v2
+/// @ingroup ip
 /// ADC with CFGR1/CHSELR (F0, C0, G0, L0, U0, WB, WBA, WL; U5's ADC4): 12
 /// bits, one software-started conversion of one channel at a time,
 /// timeouts on hal::clock. init(): the regulator where CR has ADVREGEN,
@@ -19,6 +20,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup adc_v2
+/// @{
 
 namespace adc_v2_detail {
   /// CHSELR as this SVD spells it (the bitmap view where there are two).
@@ -117,4 +120,5 @@ struct adc_v2 : adc_base {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

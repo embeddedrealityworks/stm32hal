@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup ucpd_v1 ucpd_v1
+/// @ingroup ip
 /// UCPD (G0, G4, L5, U5, H5, H7R/S, N6) as a polled hal::pd_sink: the Type-C
 /// current the source advertises on CC, and one USB PD request for a fixed
 /// supply. The UCPD codes BMC, ordered sets and CRC; the protocol layer is
@@ -35,6 +36,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup ucpd_v1
+/// @{
 
 /// @cond INTERNAL
 namespace ucpd_detail {
@@ -331,4 +334,5 @@ private:
   static inline bool         contract = false;
 };
 
+/// @}
 } // namespace erworks::hal::ip

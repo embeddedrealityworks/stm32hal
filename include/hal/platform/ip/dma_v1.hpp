@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dma_v1 dma_v1
+/// @ingroup ip
 /// DMA with numbered channels (CCRx: F0, F1, F3, L1; with CSELR or DMAMUX
 /// requests on C0, G0, G4, L0, L4, L5, U0, WB, WL; H7's BDMA): one transfer at a time
 /// between a peripheral register and memory, polled to the end. The request
@@ -21,6 +22,8 @@
 #include <string_view>
 
 namespace erworks::hal {
+/// @addtogroup dma_v1
+/// @{
 
 namespace detail {
   /// The part's vector table has Name exactly.
@@ -47,6 +50,8 @@ enum class DmaDir : std::uint8_t { to_memory, to_peripheral };
 struct no_dma {};
 
 namespace ip {
+  /// @addtogroup dma_v1
+  /// @{
 
 /// DMA v1 channel (F0, F1, F3, L1): one polled transfer at a time between a
 /// peripheral register and memory.
@@ -189,5 +194,7 @@ private:
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

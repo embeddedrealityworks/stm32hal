@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup tsc_v1 tsc_v1
+/// @ingroup ip
 /// Touch sensing controller (F0, F3, L0, L4...): one key, charge transfer
 /// from the electrode (channel IO) into a sampling capacitor on another IO
 /// of the same group; the transfers it takes to charge the capacitor are the
@@ -15,6 +16,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup tsc_v1
+/// @{
 
 /// TSC: one touch key, a hal::touch_sensor; fixed pulse timing.
 /// @tparam G the instance.
@@ -80,4 +83,5 @@ struct tsc_v1 {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup adc_v1 adc_v1
+/// @ingroup ip
 /// ADC with SR/CR1/CR2/SQR (F1, F2, F4, L1), 12 bits, one software-started
 /// conversion at a time, timeouts on hal::clock. F1 calibrates at init and
 /// has its prescaler in RCC CFGR; F2/F4 have it in the ADC common block; L1
@@ -27,6 +28,8 @@
 #include <type_traits>
 
 namespace erworks::hal {
+/// @addtogroup adc_v1
+/// @{
 
 /// ADC settings.
 struct adc_config {
@@ -34,6 +37,8 @@ struct adc_config {
 };
 
 namespace ip {
+  /// @addtogroup adc_v1
+  /// @{
 
 /// ADC v1 (F1, F2, F4): hal::adc_device with an optional DMA scan.
 /// @tparam G the instance.
@@ -297,5 +302,7 @@ struct adc_scan_v1 {
     cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

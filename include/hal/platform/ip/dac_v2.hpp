@@ -1,11 +1,14 @@
 #pragma once
 
-/// @file
+/// @defgroup dac_v2 dac_v2
+/// @ingroup ip
 /// DAC with CR/DHR, one 6-bit channel (WL3x): buffer on, no trigger, so the
 /// output follows each write a clock later (DHR to DOR).
 #include <hal/platform/ip/dac_v1.hpp> // dac_config
 
 namespace erworks::hal::ip {
+/// @addtogroup dac_v2
+/// @{
 
 /// DAC v2: one 6-bit channel, buffered, untriggered; hal::dac_device.
 /// @tparam G the instance.
@@ -33,4 +36,5 @@ struct dac_v2 : dac_base {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

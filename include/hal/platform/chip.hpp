@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup chip Chip
 /// stm32 implementation of <hal/system.hpp>: the factory unique id and flash
 /// size from system memory, reset, and ST's ROM bootloader (system memory:
 /// USART, and USB DFU or CAN on parts that have them).
@@ -24,6 +24,8 @@
 #include <string_view>
 
 namespace erworks::hal {
+/// @addtogroup chip
+/// @{
 
 /// Reads system memory where it is mapped. Host tests pass a buffer instead.
 struct mapped_rom {
@@ -76,4 +78,5 @@ struct chip {
   [[noreturn]] static void enter_bootloader() { reset_into(detail::chip_at.system_memory); }
 };
 
+/// @}
 } // namespace erworks::hal

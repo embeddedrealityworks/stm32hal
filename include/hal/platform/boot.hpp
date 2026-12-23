@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup boot Boot
 /// Bootloader helpers: is there an app behind the bootloader, start it, and
 /// reset the chip. Core registers (SysTick, NVIC, SCB) are at the same
 /// addresses on every Cortex-M, so they are written directly.
@@ -12,6 +12,8 @@
 #include <cstdint>
 
 namespace erworks::hal {
+/// @addtogroup boot
+/// @{
 
 /// An image at addr looks bootable: its initial stack pointer is in SRAM
 /// (0x20000000) and its reset vector in flash (0x08000000). Erased flash
@@ -72,4 +74,5 @@ inline constexpr std::uint32_t boot_magic = 0xB007'10ADU;
   system_reset();
 }
 
+/// @}
 } // namespace erworks::hal

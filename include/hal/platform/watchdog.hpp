@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup watchdog Watchdog
 /// stm32 implementation of <hal/watchdog.hpp>, picked by the registers the
 /// instance has:
 ///
@@ -16,6 +16,8 @@
 #include <hal/watchdog.hpp>
 
 namespace erworks::hal {
+/// @addtogroup watchdog
+/// @{
 
 namespace detail {
   template <auto G, watchdog_config C>
@@ -51,4 +53,5 @@ struct iwdg : decltype(detail::select_iwdg<G, C>()) {};
 template <auto G, watchdog_config C>
 struct wwdg : decltype(detail::select_wwdg<G, C>()) {};
 
+/// @}
 } // namespace erworks::hal

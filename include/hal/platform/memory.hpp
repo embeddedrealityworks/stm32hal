@@ -1,12 +1,14 @@
 #pragma once
 
-/// @file
+/// @defgroup memory Memory
 /// stm32 implementation of hal::memory_bank (<hal/memory.hpp>) on FSMC/FMC:
 /// ip::fmc_sram_v1 (NOR, PSRAM, SRAM) and ip::fmc_sdram_v1.
 #include <hal/memory.hpp>
 #include <hal/platform/ip/fmc_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup memory
+/// @{
 
 /// A NOR/PSRAM/SRAM sub-bank (NE1-NE4) on FSMC/FMC.
 /// @tparam G the instance (`mcu::fsmc`, `mcu::fmc`).
@@ -22,4 +24,5 @@ struct sram_bank : ip::fmc_sram_v1<G, Bank, C> {};
 template <auto G, unsigned Bank, memory_config C>
 struct sdram_bank : ip::fmc_sdram_v1<G, Bank, C> {};
 
+/// @}
 } // namespace erworks::hal

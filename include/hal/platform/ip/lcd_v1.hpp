@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup lcd_v1 lcd_v1
+/// @ingroup ip
 /// The segment LCD controller (L0, L1, L4, U0, WB, WL3) as a
 /// hal::segment_display: 1 to 8 COMs (static, 1/2 to 1/8 duty), bias 1/2 to
 /// 1/4, the internal step-up converter for VLCD, the frame rate from the LCD
@@ -26,6 +27,8 @@
 #include <utility>
 
 namespace erworks::hal {
+/// @addtogroup lcd_v1
+/// @{
 
 /// The glass and its drive.
 struct lcd_config {
@@ -38,6 +41,8 @@ struct lcd_config {
 };
 
 namespace ip {
+  /// @addtogroup lcd_v1
+  /// @{
 
 /// PS and DIV for a frame rate: f = clock / (2^PS x (16 + DIV) x coms).
 struct lcd_div {
@@ -151,5 +156,7 @@ private:
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

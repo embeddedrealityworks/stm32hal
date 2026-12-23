@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup audio Audio
 /// Audio out, picked by the registers the instance has: SPI in I2S mode
 /// (ip::i2s_out_v1, F2/F4/F7) or SAI (ip::sai_out_v1, with its kernel clock
 /// as KernelHz); audio in from S/PDIF (ip::spdifrx_in_v1) or a PDM
@@ -19,6 +19,8 @@
 #include <hal/platform/ip/spdifrx_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup audio
+/// @{
 
 namespace detail {
   template <auto G, audio_config C, typename Handler, typename Dma, std::uint32_t KernelHz>
@@ -67,4 +69,5 @@ struct audio_out : decltype(detail::select_audio_out<G, C, Handler, Dma, KernelH
 template <auto G, audio_config C, typename Handler, typename Dma>
 struct audio_in : decltype(detail::select_audio_in<G, C, Handler, Dma>()) {};
 
+/// @}
 } // namespace erworks::hal

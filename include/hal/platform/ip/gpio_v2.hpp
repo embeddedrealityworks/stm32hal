@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup gpio_v2 gpio_v2
+/// @ingroup ip
 /// MODER/OTYPER/OSPEEDR/PUPDR/AFR ports (F2, F4 and later families).
 #include <hal/gpio.hpp>
 #include <hal/platform/detail/regs.hpp>
@@ -8,6 +9,8 @@
 #include <stm32/common/fieldtypes.hpp>
 
 namespace erworks::hal::ip {
+/// @addtogroup gpio_v2
+/// @{
 
 /// GPIO v2 pin setup (MODER/OTYPER/OSPEEDR/PUPDR/AFR), behind hal::pin.
 /// Whole-register read-modify-writes: the layout (2 bits a pin, 1 for
@@ -76,4 +79,5 @@ struct gpio_v2 {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

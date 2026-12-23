@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup multicore Multicore
 /// Hardware semaphores (ip::hsem_v1, hal::hardware_semaphore) and the
 /// mailbox between the cores (ip::ipcc_v1, hal::mailbox):
 ///
@@ -18,6 +18,8 @@
 #include <hal/platform/ip/ipcc_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup multicore
+/// @{
 
 /// Hardware semaphores.
 /// @tparam G the instance (`mcu::hsem`).
@@ -30,4 +32,5 @@ struct hsem : ip::hsem_v1<G, Core> {};
 template <auto G>
 struct ipcc : ip::ipcc_v1<G> {};
 
+/// @}
 } // namespace erworks::hal

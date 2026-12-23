@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup touch Touch
 /// stm32 implementation of <hal/touch.hpp>: one TSC key, its group and the
 /// IOs from the datasheet's TSC_Gx_IOy pins:
 ///
@@ -13,6 +13,8 @@
 #include <hal/touch.hpp>
 
 namespace erworks::hal {
+/// @addtogroup touch
+/// @{
 
 namespace detail {
   template <auto G, unsigned Group, unsigned SamplingIo, unsigned ChannelIo>
@@ -34,4 +36,5 @@ namespace detail {
 template <auto G, unsigned Group, unsigned SamplingIo, unsigned ChannelIo>
 struct touch_key : decltype(detail::select_touch<G, Group, SamplingIo, ChannelIo>()) {};
 
+/// @}
 } // namespace erworks::hal

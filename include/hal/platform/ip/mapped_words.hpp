@@ -1,11 +1,14 @@
 #pragma once
 
-/// @file
+/// @defgroup mapped_words mapped_words
+/// @ingroup ip
 /// 32-bit memory access by address, for IPs reached at raw offsets (OTG
 /// FS, SDIO FIFOs): the chip's memory here, a model in host tests.
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup mapped_words
+/// @{
 
 /// The chip's memory, 32-bit words.
 struct mapped_words {
@@ -19,4 +22,5 @@ struct mapped_words {
   static void store8(std::uintptr_t a, std::uint8_t v) { *reinterpret_cast<std::uint8_t volatile *>(a) = v; }
 };
 
+/// @}
 } // namespace erworks::hal::ip

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup mdma_v1 mdma_v1
+/// @ingroup ip
 /// MDMA channels (H7, N6): as dma_v1, one polled block between a peripheral
 /// register and memory, one item per request on the trigger TSEL (the
 /// reference manual's MDMA trigger table). Channels count from 0. Memory in
@@ -11,6 +12,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup mdma_v1
+/// @{
 
 /// MDMA channel: a polled block transfer.
 /// @tparam G the controller (`mcu::mdma`).
@@ -87,4 +90,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

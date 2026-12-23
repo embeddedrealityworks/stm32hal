@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup cache_v1 cache_v1
+/// @ingroup ip
 /// Caches as hal::cache:
 ///
 /// - ICACHE (H5, L5, N6, U3, U5, WBA, H7R/S): EN; flush() is CACHEINV, waits
@@ -23,6 +24,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup cache_v1
+/// @{
 
 /// ICACHE.
 /// @tparam G the instance (`mcu::icache`).
@@ -164,4 +167,5 @@ private:
   static void acr(std::uint32_t v) { detail::set_reg<"flash", "acr">(G, v); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

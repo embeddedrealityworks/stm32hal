@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup flash_v4 flash_v4
+/// @ingroup ip
 /// Internal sector flash with flash words and a clear register (CCR): H5,
 /// H7. Sector erase (SER, START), program a flash word at a time, errors
 /// cleared through CCR. The layouts, told apart by their registers:
@@ -22,6 +23,8 @@
 #include <array>
 
 namespace erworks::hal::ip {
+/// @addtogroup flash_v4
+/// @{
 
 /// Sector flash with flash words and CCR.
 /// @tparam G the instance (`mcu::flash`).
@@ -196,4 +199,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

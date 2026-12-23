@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup flash_v1 flash_v1
+/// @ingroup ip
 /// Internal flash, the two register sets: pages (KEYR/SR/CR/AR: F0, F1, F3)
 /// and sectors (KEYR/SR/CR with SNB, OPTCR: F2, F4). Polled, timeouts on
 /// hal::clock. Code runs from the same bank, so the CPU stalls during each
@@ -17,6 +18,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup flash_v1
+/// @{
 
 /// Where flash is mapped (0x08000000). Host tests pass a buffer instead.
 struct mapped_flash {
@@ -234,4 +237,5 @@ struct flash_sectors {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

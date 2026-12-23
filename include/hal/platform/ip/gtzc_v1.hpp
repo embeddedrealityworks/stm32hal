@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup gtzc_v1 gtzc_v1
+/// @ingroup ip
 /// GTZC TZSC: a peripheral's secure and privileged attributes (H5, L5, U3,
 /// U5, WBA). The attribute is the TZSC SECCFGRn/PRIVCFGRn field named after
 /// the peripheral ("usart2sec", "octospi1_regsec"), found at compile time
@@ -22,6 +23,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup gtzc_v1
+/// @{
 
 /// TZSC.
 /// @tparam G the instance (`mcu::gtzc1_tzsc`, U5's `mcu::gtzc2_tzsc`).
@@ -81,4 +84,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

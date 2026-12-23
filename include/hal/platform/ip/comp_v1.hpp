@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup comp_v1 comp_v1
+/// @ingroup ip
 /// COMPx as a hal::analog_comparator, on every layout the parts have, found
 /// by name: a CSR per comparator (comp<n>_csr: F3, G0, L0, L4, L5, U0, U3,
 /// U5, WB, WBA, WL; G4's comp_c<n>csr), CFGR<n> with the output in SR (H5,
@@ -28,6 +29,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup comp_v1
+/// @{
 
 /// Comparator N of instance G.
 /// @tparam G the instance (`mcu::comp`, `mcu::comp1` on H7, `mcu::syscfg_comp_opamp` on F3, `mcu::syscfg_comp` on F0/L0).
@@ -245,4 +248,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

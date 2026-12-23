@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup usb USB
 /// stm32 implementation of hal::usb_controller (<hal/usb.hpp>), picked by
 /// the registers the instance has. Run it with the middleware `usb` stack.
 #include <hal/platform/ip/otg_fs_v1.hpp>
@@ -9,6 +9,8 @@
 #include <hal/usb.hpp>
 
 namespace erworks::hal {
+/// @addtogroup usb
+/// @{
 
 namespace detail {
   template <auto G>
@@ -34,4 +36,5 @@ namespace detail {
 template <auto G>
 struct usb : decltype(detail::select_usb<G>()) {};
 
+/// @}
 } // namespace erworks::hal

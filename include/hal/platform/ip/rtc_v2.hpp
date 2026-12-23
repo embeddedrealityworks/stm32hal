@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup rtc_v2 rtc_v2
+/// @ingroup ip
 /// The calendar RTC (TR/DR/ISR/PRER, BCD time and date: F0, F2, F3, F4, L1,
 /// F7...). Reads bypass the shadow registers (BYPSHAD), so they are right
 /// straight after a reset or stop mode without waiting for RSF; a read
@@ -11,6 +12,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup rtc_v2
+/// @{
 
 /// RTC v2: a hal::real_time_clock.
 /// @tparam G the instance (`mcu::rtc`).
@@ -169,4 +172,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

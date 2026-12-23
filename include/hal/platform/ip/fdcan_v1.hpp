@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup fdcan_v1 fdcan_v1
+/// @ingroup ip
 /// FDCAN (C0, G0, G4, H5, L5, U3, U5 with the fixed message RAM layout; H7
 /// with the configurable one), polled, timeouts on hal::clock. Each instance has 212 words of message RAM
 /// at fixed offsets (RM0440 44.3.3): 28 11-bit and 8 29-bit filters, two
@@ -22,6 +23,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup fdcan_v1
+/// @{
 
 /// @cond INTERNAL
 namespace fdcan_detail {
@@ -327,4 +330,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

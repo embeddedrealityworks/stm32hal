@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup tamp Tamper
 /// TAMP's backup registers (ip::tamp_v1), hal::backup_registers:
 ///
 /// @code
@@ -12,10 +12,13 @@
 #include <hal/power.hpp>
 
 namespace erworks::hal {
+/// @addtogroup tamp
+/// @{
 
 /// TAMP's backup registers.
 /// @tparam G the instance (`mcu::tamp`).
 template <auto G>
 struct tamp : ip::tamp_v1<G> {};
 
+/// @}
 } // namespace erworks::hal

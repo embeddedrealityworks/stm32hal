@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup rtc_v1 rtc_v1
+/// @ingroup ip
 /// The F1 RTC: a 32-bit seconds counter (CNTH/CNTL) and its alarm, with
 /// 16-bit backup registers in BKP. The counter counts seconds since
 /// 2000-01-01 00:00:00 here. Writes go through configuration mode (CNF),
@@ -10,6 +11,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup rtc_v1
+/// @{
 
 /// RTC v1: a hal::real_time_clock.
 /// @tparam G the instance (`mcu::rtc`).
@@ -141,4 +144,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

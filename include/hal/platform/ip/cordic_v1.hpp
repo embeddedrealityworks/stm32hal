@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup cordic_v1 cordic_v1
+/// @ingroup ip
 /// CORDIC (G4, H5, H7, U5) as a hal::cordic_unit: q1.31 arguments and
 /// results (ARGSIZE, RESSIZE 0), precision 6 (24 iterations, about 2^-19),
 /// in zero-overhead mode: CSR, the arguments to WDATA, the results read from
@@ -22,6 +23,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup cordic_v1
+/// @{
 
 /// CORDIC.
 /// @tparam G the instance (`mcu::cordic`).
@@ -76,4 +79,5 @@ private:
   static auto read() -> std::int32_t { return static_cast<std::int32_t>(detail::get_reg<"cordic", "rdata">(G)); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

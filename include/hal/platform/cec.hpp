@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup cec CEC
 /// HDMI-CEC, a hal::cec_bus: ip::cec_v1 (F0, F3, F4x6, F7, G0, H5, H7) or
 /// ip::cec_f1 (F100).
 ///
@@ -16,6 +16,8 @@
 #include <type_traits>
 
 namespace erworks::hal {
+/// @addtogroup cec
+/// @{
 
 /// The CEC IP for G.
 template <auto G>
@@ -26,4 +28,5 @@ using select_cec = std::conditional_t<detail::has_reg<"cec", "csr", G>, ip::cec_
 template <auto G>
 struct cec : select_cec<G> {};
 
+/// @}
 } // namespace erworks::hal

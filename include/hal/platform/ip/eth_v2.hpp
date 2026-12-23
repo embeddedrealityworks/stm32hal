@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup eth_v2 eth_v2
+/// @ingroup ip
 /// Ethernet QoS MAC (H5, H7): a polled hal::ethernet_mac and hal::mdio_bus,
 /// the same shape as eth_v1: rings of 4 receive and 2 transmit descriptors
 /// (normal format, tail pointers) with 1536-byte buffers in the driver; the
@@ -18,6 +19,8 @@
 #include <hal/platform/ip/eth_v1.hpp>
 
 namespace erworks::hal::ip {
+/// @addtogroup eth_v2
+/// @{
 
 /// @cond INTERNAL
 namespace eth_detail {
@@ -199,4 +202,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

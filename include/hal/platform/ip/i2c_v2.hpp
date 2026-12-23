@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup i2c_v2 i2c_v2
+/// @ingroup ip
 /// I2C with TIMINGR/ISR/CR2.NBYTES (F0, F3, F7, L4, G4...), polled
 /// controller, timeouts on hal::clock. The hardware runs the bytes: CR2 holds
 /// the address, count and direction, START begins, AUTOEND sends the STOP.
@@ -26,6 +27,8 @@
 #include <type_traits>
 
 namespace erworks::hal::ip {
+/// @addtogroup i2c_v2
+/// @{
 
 /// TIMINGR, named TIMING on WB0x and WL3x.
 template <auto G>
@@ -309,4 +312,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

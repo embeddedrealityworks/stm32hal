@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup dac DAC
 /// stm32 implementation of <hal/dac.hpp>, picked by the registers the
 /// instance has. The application sets the pins (analog()) and calls init().
 #include <hal/dac.hpp>
@@ -8,6 +8,8 @@
 #include <hal/platform/ip/dac_v2.hpp>
 
 namespace erworks::hal {
+/// @addtogroup dac
+/// @{
 
 namespace detail {
   template <auto G, dac_config C>
@@ -29,4 +31,5 @@ namespace detail {
 template <auto G, dac_config C = dac_config{}>
 struct dac : decltype(detail::select_dac<G, C>()) {};
 
+/// @}
 } // namespace erworks::hal

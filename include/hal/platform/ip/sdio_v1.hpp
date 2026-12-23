@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup sdio_v1 sdio_v1
+/// @ingroup ip
 /// SDIO (F1 high-density, F2, F4, L1, L4), SDMMC v1 (F7) and SDMMC v2 (L4+,
 /// L5, U5, H5, H7, U3, N6): an SD card as a polled hal::block_device. Same
 /// register offsets; v2 encodes CMD, CLKCR and the data start differently
@@ -30,6 +31,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup sdio_v1
+/// @{
 
 /// @cond INTERNAL
 namespace sd_detail {
@@ -315,4 +318,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

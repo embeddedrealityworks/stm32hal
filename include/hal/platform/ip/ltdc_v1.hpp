@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup ltdc_v1 ltdc_v1
+/// @ingroup ip
 /// LTDC as a hal::framebuffer_display: one layer, full screen, RGB565, after
 /// ST's HAL (HAL_LTDC_Init, LTDC_SetConfig):
 ///
@@ -31,6 +32,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup ltdc_v1
+/// @{
 
 /// A panel's timing, in pixel clocks and lines, as its datasheet gives it.
 struct ltdc_timing {
@@ -111,4 +114,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

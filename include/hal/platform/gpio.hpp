@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup gpio GPIO
 /// stm32 implementation of <hal/gpio.hpp>, picked by the registers the
 /// port has (GPIO v2 MODER, or F1 CRL/CRH).
 /// @code
@@ -17,6 +17,8 @@
 #include <concepts>
 
 namespace erworks::hal {
+/// @addtogroup gpio
+/// @{
 
 /// One GPIO pin: setup (each call turns the port clock on), level and
 /// toggle (from hal::pin_base). Satisfies hal::input_pin and hal::output_pin.
@@ -108,4 +110,5 @@ struct pin : pin_base {
   }
 };
 
+/// @}
 } // namespace erworks::hal

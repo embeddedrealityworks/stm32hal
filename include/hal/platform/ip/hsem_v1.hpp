@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup hsem_v1 hsem_v1
+/// @ingroup ip
 /// HSEM (H7, WB, WL) as a hal::hardware_semaphore, one-step locks: reading
 /// RLRx takes semaphore x if it was free and returns LOCK with the taker's
 /// core ID; it is ours when that is our ID and process 0. unlock() writes
@@ -22,6 +23,8 @@
 #include <utility>
 
 namespace erworks::hal::ip {
+/// @addtogroup hsem_v1
+/// @{
 
 /// CPU1's HSEM core ID by family.
 inline constexpr std::uint32_t hsem_cpu1 = std::string_view{mcu::config::mcu_family} == "h7" ? 3U : 4U;
@@ -76,4 +79,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

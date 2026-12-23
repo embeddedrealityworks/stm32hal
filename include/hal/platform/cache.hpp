@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup cache Cache
 /// Caches (ip::cache_v1), each a hal::cache:
 ///
 /// @code
@@ -12,6 +12,8 @@
 #include <hal/system.hpp>
 
 namespace erworks::hal {
+/// @addtogroup cache
+/// @{
 
 /// The instruction cache (ICACHE).
 /// @tparam G the instance (`mcu::icache`).
@@ -28,4 +30,5 @@ struct dcache : ip::dcache_v1<G> {};
 template <auto G>
 struct art : ip::art_v1<G> {};
 
+/// @}
 } // namespace erworks::hal

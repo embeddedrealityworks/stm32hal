@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup swo SWO
 /// SWO output for cib logging: ITM stimulus port 0 through the TPIU in NRZ
 /// (UART) mode at Hz baud, from HCLK. A cib component, listed next to
 /// hal::system; it is a destination for cib's binary (string catalog) logger,
@@ -33,6 +33,8 @@
 #include <iterator>
 
 namespace erworks::hal {
+/// @addtogroup swo
+/// @{
 
 /// SWO trace output, a cib component: ITM port 0 through the TPIU at Hz baud.
 /// @tparam Hz the SWO baud; must divide HCLK exactly.
@@ -136,4 +138,5 @@ struct swo {
     cib::config(cib::extend<cib::EarlyRuntimeInit>(system::clock_tree >> *start));
 };
 
+/// @}
 } // namespace erworks::hal

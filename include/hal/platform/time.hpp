@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup time Time
 /// stm32 implementation of <hal/time.hpp>: SysTick at 1 kHz from HCLK.
 /// A cib component, listed next to hal::system with its IRQ:
 /// @code
@@ -22,6 +22,8 @@
 #include <cstdint>
 
 namespace erworks::hal {
+/// @addtogroup time
+/// @{
 namespace detail {
   extern std::uint32_t volatile ms_ticks; ///< src/time.cpp
 } // namespace detail
@@ -70,4 +72,5 @@ struct clock : clock_base {
                 cib::extend<cib::EarlyRuntimeInit>(system::clock_tree >> *start));
 };
 
+/// @}
 } // namespace erworks::hal

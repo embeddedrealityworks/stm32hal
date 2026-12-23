@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup pwr_v1 pwr_v1
+/// @ingroup ip
 /// PWR with CR/CSR (F0, F1, F2, F3, F4): sleep, stop and standby. The core's
 /// SCR picks deep sleep; stop waits with WFE and SEVONPEND, so any EXTI line
 /// set pending (a pin_irq, the RTC alarm) wakes it, with or without its
@@ -20,6 +21,8 @@
 #endif
 
 namespace erworks::hal::ip {
+/// @addtogroup pwr_v1
+/// @{
 
 namespace pwr_detail {
 #if defined(__arm__)
@@ -165,4 +168,5 @@ struct pwr_v1 {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

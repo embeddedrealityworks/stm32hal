@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup adc_v3 adc_v3
+/// @ingroup ip
 /// ADC with ISR/CR/CFGR/SQR (F3, G4, H5, L4, L5, N6, U3, WB: 12 bits; H7: 16 and
 /// U5's ADC1: 14; H7, U3, U5 with channel preselection, PCSEL), one
 /// software-started conversion at a time, timeouts on hal::clock. init()
@@ -18,6 +19,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup adc_v3
+/// @{
 
 /// ADC v3 (F3, G4, L4, L5, WB, H7, U5): hal::adc_device.
 /// @tparam G the instance (`mcu::adc1`...`adc4`).
@@ -141,4 +144,5 @@ struct adc_v3 : adc_base {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

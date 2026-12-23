@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup spi_v2 spi_v2
+/// @ingroup ip
 /// SPI with CFG1/CFG2 (H5, H7, U3, U5, N6): polled controller, 8-bit
 /// frames, timeouts on hal::clock. Each transfer sets TSIZE, so the
 /// hardware ends it (EOT) after the last byte has left. Raw bits: the SVDs
@@ -20,6 +21,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup spi_v2
+/// @{
 
 /// SPI v2 (CFG1/CFG2): polled hal::spi_bus, 8-bit frames.
 /// @tparam G the instance.
@@ -108,4 +111,5 @@ struct spi_v2 : spi_base {
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

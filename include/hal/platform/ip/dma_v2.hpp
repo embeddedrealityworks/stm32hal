@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dma_v2 dma_v2
+/// @ingroup ip
 /// DMA with streams (SxCR, F2, F4, F7, H7 through DMAMUX): as dma_v1, the stream taking one of
 /// eight request lines (CHSEL) and running in direct mode (no FIFO). The
 /// reference manual's request table gives stream and channel (F4: SPI2 TX is
@@ -13,6 +14,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup dma_v2
+/// @{
 
 /// DMA v2 stream (F2, F4, F7) in direct mode: as dma_v1, the stream taking
 /// one of eight request lines.
@@ -172,4 +175,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

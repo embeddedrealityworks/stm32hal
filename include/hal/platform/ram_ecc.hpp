@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup ram_ecc RAM ECC
 /// SRAM error checking (ip::ramcfg_v1, ip::ramecc_v1), each a
 /// hal::ecc_monitor:
 ///
@@ -16,6 +16,8 @@
 #include <hal/system.hpp>
 
 namespace erworks::hal {
+/// @addtogroup ram_ecc
+/// @{
 
 /// RAMCFG for SRAM N: error checking and erase.
 /// @tparam G the instance (`mcu::ramcfg`).
@@ -29,4 +31,5 @@ struct ramcfg : ip::ramcfg_v1<G, N> {};
 template <auto G, unsigned N>
 struct ramecc : ip::ramecc_v1<G, N> {};
 
+/// @}
 } // namespace erworks::hal

@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup subghz Sub-GHz radio
 /// The STM32WL's SUBGHZ radio, LoRa (ip::subghz_v1): a hal::packet_radio.
 ///
 /// @code
@@ -12,6 +12,8 @@
 #include <hal/platform/ip/subghz_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup subghz
+/// @{
 
 /// SUBGHZ radio (WL): spreading factor, bandwidth (kHz), PA, TCXO, RF switch.
 template <unsigned Sf = 7, unsigned BwKhz = 125, ip::subghz_pa Pa = ip::subghz_pa::low,
@@ -24,4 +26,5 @@ using ip::subghz_tcxo;
 
 static_assert(packet_radio<subghz<>>);
 
+/// @}
 } // namespace erworks::hal

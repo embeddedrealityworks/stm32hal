@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup iwdg_v1 iwdg_v1
+/// @ingroup ip
 /// Independent watchdog (KR/PR/RLR/SR, and WINR on F0/F3/L4...): clocked by
 /// the LSI, so it keeps running when the main clock fails. Started, it cannot
 /// be stopped; only a reset does.
@@ -13,6 +14,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup iwdg_v1
+/// @{
 
 /// The nominal LSI: 40 kHz on F0/F1/F3, 32 kHz on the others.
 /// shortcut: the nominal LSI (40 kHz F0/F1/F3, 32 kHz others; F1's is
@@ -78,4 +81,5 @@ struct iwdg_v1 {
   static void kick() { detail::set_reg<"iwdg", "kr">(G, 0xAAAAU); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

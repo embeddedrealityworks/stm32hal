@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dac_v1 dac_v1
+/// @ingroup ip
 /// DAC with CR/DHR12Rx (every family with a DAC but WL3x): two 12-bit channels (one on U0, WL and small parts),
 /// output buffer on, no trigger, so the output follows each write one APB
 /// cycle later.
@@ -12,6 +13,8 @@
 #include <string_view>
 
 namespace erworks::hal {
+/// @addtogroup dac_v1
+/// @{
 
 /// DAC settings.
 struct dac_config {
@@ -21,6 +24,8 @@ struct dac_config {
 };
 
 namespace ip {
+  /// @addtogroup dac_v1
+  /// @{
 
 /// DAC v1: two 12-bit channels, buffered, untriggered; hal::dac_device.
 /// @tparam G the instance.
@@ -90,5 +95,7 @@ struct dac_v1 : dac_base {
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

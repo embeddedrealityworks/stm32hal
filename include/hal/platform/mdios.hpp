@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup mdios MDIO slave
 /// An MDIO target on MDIOS (ip::mdios_v1: F7, H7, N6), a hal::mdio_target:
 ///
 /// @code
@@ -13,10 +13,13 @@
 #include <hal/platform/ip/mdios_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup mdios
+/// @{
 
 /// An MDIO target.
 /// @tparam G the instance (`mcu::mdios`).
 template <auto G>
 struct mdios : ip::mdios_v1<G> {};
 
+/// @}
 } // namespace erworks::hal

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup aes_v1 aes_v1
+/// @ingroup ip
 /// AES (TinyAES: F4, F7, G0, G4, H5, L0, L1, L4, L5, U0, U3, U5, WB, WBA, WL),
 /// SAES (H5, H7R/S, N6, U3, U5, WBA) and F7's CRYP that is the same IP, as
 /// a hal::aes_cipher: ECB, CBC, CTR, 128- or 256-bit keys (128 only where
@@ -37,6 +38,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup aes_v1
+/// @{
 
 namespace aes_detail {
   /// Bytes b[i..i+3] as a big-endian word.
@@ -171,4 +174,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

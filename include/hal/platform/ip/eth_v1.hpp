@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup eth_v1 eth_v1
+/// @ingroup ip
 /// ETH MAC (F107, F2, F4, F7): a polled hal::ethernet_mac and hal::mdio_bus.
 /// DMA through rings of 4 receive and 2 transmit descriptors with 1536-byte
 /// buffers in the driver; the PHY (clause 22, address Phy) autonegotiates
@@ -29,6 +30,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup eth_v1
+/// @{
 
 /// @cond INTERNAL
 namespace eth_detail {
@@ -287,4 +290,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

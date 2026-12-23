@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup i2c_v1 i2c_v1
+/// @ingroup ip
 /// I2C with SR1/SR2/CCR (F1, F2, F4, L1), polled controller, timeouts on
 /// hal::clock. Sequences from RM0008 and RM0090 "master receiver": 1, 2 and
 /// N byte reads differ. async_write runs on the event and error interrupts:
@@ -23,6 +24,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup i2c_v1
+/// @{
 
 /// @cond INTERNAL
 // The ISR steps, out of the class: instantiated once the bus type is complete.
@@ -352,4 +355,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup i2c_target i2c_target
+/// @ingroup ip
 /// I2C as a target: the MCU answers at its own 7-bit address, clock
 /// stretching on, and hands each write to the Handler (hal::i2c_target_handler)
 /// and asks it for each byte read, from the event and error interrupts. A
@@ -25,6 +26,8 @@
 #include <type_traits>
 
 namespace erworks::hal::ip {
+/// @addtogroup i2c_target
+/// @{
 
 /// @cond INTERNAL
 template <typename T>
@@ -202,4 +205,5 @@ struct i2c_target_v2 : i2c_target_irqs<i2c_target_v2<G, Address, Handler, N>, G>
   static void on_er_irq() { detail::set_reg<"i2c", "icr">(G, errors); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

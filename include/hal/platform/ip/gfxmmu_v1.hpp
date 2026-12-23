@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup gfxmmu_v1 gfxmmu_v1
+/// @ingroup ip
 /// GFXMMU, after ST's HAL (HAL_GFXMMU_Init, _ConfigLutLine, _ModifyBuffers):
 /// up to four virtual frame buffers of 1024 lines, 4096 bytes (256 blocks of
 /// 16 bytes) apart, whose visible blocks are packed one line after another in
@@ -29,6 +30,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup gfxmmu_v1
+/// @{
 
 /// One virtual line's visible blocks (16 bytes each), first to last inclusive.
 struct gfxmmu_line {
@@ -122,4 +125,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup usart USART
 /// stm32 implementation of <hal/serial.hpp>, picked by the registers the
 /// instance has. The application sets the pins (TX alternate(), RX alternate()
 /// on F4, input() on F1) and calls init() in its RuntimeInit step.
@@ -8,6 +8,8 @@
 #include <hal/serial.hpp>
 
 namespace erworks::hal {
+/// @addtogroup usart
+/// @{
 
 namespace detail {
   template <auto G, serial_config C>
@@ -27,4 +29,5 @@ namespace detail {
 template <auto G, serial_config C = serial_config{}>
 struct usart : decltype(detail::select_usart<G, C>()) {};
 
+/// @}
 } // namespace erworks::hal

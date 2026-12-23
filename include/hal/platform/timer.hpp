@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup timer Timer
 /// Timers in their roles, picked by the registers the instance has (TIMx
 /// with CCMR: ip/tim_v1.hpp, every family; basic timers only as periodic). Channels are 1 to 4; the app sets
 /// the pins (alternate function) and calls init() or start().
@@ -18,6 +18,8 @@
 #include <hal/platform/ip/tim_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup timer
+/// @{
 
 namespace detail {
   template <auto G>
@@ -91,4 +93,5 @@ struct periodic : decltype([] {
   }
 }()) {};
 
+/// @}
 } // namespace erworks::hal

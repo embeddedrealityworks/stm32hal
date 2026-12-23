@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup rcc RCC
 /// Peripheral clock enable and bus frequency, found by name in the part's RCC:
 /// "i2c1" is apb1enr.i2c1en on F1 and F4, "gpioa" is apb2enr.iopaen on F1 and
 /// ahb1enr.gpioaen on F4.
@@ -16,6 +16,8 @@
 #include <string_view>
 
 namespace erworks::hal {
+/// @addtogroup rcc
+/// @{
 namespace detail {
 
   using rcc_t = decltype(mcu::rcc);
@@ -241,9 +243,12 @@ constexpr std::uint32_t bus_hz = [] {
   }
 }();
 
+/// @}
 } // namespace erworks::hal
 
 namespace erworks::hal {
+/// @addtogroup rcc
+/// @{
 
 /// Frequency of the timer clock of G: its APB clock, doubled when that APB's
 /// prescaler isn't 1 (RM: "TIMxCLK = 2 x PCLKx" then).
@@ -259,4 +264,5 @@ constexpr std::uint32_t timer_hz = [] {
   return div == 1 ? bus_hz<G> : 2 * bus_hz<G>;
 }();
 
+/// @}
 } // namespace erworks::hal

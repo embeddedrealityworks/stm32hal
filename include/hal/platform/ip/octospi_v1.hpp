@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup octospi_v1 octospi_v1
+/// @ingroup ip
 /// OCTOSPI (L4+, L5, U5, H5, H7, U3), XSPI (H7R/S, N6) and HSPI (U5): one
 /// register map, a polled hal::qspi_bus. Indirect transfers through the
 /// FIFO a byte at a time, and memory-mapped reads; single to octal lines,
@@ -16,6 +17,8 @@
 #include <hal/platform/ip/quadspi_v1.hpp>
 
 namespace erworks::hal::ip {
+/// @addtogroup octospi_v1
+/// @{
 
 /// @cond INTERNAL
 namespace octospi_detail {
@@ -118,4 +121,5 @@ private:
   static void wr(std::uintptr_t o, std::uint32_t v) { Mem::store(regs + o, v); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup wwdg_v1 wwdg_v1
+/// @ingroup ip
 /// Window watchdog (CR/CFR/SR): a 7-bit counter on PCLK1 / 4096 / 2^WDGTB
 /// that resets the chip when it drops from 0x40 to 0x3F, or when it is
 /// reloaded while still above the window W. Started, it cannot be stopped.
@@ -12,6 +13,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup wwdg_v1
+/// @{
 
 /// WWDG: a hal::watchdog with a window, on PCLK1 / 4096 / 2^WDGTB.
 /// @tparam G the instance.
@@ -65,4 +68,5 @@ struct wwdg_v1 {
   static void kick() { detail::set_reg<"wwdg", "cr">(G, 0x80U | t); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

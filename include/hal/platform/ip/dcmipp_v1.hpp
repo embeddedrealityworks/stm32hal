@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup dcmipp_v1 dcmipp_v1
+/// @ingroup ip
 /// DCMIPP (H7R/S, N6) as a hal::camera_port: the parallel input, pipe 0
 /// dumping 8-bit RGB565 frames by its own bus master into two frame buffers
 /// in turn, after ST's HAL (HAL_DCMIPP_PARALLEL_SetConfig,
@@ -31,6 +32,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup dcmipp_v1
+/// @{
 
 /// The DCMIPP interrupt's name; a template, so parts without one never look it up.
 template <auto>
@@ -136,4 +139,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

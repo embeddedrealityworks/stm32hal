@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup ramcfg_v1 ramcfg_v1
+/// @ingroup ip
 /// SRAM error checking as hal::ecc_monitor, and erase:
 ///
 /// - RAMCFG (H5, N6, U3, U5, WBA), SRAM N's registers spelt MNxx, RAMNxx or
@@ -30,6 +31,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup ramcfg_v1
+/// @{
 
 /// RAMCFG, one SRAM.
 /// @tparam G the instance (`mcu::ramcfg`).
@@ -163,4 +166,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

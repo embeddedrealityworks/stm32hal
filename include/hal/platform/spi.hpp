@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup spi SPI
 /// stm32 implementation of <hal/spi.hpp>, picked by the registers the
 /// instance has. The application sets the pins (SCK and MOSI alternate(),
 /// MISO alternate() on F4 or input() on F1, chip select output()) and calls
@@ -12,6 +12,8 @@
 #include <hal/spi.hpp>
 
 namespace erworks::hal {
+/// @addtogroup spi
+/// @{
 
 namespace detail {
   template <auto G, spi_config C, typename TxDma>
@@ -46,4 +48,5 @@ struct spi_target : ip::spi_target_v1<G, Handler, Mode> {
                 "hal: SPI target on this SPI IP not implemented yet");
 };
 
+/// @}
 } // namespace erworks::hal

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup sai_v1 sai_v1
+/// @ingroup ip
 /// SAI block A as a hal::audio_port (F4, F7, G4, H5, H7, L4, L5, N6, U3, U5,
 /// WB): transmit, the MCU driving the clocks, a circular DMA buffer whose
 /// halves the Handler renders from the channel's interrupt.
@@ -38,6 +39,8 @@
 #include <span>
 
 namespace erworks::hal {
+/// @addtogroup sai_v1
+/// @{
 
 namespace detail {
   /// MCKDIV and the frame rate it makes.
@@ -82,6 +85,8 @@ namespace detail {
 } // namespace detail
 
 namespace ip {
+  /// @addtogroup sai_v1
+  /// @{
 
 /// SAI block A transmit: a hal::audio_port fed by Handler::render.
 /// @tparam G the SAI instance (`mcu::sai1`, G4/U3 `mcu::sai`).
@@ -220,5 +225,7 @@ private:
   }
 };
 
+  /// @}
 } // namespace ip
+/// @}
 } // namespace erworks::hal

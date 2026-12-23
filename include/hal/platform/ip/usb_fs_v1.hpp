@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup usb_fs_v1 usb_fs_v1
+/// @ingroup ip
 /// USB full-speed device (F1, F3xB/C: EPnR, CNTR, ISTR, DADDR, BTABLE, 512 B
 /// packet memory with 16-bit words at 32-bit strides): a polled
 /// hal::usb_controller. The application sets the pins (F3: PA11/PA12
@@ -20,6 +21,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup usb_fs_v1
+/// @{
 
 /// USB FS device controller.
 /// @tparam G the instance (`mcu::usb` on F1, `mcu::usb_fs` on F3).
@@ -225,4 +228,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup i2c I2C
 /// stm32 implementation of <hal/i2c.hpp>, picked by the registers the
 /// instance has. The application sets the pins (alternate(), open drain) and
 /// calls init() in its RuntimeInit step.
@@ -10,6 +10,8 @@
 #include <hal/platform/ip/i2c_target.hpp>
 
 namespace erworks::hal {
+/// @addtogroup i2c
+/// @{
 
 namespace detail {
   template <auto G, i2c_config C>
@@ -54,4 +56,5 @@ namespace detail {
 template <auto G, std::uint8_t Address, i2c_target_handler Handler, std::size_t N = 32>
 struct i2c_target : decltype(detail::select_i2c_target<G, Address, Handler, N>()) {};
 
+/// @}
 } // namespace erworks::hal

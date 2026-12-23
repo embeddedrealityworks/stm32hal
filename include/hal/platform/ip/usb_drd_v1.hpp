@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup usb_drd_v1 usb_drd_v1
+/// @ingroup ip
 /// USB DRD full-speed device (C0, G0, H5, U0, U3: CHEPnR, CNTR, ISTR, DADDR,
 /// BCDR; the buffer table fixed at packet memory 0, 32-bit words): a polled
 /// hal::usb_controller. The device half of the dual-role IP; CHEPnR's
@@ -25,6 +26,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup usb_drd_v1
+/// @{
 
 /// @cond INTERNAL
 namespace usb_drd_detail {
@@ -237,4 +240,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

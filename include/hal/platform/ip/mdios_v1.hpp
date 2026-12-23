@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup mdios_v1 mdios_v1
+/// @ingroup ip
 /// MDIOS (F7, H7, N6) as a polled hal::mdio_target: an external MDIO master
 /// reads DOUTRn and writes DINRn (n the register, 0 to 31) at the port
 /// address in CR. WRFR and RDFR mark the registers written and read; they
@@ -21,6 +22,8 @@
 #include <utility>
 
 namespace erworks::hal::ip {
+/// @addtogroup mdios_v1
+/// @{
 
 /// MDIOS.
 /// @tparam G the instance (`mcu::mdios`).
@@ -93,4 +96,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

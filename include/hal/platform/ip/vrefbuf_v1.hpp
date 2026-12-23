@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup vrefbuf_v1 vrefbuf_v1
+/// @ingroup ip
 /// VREFBUF (G0, G4, H5, H7, L4, L5, N6, U0, U3, U5, WB, WL) as a
 /// hal::voltage_reference: CSR's ENVR on and HIZ off drive VREF+ at the VRS
 /// scale (1 to 3 bits, the voltages per family in the reference manual);
@@ -19,6 +20,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup vrefbuf_v1
+/// @{
 
 /// VREFBUF.
 /// @tparam G the instance (`mcu::vrefbuf`, `mcu::syscfg_vrefbuf` on WB).
@@ -50,4 +53,5 @@ private:
   static auto get() -> std::uint32_t { return detail::get_reg<"vrefbuf", "csr">(G); }
 };
 
+/// @}
 } // namespace erworks::hal::ip

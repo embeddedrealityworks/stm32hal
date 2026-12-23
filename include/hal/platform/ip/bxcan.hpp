@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup bxcan bxcan
+/// @ingroup ip
 /// bxCAN (F0, F1, F2, F3, F4, F7, L4), polled, timeouts on hal::clock.
 /// Register names resolve with or without the "can_" prefix some SVDs (F1)
 /// use. One filter bank takes every frame into FIFO 0. Whole-register access
@@ -16,6 +17,8 @@
 #include <string_view>
 
 namespace erworks::hal::ip {
+/// @addtogroup bxcan
+/// @{
 
 /// @cond INTERNAL
 namespace bxcan_detail {
@@ -186,4 +189,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

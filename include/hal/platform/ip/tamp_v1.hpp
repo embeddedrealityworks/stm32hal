@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup tamp_v1 tamp_v1
+/// @ingroup ip
 /// TAMP's backup registers (G0, G4, H5, H7R/S, L5, N6, U0, U3, U5, WBA, WL)
 /// as hal::backup_registers: BKPxR, kept on VBAT and through standby. init()
 /// clocks TAMP (RTCAPBEN) and lifts the backup domain's write protection
@@ -19,6 +20,8 @@
 #include <utility>
 
 namespace erworks::hal::ip {
+/// @addtogroup tamp_v1
+/// @{
 
 /// TAMP backup registers.
 /// @tparam G the instance (`mcu::tamp`).
@@ -82,4 +85,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

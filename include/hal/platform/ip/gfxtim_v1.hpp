@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup gfxtim_v1 gfxtim_v1
+/// @ingroup ip
 /// GFXTIM, after ST's HAL (HAL_GFXTIM_Init, _ClockGenerator_Config,
 /// _AbsoluteTimer_Reset, _Start, _GetCounter): the absolute frame and line
 /// counters clocked by a display's sync edges, to pace drawing to the panel.
@@ -25,6 +26,8 @@
 #include <cstdint>
 
 namespace erworks::hal::ip {
+/// @addtogroup gfxtim_v1
+/// @{
 
 /// A sync edge that clocks a GFXTIM counter (CGCR LCS/FCS encoding).
 enum class gfxtim_edge : std::uint8_t {
@@ -88,4 +91,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

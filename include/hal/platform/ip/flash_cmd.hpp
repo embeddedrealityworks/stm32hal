@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup flash_cmd flash_cmd
+/// @ingroup ip
 /// Command-driven flash (FLASH_CTRL: WB05, WB06, WB07, WB09, WL3x): ADDRESS
 /// takes the word offset from the start of flash, DATA0 the word, COMMAND
 /// starts it (ERASE 0x11 for a 2 KB page, WRITE 0x33 for one word), and
@@ -19,6 +20,8 @@
 #include <type_traits>
 
 namespace erworks::hal::ip {
+/// @addtogroup flash_cmd
+/// @{
 
 /// Where FLASH_CTRL parts map flash.
 struct mapped_flash_ctrl {
@@ -92,4 +95,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup rtc_common rtc_common
+/// @ingroup ip
 /// What both RTCs share: the backup domain (PWR DBP, RCC BDCR, the same bits
 /// on F1, F3 and F4), the clock source, calendar arithmetic, the alarm's EXTI
 /// line 17, and backup registers by a run-time index.
@@ -18,6 +19,8 @@
 #include <utility>
 
 namespace erworks::hal {
+/// @addtogroup rtc_common
+/// @{
 
 /// The RTC's clock (BDCR RTCSEL).
 enum class rtc_source : std::uint8_t {
@@ -30,6 +33,7 @@ struct rtc_config {
   rtc_source source = rtc_source::lse; ///< Its clock.
 };
 
+/// @}
 } // namespace erworks::hal
 
 namespace erworks::hal::ip::rtc_detail {

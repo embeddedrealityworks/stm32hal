@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup cec_f1 cec_f1
+/// @ingroup ip
 /// HDMI-CEC on F100 (CFGR, OAR, PRES, ESR, CSR, TXD, RXD) as a polled
 /// hal::cec_bus: a byte at a time through CSR's handshake. TSOM starts the
 /// header, TEOM marks the last byte; TBTRF asks for the next byte, or says
@@ -24,6 +25,8 @@
 #include <span>
 
 namespace erworks::hal::ip {
+/// @addtogroup cec_f1
+/// @{
 
 /// @cond INTERNAL
 namespace cec_f1_detail {
@@ -132,4 +135,5 @@ private:
   static inline std::uint8_t own = 0;
 };
 
+/// @}
 } // namespace erworks::hal::ip

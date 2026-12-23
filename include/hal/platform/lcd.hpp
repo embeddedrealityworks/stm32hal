@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup lcd LCD
 /// Segment LCD glass (ip::lcd_v1), a hal::segment_display:
 ///
 /// @code
@@ -12,6 +12,8 @@
 #include <hal/platform/ip/lcd_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup lcd
+/// @{
 
 /// The segment LCD controller.
 /// @tparam G the instance (`mcu::lcd`).
@@ -19,4 +21,5 @@ namespace erworks::hal {
 template <auto G, lcd_config C = lcd_config{}>
 struct lcd : ip::lcd_v1<G, C> {};
 
+/// @}
 } // namespace erworks::hal

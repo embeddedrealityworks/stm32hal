@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup vrefbuf VREFBUF
 /// The voltage reference buffer (ip::vrefbuf_v1), a hal::voltage_reference:
 ///
 /// @code
@@ -11,6 +11,8 @@
 #include <hal/platform/ip/vrefbuf_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup vrefbuf
+/// @{
 
 /// The voltage reference buffer.
 /// @tparam G the instance (`mcu::vrefbuf`, `mcu::syscfg_vrefbuf` on WB).
@@ -18,4 +20,5 @@ namespace erworks::hal {
 template <auto G, vref_config C = {}>
 struct vrefbuf : ip::vrefbuf_v1<G, C> {};
 
+/// @}
 } // namespace erworks::hal

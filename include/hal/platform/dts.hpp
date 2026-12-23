@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup dts DTS
 /// The digital temperature sensor (ip::dts_v1), a hal::temperature_sensor:
 ///
 /// @code
@@ -11,10 +11,13 @@
 #include <hal/platform/ip/dts_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup dts
+/// @{
 
 /// The digital temperature sensor.
 /// @tparam G the instance (`mcu::dts`).
 template <auto G>
 struct dts : ip::dts_v1<G> {};
 
+/// @}
 } // namespace erworks::hal

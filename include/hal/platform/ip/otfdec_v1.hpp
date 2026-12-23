@@ -1,6 +1,7 @@
 #pragma once
 
-/// @file
+/// @defgroup otfdec_v1 otfdec_v1
+/// @ingroup ip
 /// OTFDEC as a hal::memory_decryptor: four regions of the OCTOSPI memory
 /// map read back AES-128-CTR decrypted. After ST's HAL
 /// (HAL_OTFDEC_RegionSetMode, RegionSetKey, RegionConfig):
@@ -30,6 +31,8 @@
 #include <utility>
 
 namespace erworks::hal::ip {
+/// @addtogroup otfdec_v1
+/// @{
 
 /// ST's key CRC (HAL_OTFDEC_KeyCRCComputation): CRC-8, polynomial 7, over
 /// the key words with strobes; what the unit shows in KEYCRC.
@@ -118,4 +121,5 @@ private:
   }
 };
 
+/// @}
 } // namespace erworks::hal::ip

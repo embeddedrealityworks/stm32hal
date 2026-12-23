@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup comp Comparators
 /// A comparator on COMPx (ip::comp_v1: every family with one), a
 /// hal::analog_comparator:
 ///
@@ -16,6 +16,8 @@
 #include <hal/platform/ip/comp_v1.hpp>
 
 namespace erworks::hal {
+/// @addtogroup comp
+/// @{
 
 /// Comparator N of instance G.
 /// @tparam G the instance.
@@ -24,4 +26,5 @@ namespace erworks::hal {
 template <auto G, unsigned N, comparator_config C = {}>
 struct comparator : ip::comp_v1<G, N, C> {};
 
+/// @}
 } // namespace erworks::hal

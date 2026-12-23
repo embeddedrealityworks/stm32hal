@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup adc ADC
 /// stm32 implementation of <hal/adc.hpp>, picked by the registers the
 /// instance has. The application sets the pins (analog()) and calls init()
 /// in its RuntimeInit step, after hal::clock starts. With a DMA channel
@@ -16,6 +16,8 @@
 #include <type_traits>
 
 namespace erworks::hal {
+/// @addtogroup adc
+/// @{
 
 namespace detail {
   template <auto G, adc_config C, typename Dma>
@@ -68,4 +70,5 @@ struct adc_scan : decltype([] {
   }
 }()) {};
 
+/// @}
 } // namespace erworks::hal

@@ -1,6 +1,6 @@
 #pragma once
 
-/// @file
+/// @defgroup reset Reset
 /// What reset the chip, from the RCC CSR flags (bits 26 to 31 on F0 to F4,
 /// L4, G4), read and cleared: call it once at start, before a watchdog can
 /// fire again.
@@ -12,6 +12,8 @@
 #include <cstdint>
 
 namespace erworks::hal {
+/// @addtogroup reset
+/// @{
 
 /// What reset the chip last; reads and clears the RCC reset flags. Call it
 /// once at start. A watchdog flag wins over PINRSTF, which every internal
@@ -40,4 +42,5 @@ inline auto reset_cause() -> ResetCause {
   return ResetCause::power_on; // BOR and the rest
 }
 
+/// @}
 } // namespace erworks::hal
