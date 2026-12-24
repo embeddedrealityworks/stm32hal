@@ -12,8 +12,7 @@
 /// The UCPD kernel clock is HSI16 (G0, G4, L5, U5): the application keeps it
 /// on (it is the reset clock on G0 and G4 only) and leaves the CC pins in
 /// analog mode (G4's PB4 is NJTRST at reset). Dead-battery Rd is handed over
-/// to the UCPD by init() through PWR, or on G0 SYSCFG: add pwr (syscfg on G0)
-/// to stm32_peripherals, or it stays with the dead-battery circuit.
+/// to the UCPD by init() through PWR, or on G0 SYSCFG.
 ///
 /// shortcut: sink only, fixed supplies, SOP only, no extended messages; a
 /// request nobody offers returns Error::denied without a contract (the source

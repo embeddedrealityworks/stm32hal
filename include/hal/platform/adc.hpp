@@ -35,7 +35,7 @@ namespace detail {
       static_assert(std::is_same_v<Dma, no_dma>, "hal: ADC v4 has no DMA scan yet");
       return ip::adc_v4<G, C>{};
     } else {
-      static_assert(group<G>, "hal: ADC not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: ADC not on this part");
       static_assert(!group<G>, "hal: ADC IP not implemented yet");
     }
   }
@@ -65,7 +65,7 @@ struct adc_scan : decltype([] {
   if constexpr (detail::has_reg<"adc", "sr", G>) {
     return ip::adc_scan_v1<G, C, Handler, Dma>{};
   } else {
-    static_assert(detail::group<G>, "hal: ADC not in the stm32 peripherals option");
+    static_assert(detail::group<G>, "hal: ADC not on this part");
     static_assert(!detail::group<G>, "hal: ADC stream on this ADC IP not implemented yet");
   }
 }()) {};

@@ -22,7 +22,7 @@ namespace detail {
     } else if constexpr (ip::otg_detail::core<G>() != 0) {
       return ip::otg_fs_v1<G>{};
     } else {
-      static_assert(group<G>, "hal: USB not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: USB not on this part");
       static_assert(!group<G>, "hal: USB IP not implemented yet");
     }
   }

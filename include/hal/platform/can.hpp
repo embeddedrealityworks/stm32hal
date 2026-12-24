@@ -21,7 +21,7 @@ namespace detail {
     } else if constexpr (has_reg<"fdcan", "rxgfc", G> or has_reg<"fdcan", "sidfc", G>) {
       return ip::fdcan_v1<G, canfd_config{.bitrate = C.bitrate, .mode = C.mode}, false>{};
     } else {
-      static_assert(group<G>, "hal: CAN not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: CAN not on this part");
       static_assert(!group<G>, "hal: CAN IP not implemented yet");
     }
   }
@@ -31,7 +31,7 @@ namespace detail {
     if constexpr (has_reg<"fdcan", "rxgfc", G> or has_reg<"fdcan", "sidfc", G>) {
       return ip::fdcan_v1<G, C, true>{};
     } else {
-      static_assert(group<G>, "hal: FDCAN not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: FDCAN not on this part");
       static_assert(!group<G>, "hal: FDCAN IP not implemented yet");
     }
   }

@@ -25,7 +25,7 @@ namespace detail {
     if constexpr (has_reg<"iwdg", "rlr", G>) {
       return ip::iwdg_v1<G, C>{};
     } else {
-      static_assert(group<G>, "hal: IWDG not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: IWDG not on this part");
       static_assert(!group<G>, "hal: IWDG IP not implemented yet");
     }
   }
@@ -35,7 +35,7 @@ namespace detail {
     if constexpr (has_reg<"wwdg", "cfr", G>) {
       return ip::wwdg_v1<G, C>{};
     } else {
-      static_assert(group<G>, "hal: WWDG not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: WWDG not on this part");
       static_assert(!group<G>, "hal: WWDG IP not implemented yet");
     }
   }

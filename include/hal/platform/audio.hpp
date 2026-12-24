@@ -31,7 +31,7 @@ namespace detail {
     } else if constexpr (has_sai<G>) {
       return ip::sai_out_v1<G, C, Handler, Dma, KernelHz>{};
     } else {
-      static_assert(group<G>, "hal: audio port not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: audio port not on this part");
       static_assert(!group<G>, "hal: audio IP not implemented yet");
     }
   }
@@ -45,7 +45,7 @@ namespace detail {
     } else if constexpr (has_mdf<G>) {
       return ip::mdf_in_v1<G, C, Handler, Dma>{};
     } else {
-      static_assert(group<G>, "hal: audio port not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: audio port not on this part");
       static_assert(!group<G>, "hal: audio input IP not implemented yet (SPDIFRX, DFSDM, MDF, ADF)");
     }
   }

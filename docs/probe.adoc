@@ -1,16 +1,21 @@
 = M24 probe: one cross-compiled build per family
 
 `examples/probe.cpp` uses every M24 class through its hal concept, one class
-per `examples/probe_<class>.cpp`. Each family builds alone, layering an overlay
-that lists the instances on the part's cross file (run from `stm32hal`):
+per `examples/probe_<class>.cpp`, for the classes the part has. Each family
+builds alone, from the toolchain file and a board file (run from `stm32hal`):
 
 ----
-meson setup build-g4 --cross-file ../../cross/toolchain.txt \
-  --cross-file ../../cross/hosttest/stm32g474.ini --cross-file ../../cross/probe/g4.ini
-ninja -C build-g4 -j1 examples/probe.elf
+meson setup build-f4 --cross-file ../../cross/toolchain-embedded.ini \
+  --cross-file ../../cross/nucleo-f411re.ini
+ninja -C build-f4 examples/probe.elf
 ----
 
-Build one family at a time, with `-j1`. The machine these were measured on
+NOTE: The numbers below are from before instances became lazy
+(`stm32/common/instances.hpp`) and register writes got precomputed masks. On
+F407, the CAN class since went from 2.1 GB to 0.9 GB and the main file from
+1.4 GB to 0.5 GB.
+
+The machine these were measured on
 has 9.7 GiB. Before stm32's name index (`stm32/clock/tree.hpp`,
 `clock::index`) probe.cpp in one file took 5.9 GiB on F1 and was OOM-killed
 at 9.5 GiB on H5, and even split, H7, N6, U3 and U5 had files above 8 GiB:

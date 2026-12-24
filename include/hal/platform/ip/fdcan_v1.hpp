@@ -193,11 +193,11 @@ struct fdcan_v1 {
         }
       }
       auto const m = static_cast<std::uint32_t>(C.mode); // bit 0 loopback, bit 1 silent
-      if ((m & 1U) != 0) {
-        detail::set_reg<"fdcan", "test">(G, 1U << 4U); // LBCK; needs CCCR.TEST
-      }
       detail::set_reg<"fdcan", "cccr">(G, init_bit | cce | ((m & 1U) != 0 ? test : 0U) |
                                             ((m & 2U) != 0 ? mon : 0U) | (Fd ? fdoe | brse : 0U));
+      if ((m & 1U) != 0) {
+        detail::set_reg<"fdcan", "test">(G, 1U << 4U); // LBCK; locked until CCCR.TEST is set
+      }
       detail::set_reg<"fdcan", "cccr">(G, cccr() & ~(init_bit | cce));
       return detail::poll([] -> result<bool> { return (cccr() & init_bit) == 0; });
     });

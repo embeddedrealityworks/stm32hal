@@ -4,6 +4,7 @@ project('stm32hal', 'cpp',
     'cpp_std=c++23',
     'cpp_eh=none',
     'cpp_rtti=false',
+    'optimization=s',
   ],
   meson_version: '>=1.12',
 )
@@ -57,13 +58,23 @@ if not meson.is_subproject()
   test('irq_numbers', find_program('python3'), args: files('tests/irq_numbers_test.py'))
   test('instances', find_program('python3'), args: files('tests/instances_test.py'))
 
-  # The instances the part has enabled: they pick the host tests and the probe's classes.
-  instances = run_command(
+  # The instances the part has: they pick the host tests and the probe's classes.
+  # Not those that only the SVD has: it covers a line's siblings too.
+  svd_only = {
+    'f103': ['ethernet_mac', 'otg_fs_global'],
+    'f407': ['cryp', 'hash'],
+  }.get(part['mcu_line'], [])
+  instances = []
+  foreach n : run_command(
     find_program('python3'), files('scripts/instances.py'),
     meson.project_source_root() / 'subprojects/stm32' / stm32_sub.get_variable('family_header'),
-    part['stm32_mcu'], part['peripherals'],
+    part['stm32_mcu'],
     check: true,
   ).stdout().strip().split(',')
+    if n not in svd_only
+      instances += n
+    endif
+  endforeach
 endif
 
 if not meson.is_subproject() and meson.is_cross_build()
@@ -85,7 +96,7 @@ host_tests = {
   'adc': ['adc1', ['f1', 'f2', 'f4']],
   'adc_v3': ['adc2', ['f3']],
   'dac': ['dac|dac1|dac3', ['!wl33']], # dac3: G4's on-chip DAC
-  'dma': ['dma1', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'l1']], # fixed requests or CHSEL
+  'dma': ['dma1', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']], # fixed requests or CHSEL; and adc1
   'dma_families': ['dma1|gpdma1', ['g4', 'h5', 'h7', 'l4', 'u5']],
   'families': ['rcc', ['g4', 'h7', 'n6', 'wb', 'wl']],
   'i2c': ['i2c1', ['f1', 'f2', 'f4', 'l1']],
@@ -120,7 +131,7 @@ host_tests = {
   'camera': ['dcmi|pssi|dcmipp', []],
   'subghz': ['spi3', ['wl', '!wl33']], # WL's SUBGHZSPI (WL3x: another radio)
   'aes': ['aes|aes1|cryp|saes', ['!l1']], # L1: no AES clock enable in the part data
-  'cache': ['flash', ['!h7', '!n6', '!l5']], # ART in FLASH ACR (none on H7, N6, L5); icache, dcache where enabled
+  'cache': ['flash', ['!h7', '!n6', '!l5']], # ART in FLASH ACR (none on H7, N6, L5); icache, dcache where present
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],
@@ -131,7 +142,7 @@ host_tests = {
   'spi_v2': ['spi1', ['h5', 'h7', 'n6', 'u3', 'u5']],
   'tsc': ['tsc', []],
   'tim_layout': ['tim5', ['g4']], # registers named tim2_*
-  'tim': ['tim3', []],    # and tim1 (advanced)
+  'tim': ['tim3', ['!l0', '!l1']], # and tim1 (advanced)
   'exti': ['exti', []],
   'gpio': ['gpioa', []],
   'watchdog': ['iwdg', []], # and wwdg
@@ -161,7 +172,7 @@ host_tests = {
 }
 if not meson.is_subproject() and add_languages('cpp', native: true, required: false)
   ut_dep = subproject('ut').get_variable('boostut_dep')
-  # Optional blocks a test checks too when the part has them enabled.
+  # Optional blocks a test checks too when the part has them.
   host_has = []
   if 'icache' in instances
     host_has += '-DHOST_HAS_ICACHE'

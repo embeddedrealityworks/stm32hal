@@ -43,12 +43,17 @@ auto reg() -> std::uint32_t & {
 void hardware(bool acked = true) {
   mock::reset();
   ram_model::words.clear();
-  for (auto r : {&reg<"txbto">, &reg<"txbar">, &reg<"txbcr">, &reg<"cccr">}) {
+  for (auto r : {&reg<"txbto">, &reg<"txbar">, &reg<"txbcr">, &reg<"cccr">, &reg<"test">}) {
     r() = 0; // present before the hooks: a new key would move the stored value
   }
   mock::on_store[d::clk::reg_address<G, "fdcan", "txbar">] = [acked](std::uint32_t &v) {
     if (acked) {
       reg<"txbto">() |= v;
+    }
+  };
+  mock::on_store[d::clk::reg_address<G, "fdcan", "test">] = [](std::uint32_t &v) {
+    if ((reg<"cccr">() & 1U << 7U) == 0) { // locked until CCCR.TEST is set
+      v = 0;
     }
   };
 }

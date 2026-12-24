@@ -56,7 +56,7 @@ untriggered 12-bit channels, its operations senders. The application sets the pi
 Host tests of the drivers the configured part has (`tests/host/`, on stm32's
 mock registers) run with `meson test` in a cross build: ADC v1 with `adc1`
 (F1/F2/F4), ADC v3 with `adc2` (F3), DAC with `dac`, I2C v2 with `i2c1` and
-the SPI FIFO with `spi1` (F0/F3) in `stm32_peripherals`.
+the SPI FIFO with `spi1` (F0/F3).
 
 ## Part and clocks
 
@@ -110,8 +110,7 @@ instance switches by calling its `init()`.
 and `hal::wwdg<G, {.timeout, .window}>` (PCLK1, at most 64 counts: about
 58 ms at 36 MHz): `start()`, then `kick()` within the timeout, and not
 before `window`. Neither can be stopped. `hal::reset_cause()` reads and
-clears the RCC reset flags; call it once at start. Add `iwdg`/`wwdg` to
-`stm32_peripherals`.
+clears the RCC reset flags; call it once at start.
 
 ```cpp
 using dog = hal::iwdg<mcu::iwdg, {.timeout = 2000 * ms}>;
@@ -127,7 +126,7 @@ and IOs of the datasheet's `TSC_Gx_IOy` pins, a sampling capacitor (10 to
 (sampling IO alternate open drain, key alternate push-pull; AF3 on F3).
 `acquire(timeout)` returns the charge-transfer count, which falls on touch;
 `Error::bus` means the maximum count (no capacitor). Baseline and threshold
-are the app's. Add `tsc` to `stm32_peripherals`.
+are the app's.
 
 ```cpp
 using key = hal::touch_key<mcu::tsc, 6, 1, 2>;  // F303: PB11 cap, PB12 pad
@@ -152,7 +151,7 @@ auto r = adc1_t::scan(ch, codes, 2 * ms);  // then adc1_t{}.to_millivolts(codes[
 
 `hal::spi_controller` sends writes without a read by DMA and finishes on the
 channel's interrupt (`dma_irq`); reads go byte by byte.
-`hal::adc` v1 scans up to 16 channels. Add `dma` to `stm32_peripherals`.
+`hal::adc` v1 scans up to 16 channels.
 
 ## Audio
 
@@ -171,7 +170,7 @@ out::start();   // after the pins (AF5 on the F411's PB10, PB12, PB15)
 ```
 
 SYSCLK must come from the PLL (PLLI2S shares its input). Host test:
-`i2s` with `spi2` in `stm32_peripherals`.
+`i2s` with `spi2`.
 
 ## Timers
 
@@ -193,7 +192,7 @@ using tick = hal::periodic<mcu::tim3, 100 * Hz>;               // and TRGO
 tick::start(); tick::wait(20 * ms);
 ```
 
-Host test: `tim` with `tim1` and `tim3` in `stm32_peripherals`.
+Host test: `tim` with `tim1` and `tim3`.
 
 ## Pin interrupts
 
@@ -202,9 +201,8 @@ Host test: `tim` with `tim1` and `tim3` in `stm32_peripherals`.
 a cib component with its `irq` in `hal::interrupts` it calls
 `hal::gpio_changed<press::pin_t>` on each edge instead; one such component per
 vector (F4's lines 10 to 15 share one). One pin
-per line number (PA13 and PC13 share line 13). Add `exti` and `afio` (F1)
-or `syscfg` to `stm32_peripherals`; the stm32 subproject names the EXTICR
-block `mcu::exticr`.
+per line number (PA13 and PC13 share line 13). The stm32
+subproject names the EXTICR block (AFIO, SBS or SYSCFG) `mcu::exticr`.
 
 ```cpp
 constexpr hal::pin<mcu::gpioc, 13> button{};

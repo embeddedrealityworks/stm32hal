@@ -85,14 +85,14 @@ constexpr auto hrtim_dead_time(std::uint32_t hrtim_hz, std::uint32_t ns, std::ui
 }
 
 /// HRTIM timing unit as complementary PWM.
-/// @tparam G the unit (`mcu::hrtim_tima` to `hrtim_timf`); hrtim_master and hrtim_common must be enabled too.
+/// @tparam G the unit (`mcu::hrtim_tima` to `hrtim_timf`).
 /// @tparam C frequency, dead time.
 template <auto G, complementary_config C = complementary_config{}>
 struct hrtim_bridge_v1 {
   static constexpr char x = detail::hrtim_unit<G>;
   static_assert(x != '\0', "hal: not an HRTIM timing unit (hrtim_tima...)");
   static_assert(detail::group<mcu::hrtim_master> and detail::group<mcu::hrtim_common>,
-                "hal: HRTIM needs hrtim_master and hrtim_common in stm32_peripherals");
+                "hal: no HRTIM master or common block on this part");
 
   static constexpr auto u = [] {
     char const s[] = {x, 0};

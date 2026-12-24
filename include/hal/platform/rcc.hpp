@@ -205,14 +205,13 @@ namespace detail {
     if constexpr (group<G>) {
       return find_enable<decltype(G)::name>().bus != Bus::none;
     } else {
-      return false; // not on this part, or not in stm32_peripherals
+      return false; // not on this part
     }
   }();
 
   template <auto G>
   constexpr auto enable_of = [] {
-    static_assert(group<G>, "hal: peripheral not in the stm32 peripherals "
-                            "option (see <stm32/config.hpp>)");
+    static_assert(group<G>, "hal: peripheral not on this part");
     constexpr auto e = find_enable<decltype(G)::name>();
     static_assert(e.bus != Bus::none, "hal: no RCC enable bit found for this "
                                       "peripheral (add its register to "

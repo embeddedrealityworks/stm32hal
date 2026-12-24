@@ -15,7 +15,7 @@ namespace detail {
     if constexpr (ip::sd_detail::base<G>() != 0) {
       return ip::sdio_v1<G, ip::mapped_words, KernelHz != 0 ? KernelHz : ip::sd_detail::kernel_hz<G>>{};
     } else {
-      static_assert(group<G>, "hal: SD host not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: SD host not on this part");
       static_assert(!group<G>, "hal: SD host IP not implemented yet");
     }
   }

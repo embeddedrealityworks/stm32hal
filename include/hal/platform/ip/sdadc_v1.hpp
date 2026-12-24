@@ -7,8 +7,7 @@
 /// 65535), one software-started injected conversion per convert().
 ///
 /// The SDADC clock is SYSCLK through RCC_CFGR.SDPRE, kept within 0.5 to
-/// 6 MHz; PWR_CR.ENSDx powers the analog part, so `pwr` must be in
-/// stm32_peripherals. REFV (the reference) is shared by the three SDADCs and
+/// 6 MHz; PWR_CR.ENSDx powers the analog part. REFV (the reference) is shared by the three SDADCs and
 /// set from this instance.
 ///
 /// shortcut: no calibration, differential mode, gains above 1, regular
@@ -54,7 +53,7 @@ namespace ip {
 template <auto G, sdadc_config C = {}>
 struct sdadc_v1 : adc_base {
   static_assert(detail::has_reg<"sdadc", "jchgr", G>, "hal: not an SDADC instance");
-  static_assert(detail::group<mcu::pwr>, "hal: SDADC needs 'pwr' in stm32_peripherals (PWR_CR.ENSDx)");
+  static_assert(detail::group<mcu::pwr>, "hal: SDADC needs PWR (PWR_CR.ENSDx)");
 
   static constexpr unsigned   bits       = 16; ///< Resolution.
   static constexpr millivolts full_scale = [] {

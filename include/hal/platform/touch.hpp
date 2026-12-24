@@ -22,7 +22,7 @@ namespace detail {
     if constexpr (has_reg<"tsc", "iogcsr", G>) {
       return ip::tsc_v1<G, Group, SamplingIo, ChannelIo>{};
     } else {
-      static_assert(group<G>, "hal: TSC not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: TSC not on this part");
       static_assert(!group<G>, "hal: TSC IP not implemented yet");
     }
   }

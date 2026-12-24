@@ -10,8 +10,6 @@
 /// rtc::alarm(in_ten_seconds, 10 * ms);
 /// if (power::stop(hal::wake_source::rtc) == hal::wake_source::rtc) { rtc::alarm_fired(); }
 /// @endcode
-///
-/// Add `pwr` and `exti` to `stm32_peripherals`.
 #include <hal/platform/ip/pwr_v1.hpp>
 #include <hal/platform/ip/pwr_v2.hpp>
 #include <hal/platform/ip/pwr_v3.hpp>
@@ -39,7 +37,7 @@ namespace detail {
                          (has_reg<"pwrc", "cr3", G> or has_reg<"pwrc", "sdwn_wuen", G>)) { // WB0x, WL3x
       return ip::pwr_v4<G>{};
     } else {
-      static_assert(group<G>, "hal: PWR not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: PWR not on this part");
       static_assert(!group<G>, "hal: PWR IP not implemented yet");
     }
   }

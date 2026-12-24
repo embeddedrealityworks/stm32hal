@@ -24,14 +24,14 @@ namespace erworks::hal {
 namespace detail {
   template <auto G>
   constexpr void check_timer() {
-    static_assert(group<G>, "hal: timer not in the stm32 peripherals option");
+    static_assert(group<G>, "hal: timer not on this part");
     static_assert(has_reg<"tim", ip::ccmr<G, '1'>, G>,
                   "hal: this timer has no capture/compare channels (TIM6/7) or its IP is not implemented");
   }
   /// periodic needs only the counter, so basic timers (TIM6/7/18) do too.
   template <auto G>
   constexpr void check_counter() {
-    static_assert(group<G>, "hal: timer not in the stm32 peripherals option");
+    static_assert(group<G>, "hal: timer not on this part");
     static_assert(has_reg<"tim", "psc", G> and has_reg<"tim", "arr", G>, "hal: timer IP not implemented");
   }
 } // namespace detail

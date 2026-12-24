@@ -18,8 +18,7 @@
 ///
 /// The line's port comes from EXTICR (AFIO on F1, SYSCFG elsewhere:
 /// mcu::exticr; inside EXTI on C0, G0, U0, L5, U5), so one pin per line
-/// number: PA13 and PC13 share line 13. Add `exti` and `afio` (F1) or
-/// `syscfg` to `stm32_peripherals`.
+/// number: PA13 and PC13 share line 13.
 ///
 /// shortcut: one listed pin_irq per vector (F4's lines 10 to 15 share
 /// EXTI15_10; two of them do not compile); give the vector one flow that all
@@ -128,9 +127,9 @@ struct pin_irq_exti {
   using parts = detail::pin_parts<std::remove_cv_t<decltype(Pin)>>; ///< Port and number.
   static constexpr std::uint32_t bit = 1U << parts::n;              ///< The line's bit.
 
-  static_assert(detail::group<mcu::exti>, "hal: add exti to stm32_peripherals");
+  static_assert(detail::group<mcu::exti>, "hal: no EXTI on this part");
   static_assert(detail::exticr_in_exti or detail::group<mcu::exticr>,
-                "hal: add afio (F1), sbs (H7R/S) or syscfg to stm32_peripherals (EXTICR)");
+                "hal: no EXTICR block (AFIO, SBS or SYSCFG) on this part");
 
   /// The port select, the edges, a stale edge cleared, the line unmasked.
   static void enable() {
@@ -213,7 +212,7 @@ struct pin_irq_io {
   using parts = detail::pin_parts<std::remove_cv_t<decltype(Pin)>>;
   static_assert(parts::port <= 1, "hal: pin interrupts on PA and PB only");
   static constexpr std::uint32_t bit = 1U << (16 * parts::port + parts::n);
-  static_assert(detail::group<mcu::system_ctrl>, "hal: add system_ctrl to stm32_peripherals");
+  static_assert(detail::group<mcu::system_ctrl>, "hal: no system_ctrl on this part");
 
   static void enable() {
     if constexpr (detail::has_enable<mcu::system_ctrl>) {

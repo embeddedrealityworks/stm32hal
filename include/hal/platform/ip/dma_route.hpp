@@ -15,7 +15,6 @@
 
 #include <cstdint>
 #include <string_view>
-#include <type_traits>
 
 namespace erworks::hal::ip {
 /// @addtogroup dma_route
@@ -38,9 +37,6 @@ namespace dma_detail {
     }
   }();
   inline constexpr bool streams = detail::has_reg<"dma", "s0cr", mcu::dma1>;
-  /// The part has a DMAMUX for DMA1/DMA2, enabled or not.
-  inline constexpr bool has_mux =
-    not std::is_same_v<std::remove_cv_t<decltype(mcu::dma_mux)>, mcu::detail::disabled<"dma_mux">>;
 } // namespace dma_detail
 
 /// Routes Request to channel or stream Index (0-based) of controller G.
@@ -52,10 +48,9 @@ void dma_route() {
       enable_clock<mcu::dma_mux2>();
       detail::set_reg<"dmamux", detail::indexed<"c", Index> + stdx::ct_string{"cr"}>(mcu::dma_mux2, Request);
     } else {
-      static_assert(Request == 0, "hal: add dmamux2 to stm32_peripherals");
+      static_assert(Request == 0, "hal: no DMAMUX2 on this part: Request must be 0");
     }
-  } else if constexpr (has_mux) {
-    static_assert(detail::group<mcu::dma_mux>, "hal: add the DMAMUX (dmamux or dmamux1) to stm32_peripherals");
+  } else if constexpr (detail::group<mcu::dma_mux>) {
     constexpr unsigned ch = Index + (named<G>("dma2") ? (streams ? 8U : dma1_channels<>) : 0U);
     if constexpr (detail::has_enable<mcu::dma_mux>) {
       enable_clock<mcu::dma_mux>(); // G4, L4+: own clock bit

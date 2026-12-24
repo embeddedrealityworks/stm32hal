@@ -12,7 +12,7 @@
 ///
 /// N is the channel (1 to 8; BDMA, GPDMA, MDMA from 0) or the stream (0 to
 /// 7). Request, from the reference manual's request table: the stream's
-/// CHSEL (F2/F4/F7), the DMAMUX request (with dmamux in stm32_peripherals),
+/// CHSEL (F2/F4/F7), the DMAMUX request,
 /// the CSELR value (L0, L4), GPDMA's REQSEL or MDMA's TSEL; 0 where fixed.
 #include <hal/platform/ip/dma_v1.hpp>
 #include <hal/platform/ip/dma_v2.hpp>
@@ -35,7 +35,7 @@ namespace detail {
     } else if constexpr (has_reg<"mdma", "c0tbr", G>) {
       return ip::mdma_v1<G, N, Request>{};
     } else {
-      static_assert(group<G>, "hal: DMA not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: DMA not on this part");
       static_assert(!group<G>, "hal: DMA IP not implemented yet");
     }
   }

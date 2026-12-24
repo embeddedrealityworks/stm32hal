@@ -8,7 +8,7 @@
 /// hal::soft_crc does.
 ///
 /// @code
-/// using crc = hal::crc<mcu::crc>;   // "crc" in stm32_peripherals
+/// using crc = hal::crc<mcu::crc>;
 /// crc::reset();
 /// auto c = crc::feed(bytes);
 /// @endcode
@@ -28,7 +28,7 @@ namespace erworks::hal {
 /// @tparam G the instance (`mcu::crc`).
 template <auto G>
 struct crc {
-  static_assert(detail::group<G>, "hal: CRC not in the stm32 peripherals option");
+  static_assert(detail::group<G>, "hal: CRC not on this part");
 
   /// Clock on (once), then the init value.
   static void reset() {

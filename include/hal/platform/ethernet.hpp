@@ -21,7 +21,7 @@ namespace detail {
       static_assert(not has_reg<"eth", "eth_macvtcr", G>, "hal: N6's Ethernet MAC not implemented yet");
       return ip::eth_v2<G, Phy>{};
     } else {
-      static_assert(group<G>, "hal: Ethernet not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: Ethernet not on this part");
       static_assert(!group<G>, "hal: Ethernet IP not implemented yet");
     }
   }

@@ -2,8 +2,7 @@
 # Target programs, also a check that the HAL builds with the cross toolchain.
 objcopy = find_program('objcopy')
 
-# probe.cpp: per M24 class, the first instance the part has (cross/probe/*.ini
-# list them in stm32_peripherals) as PROBE_<CLASS>; a class it lacks is skipped.
+# probe.cpp: per M24 class, the first instance the part has as PROBE_<CLASS>; a class it lacks is skipped.
 probe_classes = {
   'USART': 'usart2|usart1|usart|lpuart1',
   'SPI': 'spi1|spi|spi2',

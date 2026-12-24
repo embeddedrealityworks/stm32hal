@@ -21,7 +21,7 @@ namespace detail {
     } else if constexpr (ip::octospi_detail::regs<G>() != 0) {
       return ip::octospi_v1<G, C>{};
     } else {
-      static_assert(group<G>, "hal: QSPI not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: QSPI not on this part");
       static_assert(!group<G>, "hal: QSPI IP not implemented yet");
     }
   }

@@ -13,7 +13,7 @@
 /// rtc::alarm({...}, 10 * ms);                       // wakes hal::power::stop()
 /// @endcode
 ///
-/// Add `rtc` and `pwr` (and `bkp` on F1) to `stm32_peripherals`. The LSE
+/// The LSE
 /// takes up to 2 s to start: give init() that long. Its time and the backup
 /// registers survive a reset, and power loss with a battery on VBAT.
 #include <hal/platform/ip/rtc_v1.hpp>
@@ -28,12 +28,12 @@ namespace detail {
   template <auto G, rtc_config C>
   auto select_rtc() {
     if constexpr (has_reg<"rtc", "cntl", G>) {
-      static_assert(group<mcu::bkp>, "hal: add bkp to stm32_peripherals (F1 backup registers)");
+      static_assert(group<mcu::bkp>, "hal: no backup registers (BKP) on this part");
       return ip::rtc_v1<G, mcu::bkp, C>{};
     } else if constexpr (has_reg<"rtc", "tr", G>) {
       return ip::rtc_v2<G, C>{};
     } else {
-      static_assert(group<G>, "hal: RTC not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: RTC not on this part");
       static_assert(!group<G>, "hal: RTC IP not implemented yet");
     }
   }

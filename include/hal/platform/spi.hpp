@@ -32,7 +32,7 @@ namespace detail {
       static_assert(std::is_same_v<TxDma, no_dma>, "hal: SPI DMA on CFG1/CFG2 SPIs not implemented yet");
       return ip::spi_v2<G, C>{};
     } else {
-      static_assert(group<G>, "hal: SPI not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: SPI not on this part");
       static_assert(!group<G>, "hal: SPI IP of this part not implemented yet");
     }
   }

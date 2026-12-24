@@ -26,7 +26,7 @@ namespace detail {
     } else if constexpr ((has_reg<"i2c", "timingr", G> or has_reg<"i2c", "timing", G>)) {
       return ip::i2c_v2<G, C>{};
     } else {
-      static_assert(group<G>, "hal: I2C not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: I2C not on this part");
       static_assert(!group<G>, "hal: I2C IP not implemented yet");
     }
   }
@@ -46,7 +46,7 @@ namespace detail {
     } else if constexpr ((has_reg<"i2c", "timingr", G> or has_reg<"i2c", "timing", G>)) {
       return ip::i2c_target_v2<G, Address, Handler, N>{};
     } else {
-      static_assert(group<G>, "hal: I2C not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: I2C not on this part");
       static_assert(!group<G>, "hal: I2C IP not implemented yet");
     }
   }

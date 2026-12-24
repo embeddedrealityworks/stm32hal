@@ -19,7 +19,7 @@ namespace detail {
     } else if constexpr (has_reg<"dac", "dhr", G> and has_reg<"dac", "dor", G>) { // WL3x
       return ip::dac_v2<G, C>{};
     } else {
-      static_assert(group<G>, "hal: DAC not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: DAC not on this part");
       static_assert(!group<G>, "hal: DAC IP not implemented yet");
     }
   }

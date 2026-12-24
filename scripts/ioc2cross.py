@@ -6,7 +6,7 @@ Usage: ioc2cross.py <board.ioc> [board.ini]   (stdout without output)
 
 The board file holds what the toolchain file does not: the CPU flags
 (cpu_args, appended to the toolchain's common_args/link_args), the stm32_*
-properties (part, peripherals, clock tree) and the memory layout for the linker
+properties (part, clock tree) and the memory layout for the linker
 script. Core, flash and RAM come from scripts/stm32-mcus.csv (cubemx2table.py).
 Clock settings the .ioc leaves out (CubeMX omits its defaults) are left out, so
 the stm32 subproject takes the family default, except the PLL source and the HSE
@@ -14,9 +14,6 @@ frequency: their CubeMX default differs from the reset value (F3: HSE), so they
 are recovered from the PLL input frequency CubeMX writes. stm32_sysclk_hz carries
 CubeMX's SYSCLK, which the stm32 subproject checks against its own result.
 
-Peripherals use the stm32 header naming: the lowercased CubeMX IP name
-(USART2 -> usart2); the stm32 subproject resolves numberless and split
-peripherals (can -> can1, otg_fs -> otg_fs_*) and rejects names the part lacks.
 shortcut: fractional PLL settings and PLL2/PLL3/SAI PLLs are not carried over;
 add keys to CLOCK_KEYS when a build needs them.
 """
@@ -33,15 +30,6 @@ TABLE = Path(__file__).with_name("stm32-mcus.csv")
 # SRAM (H7: 128 KB DTCM at 0x20000000) need ram_kb edited by hand.
 FLASH_ORIGIN = "0x08000000"
 RAM_ORIGIN = "0x20000000"
-
-# Mcu.IP entries that are not peripheral instances.
-NOT_INSTANCES = {
-    "nvic", "sys", "rcc", "gpio", "debug",
-    "freertos", "fatfs", "lwip", "mbedtls", "usb_device", "usb_host",
-    "libjpeg", "pdm2pcm", "touchsensing", "graphics", "touchgfx", "threadx",
-}
-# CubeMX IP name -> stm32 header name, where they differ.
-RENAMES = {"eth": "ethernet", "usb_otg_fs": "otg_fs", "usb_otg_hs": "otg_hs"}
 
 # property -> RCC keys, first present wins (names differ between families)
 CLOCK_KEYS = {
@@ -97,14 +85,6 @@ def cpu_args(core: str, part: str) -> list[str]:
     return [f"-mcpu={core}", f"-mfpu={fpu}", "-mfloat-abi=hard"]
 
 
-def peripherals(raw: dict[str, str]) -> list[str]:
-    ips = {raw[f"Mcu.IP{i}"].lower() for i in range(int(raw.get("Mcu.IPNb", 0)))}
-    names = {RENAMES.get(ip, re.sub(r"_n?s$", "", ip)) for ip in ips - NOT_INSTANCES}
-    # I2S runs on an SPI block (i2s3 -> spi3): the headers name the SPI.
-    names = {re.sub(r"^i2s(\d)$", r"spi\1", n) for n in names}
-    return sorted(names)
-
-
 def number(value: str) -> int:
     """Trailing integer of a CubeMX value: RCC_PLLP_DIV4 -> 4, RCC_PLL_MUL9 -> 9, 336."""
     m = re.search(r"(\d+)$", value)
@@ -140,7 +120,7 @@ def secure_value(value: str) -> str:
 def properties(raw: dict[str, str]) -> dict[str, object]:
     mcu = raw.get("Mcu.UserName") or sys.exit("Error: no Mcu.UserName in the .ioc")
     row = mcu_row(mcu)
-    props: dict[str, object] = {"mcu": mcu, "peripherals": peripherals(raw)}
+    props: dict[str, object] = {"mcu": mcu}
 
     sysclk = raw.get("RCC.SYSCLKSource") or raw.get("RCC.SYSCLKSourceVirtual")
     props["sysclk_source"] = source(sysclk) if sysclk else "reset"

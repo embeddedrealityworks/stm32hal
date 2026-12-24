@@ -25,7 +25,7 @@ namespace detail {
     if constexpr (has_reg<"usart", "sr", G> or has_reg<"usart", "isr", G>) {
       return ip::usart_v1<G, C, Mode>{};
     } else {
-      static_assert(group<G>, "hal: USART not in the stm32 peripherals option");
+      static_assert(group<G>, "hal: USART not on this part");
       static_assert(!group<G>, "hal: USART IP not implemented yet");
     }
   }

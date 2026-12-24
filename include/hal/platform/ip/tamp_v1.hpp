@@ -5,8 +5,7 @@
 /// TAMP's backup registers (G0, G4, H5, H7R/S, L5, N6, U0, U3, U5, WBA, WL)
 /// as hal::backup_registers: BKPxR, kept on VBAT and through standby. init()
 /// clocks TAMP (RTCAPBEN) and lifts the backup domain's write protection
-/// (PWR DBP: CR1 or CR bit 8, DBPCR or DBPR bit 0), so `pwr` must be in
-/// stm32_peripherals.
+/// (PWR DBP: CR1 or CR bit 8, DBPCR or DBPR bit 0).
 ///
 /// shortcut: no tamper detection, monotonic counter or secure/privileged
 /// split; reading needs no init() but the clock. Add them with the first app.
@@ -28,7 +27,7 @@ namespace erworks::hal::ip {
 template <auto G>
 struct tamp_v1 {
   static_assert(detail::has_reg<"tamp", "bkp0r", G>, "hal: not a TAMP with backup registers");
-  static_assert(detail::group<mcu::pwr>, "hal: TAMP backup registers need 'pwr' in stm32_peripherals (DBP)");
+  static_assert(detail::group<mcu::pwr>, "hal: TAMP backup registers need PWR (DBP)");
 
   template <unsigned I>
   static constexpr auto bkp = stdx::ct_string{"bkp"} + detail::num<I> + stdx::ct_string{"r"};
