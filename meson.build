@@ -60,9 +60,14 @@ if not meson.is_subproject()
 
   # The instances the part has: they pick the host tests and the probe's classes.
   # Not those that only the SVD has: it covers a line's siblings too.
+  # L162 has an AES, but its SVD lacks the clock enable bit (AHBENR.AESEN).
   svd_only = {
     'f103': ['ethernet_mac', 'otg_fs_global'],
     'f407': ['cryp', 'hash'],
+    'l100': ['aes'],
+    'l151': ['aes'],
+    'l152': ['aes'],
+    'l162': ['aes'],
   }.get(part['mcu_line'], [])
   instances = []
   foreach n : run_command(
@@ -130,7 +135,7 @@ host_tests = {
   'dsi': ['dsi|dsihost', []],
   'camera': ['dcmi|pssi|dcmipp', []],
   'subghz': ['spi3', ['wl', '!wl33']], # WL's SUBGHZSPI (WL3x: another radio)
-  'aes': ['aes|aes1|cryp|saes', ['!l1']], # L1: no AES clock enable in the part data
+  'aes': ['aes|aes1|cryp|saes', []],
   'cache': ['flash', ['!h7', '!n6', '!l5']], # ART in FLASH ACR (none on H7, N6, L5); icache, dcache where present
   'swpmi': ['swpmi1|swpmi', []],
   'spdifrx': ['spdifrx|spdif_rx', []],

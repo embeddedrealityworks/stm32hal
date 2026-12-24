@@ -29,7 +29,7 @@ static_assert(hal::i3c_bus<bus>);
 
 template <stdx::ct_string R>
 auto addr() -> std::uintptr_t {
-  return d::clk::reg_address<decltype(G), "i3c", bus::pre + R>;
+  return d::clk::reg_address<decltype(G), "i3c", R>;
 }
 
 struct model {

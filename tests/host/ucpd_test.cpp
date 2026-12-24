@@ -176,14 +176,15 @@ auto main() -> int {
       expect(pd::cfg1 == (0x9U << 20 | 1U << 17 | 7U << 11 | 16U << 6 | 13U));
       expect(mock::regs[addr<pd::cfg1_r>()] == (pd::cfg1 | 1U << 31));
       expect(mock::regs[addr<pd::cr_r>()] == (1U << 9 | 3U << 10));
-#if defined(HOST_FAMILY_G4)
+#if defined(HOST_FAMILY_G4) or defined(HOST_FAMILY_L5)
       expect(
-        (mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr", "pwr_cr3">] &
+        (mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr", "cr3">] &
          1U << 14) != 0);
-#elif defined(HOST_FAMILY_U5) or defined(HOST_FAMILY_H5)
-      expect((mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr",
-                                             "pwr_ucpdr">] &
-              1U) != 0);
+#elif defined(HOST_FAMILY_U5) or defined(HOST_FAMILY_H5) or                    \
+  defined(HOST_FAMILY_H7)
+      expect(
+        (mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr", "ucpdr">] &
+         1U) != 0);
 #elif defined(HOST_FAMILY_G0)
       expect((mock::regs[d::clk::reg_address<decltype(mcu::exticr), "syscfg",
                                              "cfgr1">] &

@@ -40,16 +40,14 @@ namespace erworks::hal::ip {
 
 /// @cond INTERNAL
 namespace ucpd_detail {
-  /// A register's name in G's style: A ("cfg1", "tx_ordset"), B ("cfgr1",
-  /// U5's UCPD2 style) or "ucpd_" + B (H5, U5, N6...).
+  /// A register's name in G's style: A ("cfg1", "tx_ordset": G0, G4, L5) or
+  /// B ("cfgr1", "tx_ordsetr": H5, H7R/S, N6, U5).
   template <stdx::ct_string A, stdx::ct_string B, auto G>
   constexpr auto pick() {
     if constexpr (detail::has_reg<"ucpd", A, G>) {
       return A;
-    } else if constexpr (detail::has_reg<"ucpd", B, G>) {
-      return B;
     } else {
-      return stdx::ct_string{"ucpd_"} + B;
+      return B;
     }
   }
 
@@ -269,9 +267,9 @@ private:
         set_if<mcu::exticr, "syscfg", "cfgr1", "ucpd2_strobe">());
     } else {
       static_cast<void>(
-        set_if<mcu::pwr, "pwr", "pwr_cr3", "ucpd1_dbdis">() or
+        set_if<mcu::pwr, "pwr", "cr3", "ucpd1_dbdis">() or
         set_if<mcu::pwr, "pwr", "cr3", "ucpd_dbdis">() or
-        set_if<mcu::pwr, "pwr", "pwr_ucpdr", "ucpd_dbdis">() or
+        set_if<mcu::pwr, "pwr", "ucpdr", "ucpd_dbdis">() or
         set_if<mcu::exticr, "syscfg", "cfgr1", "ucpd1_strobe">());
     }
   }

@@ -36,18 +36,6 @@ namespace erworks::hal::ip {
 
 /// @cond INTERNAL
 namespace i3c_detail {
-  /// The register name prefix: "i3c_cr" (H5), "i3c1_cr", "i3c2_cr".
-  template <auto G>
-  constexpr auto prefix() {
-    if constexpr (detail::has_reg<"i3c", "i3c1_cr", G>) {
-      return stdx::ct_string{"i3c1_"};
-    } else if constexpr (detail::has_reg<"i3c", "i3c2_cr", G>) {
-      return stdx::ct_string{"i3c2_"};
-    } else {
-      return stdx::ct_string{"i3c_"};
-    }
-  }
-
   /// Kernel clock cycles, minus one, for at least ns nanoseconds.
   constexpr auto cycles(std::uint32_t hz, std::uint32_t ns) -> std::uint32_t {
     auto const c = (std::uint64_t{hz} * ns + 999'999'999U) / 1'000'000'000U;
@@ -90,9 +78,7 @@ namespace i3c_detail {
 /// @tparam G the instance (`mcu::i3c1`, H5 `mcu::i3c`).
 template <auto G>
 struct i3c_v1 {
-  static constexpr auto pre = i3c_detail::prefix<G>();
-  static_assert(detail::has_reg<"i3c", pre + stdx::ct_string{"cr"}, G>,
-                "hal: not an I3C instance");
+  static_assert(detail::has_reg<"i3c", "cr", G>, "hal: not an I3C instance");
   static constexpr std::uint32_t kernel = bus_hz<G>;
   /// TIMINGR0: SCLH_I2C, SCLL_OD, SCLH_I3C, SCLL_PP. TIMINGR1: FREE, AVAL.
   static constexpr std::uint32_t pp     = i3c_detail::cycles(kernel, 40),
@@ -210,12 +196,12 @@ struct i3c_v1 {
 private:
   template <stdx::ct_string R>
   static void set(std::uint32_t v) {
-    detail::set_reg<"i3c", pre + R>(G, v);
+    detail::set_reg<"i3c", R>(G, v);
   }
 
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
-    return detail::get_reg<"i3c", pre + R>(G);
+    return detail::get_reg<"i3c", R>(G);
   }
 
   /// DEVRn: DA, IBIACK (n 1 to 4).
