@@ -40,14 +40,14 @@ struct echo {
   }
 };
 
-using target = hal::i2c_target<mcu::i2c1, 0x42, regs, 4>;
+using target = hal::i2c_target<mcu::HOST_I2C, 0x42, regs, 4>;
 
-template <stdx::ct_string P, stdx::ct_string R, auto G = mcu::i2c1>
+template <stdx::ct_string P, stdx::ct_string R, auto G = mcu::HOST_I2C>
 auto reg() -> std::uint32_t & {
   return mock::regs[d::clk::reg_address<decltype(G), P, R>];
 }
 
-template <stdx::ct_string P, stdx::ct_string R, auto G = mcu::i2c1>
+template <stdx::ct_string P, stdx::ct_string R, auto G = mcu::HOST_I2C>
 auto stores() {
   std::vector<std::uint32_t> v;
   for (auto const &a : mock::log) {
@@ -61,7 +61,7 @@ auto stores() {
 // The instance, dependent on T: the other IP's register names are never looked
 // up.
 template <typename T>
-constexpr auto i2c_of = mcu::i2c1;
+constexpr auto i2c_of = mcu::HOST_I2C;
 
 // A write of 3 bytes, a repeated START into a read of 2, a STOP; and a
 // write longer than the buffer.

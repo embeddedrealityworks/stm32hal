@@ -59,16 +59,32 @@ if not meson.is_subproject()
   test('instances', find_program('python3'), args: files('tests/instances_test.py'))
 
   # The instances the part has: they pick the host tests and the probe's classes.
-  # Not those that only the SVD has: it covers a line's siblings too.
-  # L162 has an AES, but its SVD lacks the clock enable bit (AHBENR.AESEN).
-  left_out = {
-    'f103': ['ethernet_mac', 'otg_fs_global'],
-    'f407': ['cryp', 'hash'],
-    'l100': ['aes'],
-    'l151': ['aes'],
-    'l152': ['aes'],
-    'l162': ['aes'],
-  }.get(part['mcu_line'], [])
+  # Not these: [lines, instances].
+  left_out = []
+  foreach which : [
+    # Only the SVD has them: it covers a line's siblings too.
+    [['f103'], ['ethernet_mac', 'otg_fs_global']],
+    [['f407'], ['cryp', 'hash']],
+    [['l100', 'l151', 'l152'], ['aes']],
+    [['l4p5', 'l4q5', 'l4r5', 'l4r7', 'l4r9', 'l4s5', 'l4s7', 'l4s9'], ['swpmi1']],
+    # The SVD lacks their clock enable bit.
+    [['l162'], ['aes']],
+    [['f767', 'f768', 'f769', 'f777', 'f778', 'f779'], ['mdios', 'dfsdm']],
+    [['l4p5', 'l4q5', 'l4r5', 'l4r7', 'l4r9', 'l4s5', 'l4s7', 'l4s9'], ['octospi1']],
+    # The SVD has only their interrupt registers.
+    [['h7r3', 'h7r7', 'h7s3', 'h7s7', 'wba50', 'wba52', 'wba54', 'wba55'], ['lptim1']],
+    # No driver: SHA-1 only, HS PHY, another RNG or HSEM, FDCAN message RAM not
+    # known and another DTS.
+    [['f215', 'f217'], ['hash']],
+    [['h7r3', 'h7r7', 'h7s3', 'h7s7'], ['otg_fs', 'otg_hs']],
+    [['wl33'], ['rng']],
+    [['wba50', 'wba52', 'wba54', 'wba55'], ['hsem']],
+    [['n645', 'n647', 'n655', 'n657'], ['fdcan1', 'dts']],
+  ]
+    if part['mcu_line'] in which[0]
+      left_out += which[1]
+    endif
+  endforeach
   # Nor FDCAN without a kernel clock: HSE, or PCLK on the families listed.
   sysclk = meson.get_external_property('stm32_sysclk_source', 'reset')
   oscillator = sysclk == 'pll' ? meson.get_external_property('stm32_pll_source', 'hsi') : sysclk
@@ -129,7 +145,7 @@ host_tests = {
   'math': ['cordic', []], # and fmac
   'multicore': ['hsem', ['!wba', '!wl33']], # and ipcc on WB, WL; WBA's HSEM refused
   'ram_ecc': ['ramcfg|ramecc1|ramecc', []],
-  'hash': ['hash', ['!f2']], # F2: no SHA-256
+  'hash': ['hash', []],
   'pka': ['pka', ['!wb0']], # WB0x: another PKA IP
   'otfdec': ['otfdec1', []],
   'trustzone': ['gtzc1_tzsc|gtzc_tzsc', []],
@@ -185,9 +201,18 @@ if not meson.is_subproject() and add_languages('cpp', native: true, required: fa
   ut_dep = subproject('ut').get_variable('boostut_dep')
   # Optional blocks a test checks too when the part has them.
   host_has = []
-  if 'icache' in instances
-    host_has += '-DHOST_HAS_ICACHE'
-  endif
+  host_i2c = ''
+  foreach n : ['icache', 'fmac', 'wwdg', 'dmamux1']
+    if n in instances
+      host_has += '-DHOST_HAS_' + n.to_upper()
+    endif
+  endforeach
+  foreach n : ['i2c1', 'i2c'] # C031: i2c
+    if n in instances and host_i2c == ''
+      host_i2c = n
+    endif
+  endforeach
+  host_has += '-DHOST_I2C=' + host_i2c
   foreach n : ['dcache1', 'dcache']
     if n in instances and '-DHOST_HAS_DCACHE' not in host_has
       host_has += ['-DHOST_HAS_DCACHE', '-DHOST_DCACHE=' + n]

@@ -49,7 +49,9 @@ void dma_route() {
   using namespace dma_detail;
   if constexpr (bdma<G>) {
     if constexpr (detail::group<mcu::dma_mux2>) {
-      enable_clock<mcu::dma_mux2>();
+      if constexpr (detail::has_enable<mcu::dma_mux2>) {
+        enable_clock<mcu::dma_mux2>();
+      } // else on the BDMA's clock
       detail::set_reg<"dmamux", detail::indexed<"c", Index> +
                                   stdx::ct_string{"cr"}>(mcu::dma_mux2,
                                                          Request);

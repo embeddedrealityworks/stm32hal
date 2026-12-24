@@ -155,7 +155,14 @@ private:
 template <auto G, unsigned N>
 struct ramecc_v1 {
   template <stdx::ct_string R>
-  static constexpr auto reg = stdx::ct_string{"m"} + detail::num<N> + R;
+  static constexpr auto reg = [] {
+    constexpr auto m = stdx::ct_string{"m"} + detail::num<N> + R;
+    if constexpr (detail::has_reg<"ramecc", m, G>) {
+      return m;
+    } else {
+      return stdx::ct_string{"ramecc_"} + m; // H7R/S
+    }
+  }();
   static_assert(detail::has_field<"ramecc", reg<"cr">, "eccelen", G>,
                 "hal: no such RAMECC monitor");
 

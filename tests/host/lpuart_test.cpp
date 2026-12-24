@@ -16,11 +16,11 @@ namespace d   = erworks::hal::detail;
 using namespace hal::units;
 
 namespace {
-using lp = hal::usart<mcu::lpuart1, {.baud = 9600 * Hz}>;
+using lp = hal::usart<mcu::lpuart1, {.baud = 19200 * Hz}>;
 static_assert(lp::low_power);
 constexpr auto clk = hal::bus_hz<mcu::lpuart1>;
 static_assert(lp::brr ==
-              static_cast<std::uint32_t>((256ULL * clk + 4800U) / 9600U));
+              static_cast<std::uint32_t>((256ULL * clk + 9600U) / 19200U));
 } // namespace
 
 auto main() -> int {
@@ -30,6 +30,6 @@ auto main() -> int {
     expect(
       mock::regs[d::clk::reg_address<decltype(mcu::lpuart1), "usart", "brr">] ==
       lp::brr);
-    expect(lp::actual > 9600U * 98 / 100 and lp::actual < 9600U * 102 / 100);
+    expect(lp::actual > 19200U * 98 / 100 and lp::actual < 19200U * 102 / 100);
   };
 }

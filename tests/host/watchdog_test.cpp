@@ -30,13 +30,16 @@ auto stores() {
 }
 
 constexpr auto iw = mcu::iwdg;
-constexpr auto ww = mcu::wwdg;
 using dog2s       = hal::iwdg<iw, {.timeout = 2000 * ms}>;
 using dog20s      = hal::iwdg<iw, {.timeout = 20000 * ms}>;
+#if defined(HOST_HAS_WWDG) // not WB0x, WL3x
+constexpr auto ww = mcu::wwdg;
 using win         = hal::wwdg<ww, {.timeout = 30 * ms, .window = 10 * ms}>;
+static_assert(hal::watchdog<win>);
+#endif
 } // namespace
 
-static_assert(hal::watchdog<dog2s> and hal::watchdog<win>);
+static_assert(hal::watchdog<dog2s>);
 
 auto main() -> int {
   "iwdg: prescaler and reload cover the timeout"_test = [] {
@@ -60,6 +63,7 @@ auto main() -> int {
     expect(stores<iw, "iwdg", "kr">() == std::vector<std::uint32_t>{0xAAAA});
   };
 
+#if defined(HOST_HAS_WWDG)
   "wwdg: counter, window and prescaler for 30 ms, 10 ms"_test = [] {
     mock::reset();
     win::start();
@@ -77,6 +81,7 @@ auto main() -> int {
     expect(((cr & 0x7FU) - w) * tick_us <= 10000U);
     expect((reg<ww, "wwdg", "cfr">() & 0x7FU) == win::w);
   };
+#endif
 
   "iwdg: start waits for PVU, RVU, WVU only"_test = [] {
     mock::reset();
@@ -103,8 +108,10 @@ auto main() -> int {
       expect((r & d::field_mask<"rcc", R, "rmvf", mcu::rcc>) != 0U);
       r = pin;
       expect(hal::reset_cause() == hal::ResetCause::pin);
-      r = wwdg | pin;
-      expect(hal::reset_cause() == hal::ResetCause::wwdg);
+      if constexpr (d::reset_flags<R>::wwdg != 0) { // not WB0x, WL3x
+        r = wwdg | pin;
+        expect(hal::reset_cause() == hal::ResetCause::wwdg);
+      }
       r = software | pin;
       expect(hal::reset_cause() == hal::ResetCause::software);
     };

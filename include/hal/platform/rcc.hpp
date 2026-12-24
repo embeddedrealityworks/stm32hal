@@ -85,7 +85,9 @@ namespace detail {
     constexpr std::string_view n{Name};
     constexpr auto             en   = Name + stdx::ct_string{"en"};
     constexpr bool             gpio = n.starts_with("gpio") and n.size() == 5;
-    if constexpr (K == 3) {
+    if constexpr (K == 3 and n == "usb") {
+      return stdx::ct_string{"usbrst"}; // F0's SVD spelling of APB1ENR.USBEN
+    } else if constexpr (K == 3) {
       return stem_name<Name> + stdx::ct_string{"en"};
     } else if constexpr (K == 1 and gpio) {
       char const s[] = {'i', 'o', 'p', n[4], 'e', 'n', 0};

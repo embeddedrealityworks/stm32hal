@@ -32,25 +32,25 @@ auto val() -> std::uint32_t {
 }
 
 // TIM2 is in SECCFGR1 / PRIVCFGR1 on every TZSC.
-constexpr auto tim2 = d::field_mask<"tzsc", "seccfgr1", "tim2sec", G>;
+constexpr auto tim2 = d::field_mask<"tzsc", tz::name<"seccfgr1">, "tim2sec", G>;
 } // namespace
 
 int main() {
   "secure and privileged set and clear one bit"_test = [] {
     mock::reset();
-    mock::regs[addr<"seccfgr1">()] = 0x8000'0000U;
+    mock::regs[addr<tz::name<"seccfgr1">>()] = 0x8000'0000U;
     expect(tz::secure<"tim2">(true).has_value());
-    expect(mock::regs[addr<"seccfgr1">()] == (0x8000'0000U | tim2));
+    expect(mock::regs[addr<tz::name<"seccfgr1">>()] == (0x8000'0000U | tim2));
     expect(tz::secure<"tim2">(false).has_value());
-    expect(mock::regs[addr<"seccfgr1">()] == 0x8000'0000U);
+    expect(mock::regs[addr<tz::name<"seccfgr1">>()] == 0x8000'0000U);
     expect(tz::privileged<"tim2">(true).has_value());
-    expect(mock::regs[addr<"privcfgr1">()] ==
-           d::field_mask<"tzsc", "privcfgr1", "tim2priv", G>);
+    expect(mock::regs[addr<tz::name<"privcfgr1">>()] ==
+           d::field_mask<"tzsc", tz::name<"privcfgr1">, "tim2priv", G>);
   };
 
   "a write TrustZone ignores is Error::denied"_test = [] {
     mock::reset();
-    mock::on_store[addr<"seccfgr1">()] = [](std::uint32_t &v) {
+    mock::on_store[addr<tz::name<"seccfgr1">>()] = [](std::uint32_t &v) {
       v = 0;
     };
     auto const r = tz::secure<"tim2">(true);
@@ -62,21 +62,25 @@ int main() {
   "a peripheral in another register is found there"_test = [] {
     mock::reset();
     expect(tz::secure<"rng">(true).has_value()); // SECCFGR2 or 3, by part
-    auto const v = val<"seccfgr2">() | val<"seccfgr3">();
+    auto const v = val<tz::name<"seccfgr2">>() | val<tz::name<"seccfgr3">>();
     expect(v != 0U and (v & (v - 1)) == 0U); // one bit
-    expect(mock::regs[addr<"seccfgr1">()] == 0U);
+    expect(mock::regs[addr<tz::name<"seccfgr1">>()] == 0U);
   };
 
   "a register-port name (\"octospi1_regsec\") is found too"_test = [] {
     mock::reset();
     []<int =
          0> { // a template, so the branch for parts without it is not compiled
-      if constexpr (d::has_field<"tzsc", "seccfgr1", "octospi1_regsec", G> or
-                    d::has_field<"tzsc", "seccfgr2", "octospi1_regsec", G> or
-                    d::has_field<"tzsc", "seccfgr3", "octospi1_regsec", G>) {
+      if constexpr (d::has_field<"tzsc", tz::name<"seccfgr1">,
+                                 "octospi1_regsec", G> or
+                    d::has_field<"tzsc", tz::name<"seccfgr2">,
+                                 "octospi1_regsec", G> or
+                    d::has_field<"tzsc", tz::name<"seccfgr3">,
+                                 "octospi1_regsec", G>) {
         expect(tz::secure<"octospi1">(true).has_value());
-        auto const v =
-          val<"seccfgr1">() | val<"seccfgr2">() | val<"seccfgr3">();
+        auto const v = val<tz::name<"seccfgr1">>() |
+                       val<tz::name<"seccfgr2">>() |
+                       val<tz::name<"seccfgr3">>();
         expect(v != 0U and (v & (v - 1)) == 0U);
       }
     }();

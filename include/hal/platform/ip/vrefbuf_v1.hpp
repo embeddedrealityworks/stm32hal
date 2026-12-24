@@ -28,11 +28,19 @@ namespace erworks::hal::ip {
 /// @tparam C its settings.
 template <auto G, vref_config C = {}>
 struct vrefbuf_v1 {
-  static_assert(detail::has_field<"vrefbuf", "csr", "envr", G>,
+  /// CSR, vrefbuf_csr on WB.
+  static constexpr auto csr = [] {
+    if constexpr (detail::has_reg<"vrefbuf", "vrefbuf_csr", G>) {
+      return stdx::ct_string{"vrefbuf_csr"};
+    } else {
+      return stdx::ct_string{"csr"};
+    }
+  }();
+  static_assert(detail::has_field<"vrefbuf", csr, "envr", G>,
                 "hal: not a VREFBUF instance");
 
   template <stdx::ct_string F>
-  static constexpr auto mask = detail::field_mask<"vrefbuf", "csr", F, G>;
+  static constexpr auto mask = detail::field_mask<"vrefbuf", csr, F, G>;
   static_assert(((std::uint32_t{C.scale} << std::countr_zero(mask<"vrs">)) &
                  ~mask<"vrs">) == 0,
                 "hal: VRS scale out of this part's range");
@@ -56,11 +64,11 @@ struct vrefbuf_v1 {
 
 private:
   static void set(std::uint32_t v) {
-    detail::set_reg<"vrefbuf", "csr">(G, v);
+    detail::set_reg<"vrefbuf", csr>(G, v);
   }
 
   static auto get() -> std::uint32_t {
-    return detail::get_reg<"vrefbuf", "csr">(G);
+    return detail::get_reg<"vrefbuf", csr>(G);
   }
 };
 

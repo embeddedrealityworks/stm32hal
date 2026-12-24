@@ -42,11 +42,14 @@ namespace erworks::hal::ip {
 /// @cond INTERNAL
 namespace otg_detail {
   /// GOTGCTL's address: the register prefix differs by layout (`fs_`,
-  /// `otg_hs_`, `otg_fs_`, `otg_`, none); 0 when G is no OTG global block.
+  /// `hs_`, `otg_hs_`, `otg_fs_`, `otg_`, none); 0 when G is no OTG global
+  /// block.
   template <auto G>
   constexpr auto core() -> std::uintptr_t {
     if constexpr (detail::has_reg<"otg", "fs_gotgctl", G>) {
       return detail::reg_address<"otg", "fs_gotgctl">(G);
+    } else if constexpr (detail::has_reg<"otg", "hs_gotgctl", G>) {
+      return detail::reg_address<"otg", "hs_gotgctl">(G);
     } else if constexpr (detail::has_reg<"otg", "otg_hs_gotgctl", G>) {
       return detail::reg_address<"otg", "otg_hs_gotgctl">(G);
     } else if constexpr (detail::has_reg<"otg", "otg_fs_gotgctl", G>) {
@@ -63,6 +66,7 @@ namespace otg_detail {
   /// A GCCFG field, under any prefix.
   template <stdx::ct_string F, auto G>
   constexpr bool gccfg_has = detail::has_field<"otg", "fs_gccfg", F, G> or
+                             detail::has_field<"otg", "hs_gccfg", F, G> or
                              detail::has_field<"otg", "otg_hs_gccfg", F, G> or
                              detail::has_field<"otg", "otg_fs_gccfg", F, G> or
                              detail::has_field<"otg", "otg_gccfg", F, G> or

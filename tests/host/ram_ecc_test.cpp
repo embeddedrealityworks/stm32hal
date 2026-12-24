@@ -19,7 +19,8 @@ using namespace hal::units;
 namespace {
 constexpr auto G  = mcu::HOST_INSTANCE;
 // H7 names its RAMECC block ramcfg on some parts: the layout decides.
-constexpr bool h7 = d::has_field<"ramecc", "m1cr", "eccelen", G>;
+constexpr bool h7 = d::has_field<"ramecc", "m1cr", "eccelen", G> or
+                    d::has_field<"ramecc", "ramecc_m1cr", "eccelen", G>;
 
 template <stdx::ct_string P, stdx::ct_string R>
 auto addr() -> std::uintptr_t {
@@ -32,13 +33,14 @@ void check_ramecc() {
   static_assert(hal::ecc_monitor<m>);
   mock::reset();
   m::init();
-  expect(mock::regs[addr<"ramecc", "m1cr">()] == 1U << 5) << "ECCELEN";
+  expect(mock::regs[addr<"ramecc", m::template reg<"cr">>()] == 1U << 5)
+    << "ECCELEN";
   expect(m::status() == hal::ecc_status{}) << "nothing";
-  mock::regs[addr<"ramecc", "m1sr">()]  = 1U << 2; // DEBWDF
-  mock::regs[addr<"ramecc", "m1far">()] = 0x2400'0010;
+  mock::regs[addr<"ramecc", m::template reg<"sr">>()]  = 1U << 2; // DEBWDF
+  mock::regs[addr<"ramecc", m::template reg<"far">>()] = 0x2400'0010;
   expect(m::status() == hal::ecc_status{false, true, 0x2400'0010});
   m::clear();
-  expect(mock::regs[addr<"ramecc", "m1sr">()] == 0U);
+  expect(mock::regs[addr<"ramecc", m::template reg<"sr">>()] == 0U);
 }
 
 template <auto GG = G>

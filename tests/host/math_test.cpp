@@ -20,9 +20,7 @@ using namespace hal::units;
 
 namespace {
 using cordic = hal::cordic<mcu::cordic>;
-using fir    = hal::fir<mcu::fmac>;
 static_assert(hal::cordic_unit<cordic>);
-static_assert(hal::filter_unit<fir>);
 
 template <auto I, stdx::ct_string P, stdx::ct_string R>
 auto addr() -> std::uintptr_t {
@@ -51,6 +49,10 @@ void give(std::initializer_list<std::uint32_t> r) {
   results                                            = r;
   mock::regs[addr<mcu::cordic, "cordic", "rdata">()] = results.front();
 }
+
+#if defined(HOST_HAS_FMAC) // not H7R/S
+using fir = hal::fir<mcu::fmac>;
+static_assert(hal::filter_unit<fir>);
 
 // The FMAC model: PARAM's FUNC routes WDATA.
 std::vector<std::int16_t> x2, x1;
@@ -105,6 +107,7 @@ void fmac_mock() {
     sync();
   };
 }
+#endif
 } // namespace
 
 auto main() -> int {
@@ -140,6 +143,7 @@ auto main() -> int {
     expect(cordic::sqrt(-5) == 0);
   };
 
+#if defined(HOST_HAS_FMAC)
   "fir: buffers laid out, output the convolution"_test = [] {
     fmac_mock();
     std::array<std::int16_t, 3> const taps{0x4000, 0x2000,
@@ -166,4 +170,5 @@ auto main() -> int {
     expect(fir::run(in, out1, 1 * ms).error() == hal::Error::denied);
     static_cast<void>(out2);
   };
+#endif
 }

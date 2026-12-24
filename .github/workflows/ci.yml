@@ -24,12 +24,12 @@ jobs:
           - {family: f1, ioc: nucleo-f103rb}
           - {family: f3, ioc: stm32f3discovery}
           - {family: f4-pll, ioc: nucleo-f411re}
-          # Clocked from an 8 MHz HSE.
+          # Clocked from an HSE, 8 MHz unless the part needs another.
           - {family: c0, mcu: STM32C031C6Tx}
           - {family: f0, mcu: STM32F072RBTx}
           - {family: f2, mcu: STM32F217ZGTx}
           - {family: f4, mcu: STM32F407VGTx}
-          - {family: f7, mcu: STM32F767ZITx}
+          - {family: f7, mcu: STM32F767ZGTx}
           - {family: g0, mcu: STM32G0B1RETx}
           - {family: g4, mcu: STM32G474RETx}
           - {family: h5, mcu: STM32H563ZITx}
@@ -40,16 +40,16 @@ jobs:
           - {family: l4, mcu: STM32L476RGTx}
           - {family: l4plus, mcu: STM32L4R5ZITx}
           - {family: l5, mcu: STM32L552ZETx}
-          - {family: n6, mcu: STM32N657X0HxQ}
+          - {family: n6, mcu: STM32N657X0HxQ, hse: 48000000}
           - {family: u0, mcu: STM32U083RCTx}
           - {family: u3, mcu: STM32U385RGTx}
           - {family: u5, mcu: STM32U575ZITx}
-          - {family: wb, mcu: STM32WB55RGVx}
-          - {family: wb1, mcu: STM32WB15CCUx}
-          - {family: wb0, mcu: STM32WB09KEVx}
-          - {family: wba, mcu: STM32WBA55CGUx}
-          - {family: wl, mcu: STM32WL55JCIx}
-          - {family: wl3, mcu: STM32WL33CCVx}
+          - {family: wb, mcu: STM32WB55RGVx, hse: 32000000}
+          - {family: wb1, mcu: STM32WB15CCUx, hse: 32000000}
+          - {family: wb0, mcu: STM32WB09KEVx, hse: 32000000}
+          - {family: wba, mcu: STM32WBA55CGUx, hse: 32000000}
+          - {family: wl, mcu: STM32WL55JCIx, hse: 32000000}
+          - {family: wl3, mcu: STM32WL33CCVx, hse: 32000000}
     env:
       LLVM: 23
       ATFE: 23.1.0
@@ -105,14 +105,17 @@ jobs:
         env:
           IOC: ${{ matrix.ioc }}
           MCU: ${{ matrix.mcu }}
+          HSE: ${{ matrix.hse || 8000000 }}
         run: |
           ioc="tests/data/$IOC.ioc"
           if [ -z "$IOC" ]; then
             ioc="$RUNNER_TEMP/board.ioc"
             printf '%s\n' "Mcu.UserName=$MCU" RCC.SYSCLKSource=RCC_SYSCLKSOURCE_HSE \
-              RCC.HSE_VALUE=8000000 > "$ioc"
+              "RCC.HSE_VALUE=$HSE" > "$ioc"
           fi
           python3 scripts/ioc2cross.py "$ioc" "$RUNNER_TEMP/board.ini"
+          # N6 has no flash; its example is only linked, never run.
+          sed -i 's/^stm32_flash_kb = 0$/stm32_flash_kb = 1024/' "$RUNNER_TEMP/board.ini"
           cat "$RUNNER_TEMP/board.ini"
 
       - name: Configure

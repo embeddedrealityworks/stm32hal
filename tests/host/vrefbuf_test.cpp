@@ -19,7 +19,7 @@ using vref       = hal::vrefbuf<G, {.scale = 1}>;
 static_assert(hal::voltage_reference<vref>);
 
 auto csr() -> std::uintptr_t {
-  return d::clk::reg_address<decltype(G), "vrefbuf", "csr">;
+  return d::clk::reg_address<decltype(G), "vrefbuf", vref::csr>;
 }
 
 constexpr auto vrs_at = std::popcount(vref::mask<"vrs">) > 1 ? 4 : 2;

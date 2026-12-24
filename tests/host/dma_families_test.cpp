@@ -52,7 +52,7 @@ auto main() -> int {
     };
 #endif
 
-#if defined(HOST_FAMILY_L4)
+#if defined(HOST_FAMILY_L4) && !defined(HOST_HAS_DMAMUX1) // L4+: DMAMUX
   "CSELR: init sets the channel's four bits"_test = [] {
     mock::reset();
     mock::regs[addr<mcu::dma1, "dma", "cselr">()] = 0xFFFF'FFFFU;

@@ -114,9 +114,14 @@ namespace ip {
   constexpr auto ccmr = [] {
     constexpr char out[]   = {'c', 'c', 'm', 'r', N,   '_', 'o',
                               'u', 't', 'p', 'u', 't', 0};
+    constexpr char in[]    = {'c', 'c', 'm', 'r', N,   '_',
+                              'i', 'n', 'p', 'u', 't', 0};
     constexpr char plain[] = {'c', 'c', 'm', 'r', N, 0};
     if constexpr (detail::has_reg<"tim", stdx::ct_string<13>{out, 12}, G>) {
       return stdx::ct_string<13>{out, 12};
+    } else if constexpr (detail::has_reg<"tim", stdx::ct_string<12>{in, 11},
+                                         G>) {
+      return stdx::ct_string<12>{in, 11}; // H7R/S: its SVD says ccmr3_output
     } else {
       return stdx::ct_string<6>{plain, 5};
     }

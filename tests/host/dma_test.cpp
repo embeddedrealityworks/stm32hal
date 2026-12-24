@@ -23,7 +23,6 @@ std::uint32_t volatile ms_ticks{};
 
 namespace {
 constexpr bool streams = hal::detail::has_reg<"dma", "s0cr", mcu::dma1>;
-constexpr bool scans   = hal::detail::has_reg<"adc", "sr", mcu::adc1>; // adc_v1
 
 // The request table: F1/F3 SPI2 TX channel 5, SPI1 TX 3, ADC1 1; F4 SPI2 TX
 // DMA1 stream 4 channel 0, ADC1 DMA2 stream 0 channel 0.
@@ -134,7 +133,8 @@ auto channel_irq() -> bool {
 // A template: on F3 (ADC v3, no scan) the body is never instantiated.
 template <typename P>
 void scan_tests() {
-  if constexpr (scans) {
+#if !defined(HOST_FAMILY_F0)                                    // no ADC1
+  if constexpr (hal::detail::has_reg<"adc", "sr", mcu::adc1>) { // adc_v1
     using adc_t    = hal::adc<mcu::adc1, hal::adc_config{}, typename P::scan>;
     auto const adc = [](auto r) {
       return mock::address(mcu::adc1, r);
@@ -174,6 +174,7 @@ void scan_tests() {
       expect(not r and r.error() == hal::Error::bus);
     };
   }
+#endif
 }
 
 auto main() -> int {

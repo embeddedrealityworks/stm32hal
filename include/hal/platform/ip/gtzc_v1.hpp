@@ -31,6 +31,16 @@ namespace erworks::hal::ip {
 /// @tparam G the instance (`mcu::gtzc1_tzsc`, U5's `mcu::gtzc2_tzsc`).
 template <auto G>
 struct gtzc_v1 {
+  /// Register R in this part's naming: L5 and U5 have a "tzsc_" prefix.
+  template <stdx::ct_string R>
+  static constexpr auto name = [] {
+    if constexpr (detail::has_reg<"tzsc", R, G>) {
+      return R;
+    } else {
+      return stdx::ct_string{"tzsc_"} + R;
+    }
+  }();
+
   /// Peripheral P (its name, "usart2") secure (true) or non-secure.
   /// @return Error::denied: not taken (TrustZone off, or written from the
   /// non-secure side).
@@ -50,10 +60,10 @@ private:
   /// The register (1-3, 0: none) holding field F.
   template <stdx::ct_string R, stdx::ct_string F>
   static constexpr unsigned reg_of =
-    detail::has_field<"tzsc", R + detail::num<1>, F, G>   ? 1
-    : detail::has_field<"tzsc", R + detail::num<2>, F, G> ? 2
-    : detail::has_field<"tzsc", R + detail::num<3>, F, G> ? 3
-                                                          : 0;
+    detail::has_field<"tzsc", name<R + detail::num<1>>, F, G>   ? 1
+    : detail::has_field<"tzsc", name<R + detail::num<2>>, F, G> ? 2
+    : detail::has_field<"tzsc", name<R + detail::num<3>>, F, G> ? 3
+                                                                : 0;
 
   template <unsigned N, stdx::ct_string F>
   struct where {
@@ -78,7 +88,7 @@ private:
   template <stdx::ct_string R, auto W>
   static auto put(bool on) -> result<> {
     using w                     = decltype(W);
-    constexpr auto          reg = R + detail::num<w::n>;
+    constexpr auto          reg = name<R + detail::num<w::n>>;
     constexpr std::uint32_t m   = detail::field_mask<"tzsc", reg, w::f, G>;
     auto const              v   = detail::get_reg<"tzsc", reg>(G);
     detail::set_reg<"tzsc", reg>(G, on ? v | m : v & ~m);

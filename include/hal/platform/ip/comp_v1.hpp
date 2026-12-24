@@ -55,11 +55,14 @@ struct comp_v1 {
       return c4; // G4: comp_c<n>csr
     } else if constexpr (detail::has_field<"comp", cfgr, "en", G>) {
       return cfgr; // H5, H7
+    } else if constexpr (reg_is<"comp_csr">) {
+      return stdx::ct_string{"comp_csr"}; // F0
     } else {
-      return stdx::ct_string{"csr"}; // F0 comp_csr, L1, WL3x
+      return stdx::ct_string{"csr"}; // L1, WL3x
     }
   }();
-  static constexpr bool shared = std::string_view{reg} == "csr";
+  static constexpr bool shared =
+    std::string_view{reg} == "csr" or std::string_view{reg} == "comp_csr";
 
   template <stdx::ct_string F, stdx::ct_string R = reg>
   static constexpr bool has = detail::has_field<"comp", R, F, G>;

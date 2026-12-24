@@ -189,7 +189,7 @@ auto main() -> int {
 
   "resolution as the part has it"_test = [] {
     constexpr std::string_view line{erworks::stm32::config::mcu_line};
-    expect(adc::bits == (line == "u585" ? 14U : 12U));
+    expect(adc::bits == (line.starts_with("u5") ? 14U : 12U));
   };
 
   "no end of conversion: timeout"_test = [] {
