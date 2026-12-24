@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  # One part per family (more where a line has other registers): its host tests,
+  # and the example that uses every driver the part has, linked for the target.
+  # shortcut: no GBK1, scripts/stm32-mcus.csv has no row for it.
+  family:
+    name: ${{ matrix.family }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Clocks from a CubeMX project (F4: I2S needs the PLL).
+          - {family: f1, ioc: nucleo-f103rb}
+          - {family: f3, ioc: stm32f3discovery}
+          - {family: f4-pll, ioc: nucleo-f411re}
+          # Clocked from an 8 MHz HSE.
+          - {family: c0, mcu: STM32C031C6Tx}
+          - {family: f0, mcu: STM32F072RBTx}
+          - {family: f2, mcu: STM32F217ZGTx}
+          - {family: f4, mcu: STM32F407VGTx}
+          - {family: f7, mcu: STM32F767ZITx}
+          - {family: g0, mcu: STM32G0B1RETx}
+          - {family: g4, mcu: STM32G474RETx}
+          - {family: h5, mcu: STM32H563ZITx}
+          - {family: h7, mcu: STM32H743ZITx}
+          - {family: h7rs, mcu: STM32H7S3L8Hx}
+          - {family: l0, mcu: STM32L071RBTx}
+          - {family: l1, mcu: STM32L152RETx}
+          - {family: l4, mcu: STM32L476RGTx}
+          - {family: l4plus, mcu: STM32L4R5ZITx}
+          - {family: l5, mcu: STM32L552ZETx}
+          - {family: n6, mcu: STM32N657X0HxQ}
+          - {family: u0, mcu: STM32U083RCTx}
+          - {family: u3, mcu: STM32U385RGTx}
+          - {family: u5, mcu: STM32U575ZITx}
+          - {family: wb, mcu: STM32WB55RGVx}
+          - {family: wb1, mcu: STM32WB15CCUx}
+          - {family: wb0, mcu: STM32WB09KEVx}
+          - {family: wba, mcu: STM32WBA55CGUx}
+          - {family: wl, mcu: STM32WL55JCIx}
+          - {family: wl3, mcu: STM32WL33CCVx}
+    env:
+      LLVM: 23
+      ATFE: 23.1.0
+      ATFE_SHA256: a7be511613af15151c93961ad39c8cf9ae6889a453c8b547f42f4051a416dc8e
+      # The host tests' compiler.
+      CC_FOR_BUILD: clang
+      CXX_FOR_BUILD: clang++
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install meson, clone subprojects over HTTPS
+        run: |
+          sudo pip install --break-system-packages --upgrade meson ninja
+          git config --global url."https://github.com/".insteadOf git@github.com:
+
+      - name: Install native LLVM
+        run: |
+          V=$LLVM
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/llvm.sh" https://apt.llvm.org/llvm.sh
+          sudo bash "$RUNNER_TEMP/llvm.sh" "$V" all
+
+          # The runner image registers these as masters, which can't become slaves.
+          for t in clang clang++ clang-format clang-tidy run-clang-tidy llvm-config; do
+            sudo update-alternatives --remove-all "$t" 2>/dev/null || true
+          done
+          slaves() { for t in "$@"; do echo "--slave /usr/bin/$t $t /usr/bin/$t-$V"; done; }
+          sudo update-alternatives \
+            --install /usr/bin/llvm-config llvm-config "/usr/bin/llvm-config-$V" 100 \
+            $(slaves llvm-{addr2line,ar,as,cov,cxxfilt,dis,dwarfdump,link,nm,objcopy,objdump,profdata,ranlib,readelf,readobj,size,strings,strip,symbolizer})
+          sudo update-alternatives \
+            --install /usr/bin/clang clang "/usr/bin/clang-$V" 100 \
+            $(slaves clang++ clang-cpp clang-format clang-tidy clangd run-clang-tidy ld.lld lld lldb)
+          for t in clang clang++ ld.lld llvm-ar; do
+            "$t" --version | grep -E "(version|LLD) $V\."
+          done
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/atfe.tar.xz
+          key: atfe-${{ env.ATFE_SHA256 }}
+
+      # Where hal's cross file looks for it.
+      - name: Install Arm Toolchain for Embedded
+        run: |
+          [ -f ~/atfe.tar.xz ] || curl -fsSL --retry 3 -o ~/atfe.tar.xz \
+            "https://github.com/arm/arm-toolchain/releases/download/release-$ATFE-ATfE/ATfE-$ATFE-Linux-x86_64.tar.xz"
+          echo "$ATFE_SHA256  $HOME/atfe.tar.xz" | sha256sum -c
+          sudo mkdir -p "/opt/toolchain/llvm-$LLVM"
+          sudo tar -xf ~/atfe.tar.xz -C "/opt/toolchain/llvm-$LLVM" --strip-components=1
+          "/opt/toolchain/llvm-$LLVM/bin/clang" --version
+
+      - name: Board file
+        env:
+          IOC: ${{ matrix.ioc }}
+          MCU: ${{ matrix.mcu }}
+        run: |
+          ioc="tests/data/$IOC.ioc"
+          if [ -z "$IOC" ]; then
+            ioc="$RUNNER_TEMP/board.ioc"
+            printf '%s\n' "Mcu.UserName=$MCU" RCC.SYSCLKSource=RCC_SYSCLKSOURCE_HSE \
+              RCC.HSE_VALUE=8000000 > "$ioc"
+          fi
+          python3 scripts/ioc2cross.py "$ioc" "$RUNNER_TEMP/board.ini"
+          cat "$RUNNER_TEMP/board.ini"
+
+      - name: Configure
+        run: |
+          meson subprojects download hal
+          meson setup build \
+            --cross-file subprojects/hal/cross/toolchain-embedded-docker.ini \
+            --cross-file "$RUNNER_TEMP/board.ini"
+      - name: Build
+        run: meson compile -C build --ninja-args=-k0
+      - name: Test
+        run: meson test -C build --print-errorlogs
