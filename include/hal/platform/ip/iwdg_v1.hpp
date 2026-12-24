@@ -62,6 +62,10 @@ struct iwdg_v1 {
   static_assert(windowed or win_ticks == 0, "hal: this IWDG has no window");
   static_assert(win_ticks <= rl, "hal: IWDG window past the timeout");
 
+  /// SR: PVU, RVU and WVU, the values crossing to the LSI domain. Newer parts
+  /// have ONF there too, which stays set.
+  static constexpr std::uint32_t updating = 0b111;
+
   /// Starts the watchdog (and the LSI), programs PR, RLR and WINR, reloads.
   /// Cannot be undone short of a reset.
   static void start() {
@@ -73,9 +77,9 @@ struct iwdg_v1 {
     if constexpr (windowed) {
       detail::set_reg<"iwdg", "winr">(G, rl - win_ticks);
     }
-    // PVU/RVU/WVU: the values crossing to the LSI domain (a few LSI cycles).
+    // A few LSI cycles.
     static_cast<void>(detail::poll([] -> result<bool> {
-      return detail::get_reg<"iwdg", "sr">(G) == 0;
+      return (detail::get_reg<"iwdg", "sr">(G) & updating) == 0;
     }));
     kick();
   }

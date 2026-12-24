@@ -10,6 +10,7 @@
 #include <hal/platform/rcc.hpp>
 #include <hal/watchdog.hpp>
 
+#include <bit>
 #include <cstdint>
 
 namespace erworks::hal::ip {
@@ -52,18 +53,22 @@ struct wwdg_v1 {
   /// W: kicks are allowed once the counter is at or below it.
   static constexpr std::uint32_t w = t - static_cast<std::uint32_t>(win);
 
+  /// WDGTB's lowest bit; two one-bit fields on F4, F7, L0 and L1.
+  static constexpr int tb_pos = [] {
+    if constexpr (detail::has_field<"wwdg", "cfr", "wdgtb0", G>) {
+      return std::countr_zero(detail::field_mask<"wwdg", "cfr", "wdgtb0", G>);
+    } else {
+      return std::countr_zero(detail::field_mask<"wwdg", "cfr", "wdgtb", G>);
+    }
+  }();
+
   /// Clock on, CFR (window, prescaler), then WDGA with the counter at T. Cannot
   /// be undone short of a reset.
   static void start() {
     enable_clock<G>();
-    if constexpr (detail::has_field<"wwdg", "cfr", "wdgtb0", G>) { // F4
-      detail::set<"wwdg", "cfr">(G, detail::value<"w">{w},
-                                 detail::value<"wdgtb0">{tb & 1U},
-                                 detail::value<"wdgtb1">{tb >> 1U});
-    } else {
-      detail::set<"wwdg", "cfr">(G, detail::value<"w">{w},
-                                 detail::value<"wdgtb">{tb});
-    }
+    // The whole register: L1 and WL have EWI write-only, and writing 0 leaves
+    // it as it is (only a reset clears it).
+    detail::set_reg<"wwdg", "cfr">(G, w | tb << tb_pos);
     kick();
   }
 

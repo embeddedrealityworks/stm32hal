@@ -65,7 +65,7 @@ auto main() -> int {
     win::start();
     constexpr std::uint64_t pclk = hal::bus_hz<ww>;
     auto const              cfr  = reg<ww, "wwdg", "cfr">();
-    auto const              tb = (cfr >> 7U) & 3U, w = cfr & 0x7FU;
+    auto const              tb = (cfr >> win::tb_pos) & 3U, w = cfr & 0x7FU;
     auto const              cr = reg<ww, "wwdg", "cr">();
     expect((cr & 0x80U) != 0U); // WDGA
     auto const counts  = (cr & 0x7FU) - 0x3FU;
@@ -78,14 +78,36 @@ auto main() -> int {
     expect((reg<ww, "wwdg", "cfr">() & 0x7FU) == win::w);
   };
 
-  "reset_cause: watchdog flags win over PINRSTF, then cleared"_test = [] {
+  "iwdg: start waits for PVU, RVU, WVU only"_test = [] {
     mock::reset();
-    reg<mcu::rcc, "rcc", "csr">() = (1U << 29U) | (1U << 26U);
-    expect(hal::reset_cause() == hal::ResetCause::iwdg);
-    expect((reg<mcu::rcc, "rcc", "csr">() & (1U << 24U)) != 0U); // RMVF
-    reg<mcu::rcc, "rcc", "csr">() = 1U << 26U;
-    expect(hal::reset_cause() == hal::ResetCause::pin);
-    reg<mcu::rcc, "rcc", "csr">() = 1U << 30U;
-    expect(hal::reset_cause() == hal::ResetCause::wwdg);
+    reg<iw, "iwdg", "sr">() = 1U << 8U; // ONF, set for good on newer parts
+    dog2s::start();
+    expect(mock::log.size() < 20U);
+  };
+
+  "reset_cause: watchdog flags win over PINRSTF, then cleared"_test = [] {
+    using flags = decltype(d::select_reset_flags());
+    // H7 and N6 have the flags lower down than the others.
+    constexpr bool low =
+      mcu::config::mcu_family == "h7" or mcu::config::mcu_family == "n6";
+    constexpr auto pin      = 1U << (low ? 22U : 26U);
+    constexpr auto iwdg     = 1U << (low ? 26U : 29U);
+    constexpr auto wwdg     = 1U << (low ? 28U : 30U);
+    constexpr auto software = 1U << (low ? 24U : 28U);
+
+    auto const check = []<stdx::ct_string R>(d::reset_flags<R>) {
+      mock::reset();
+      auto &r = reg<mcu::rcc, "rcc", R>();
+      r       = iwdg | pin;
+      expect(hal::reset_cause() == hal::ResetCause::iwdg);
+      expect((r & d::field_mask<"rcc", R, "rmvf", mcu::rcc>) != 0U);
+      r = pin;
+      expect(hal::reset_cause() == hal::ResetCause::pin);
+      r = wwdg | pin;
+      expect(hal::reset_cause() == hal::ResetCause::wwdg);
+      r = software | pin;
+      expect(hal::reset_cause() == hal::ResetCause::software);
+    };
+    check(flags{});
   };
 }
