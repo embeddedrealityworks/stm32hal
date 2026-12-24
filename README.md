@@ -13,7 +13,9 @@ part's `src/<family>/<part>/irq_vector.cpp` (svd2groov output), turned into
 `irq_numbers.hpp` by `scripts/irq_numbers.py`.
 
 `hal::clock` (`<hal/platform/time.hpp>`) adds SysTick at 1 kHz (its IRQ is
-`hal::clock::irq`), `delay()` and `deadline()`;
+`hal::clock::irq`), `delay()` and `deadline()`, and the timers behind `hal::delay`
+and `hal::timeout_after`, which run in PendSV: list `hal::clock::timer_irq` too,
+or they never fire;
 `hal::swo<Hz>` (`<hal/platform/swo.hpp>`) sends cib logs out on SWO (ITM port 0,
 NRZ, `Hz` from HCLK, default 2 MHz) for `hal::log::config` or cib's binary
 logger. Both are cib components listed next to `hal::system`.
@@ -40,7 +42,7 @@ static_cast<void>(bus.read(0x48, rx) | async::then([] { /* use rx */ }) | async:
 Received UART bytes and line errors go to the `hal::serial_received<port_t>`
 service. `Mode` is `hal::serial_mode::uart`, `rs485` or `half_duplex`. I2C runs
 at the fastest standard speed (100 or 400 kHz) not above `max_speed`. There is
-no timeout in the drivers: compose one with `async::timeout_after`; a stopped
+no timeout in the drivers: compose one with `hal::timeout_after`; a stopped
 operation resets or quiets the peripheral and leaves the buffers alone.
 
 `hal::adc<G, C>` (`<hal/platform/adc.hpp>`, ADC v1: F1, F2/F4; ADC v3: F3)
@@ -49,7 +51,7 @@ most; F2/F4: the ADC common block, 36 MHz; F3: HCLK / 2) and calibrates (F1,
 F3, which also starts its voltage regulator); `convert(channel, timeout)` is one software-started 12-bit conversion,
 `read_millivolts` scales by `C.vref`. `hal::dac<G, C>` (`<hal/platform/dac.hpp>`,
 DAC v1: F1 high density, F2, F3, F4, L1) is a `hal::dac_device`, two
-untriggered 12-bit channels. The application sets the pins (`analog()`).
+untriggered 12-bit channels, its operations senders. The application sets the pins (`analog()`).
 
 Host tests of the drivers the configured part has (`tests/host/`, on stm32's
 mock registers) run with `meson test` in a cross build: ADC v1 with `adc1`
@@ -96,8 +98,9 @@ streams, F4) likewise. A family with another IP fails to compile with
 
 `hal::can<G, {.bitrate, .mode}>` is bxCAN (F1 `can1`, F3 `can`, F4 `can1`):
 an exact bit timing from APB1 at compile time, one filter bank taking every
-frame, blocking `send(frame, timeout)` (done when acknowledged, aborted
-otherwise) and `receive(timeout)` (0 ms polls once). `CanMode::silent_loopback`
+frame, and the senders `send(frame)` (done when acknowledged, aborted when
+stopped) and `receive()`. Both look at the controller every 1 to 2 ms, so a busy
+bus can overflow the receive FIFO. `CanMode::silent_loopback`
 self-tests without a bus; a second type with another mode on the same
 instance switches by calling its `init()`.
 

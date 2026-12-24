@@ -3,13 +3,14 @@
 // TX ends at once, RX delivers the packet the test queued.
 #include <hal/platform/subghz.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <thread>
 #include <vector>
 
 using boost::ut::expect;
@@ -128,16 +129,9 @@ using tcxo  = hal::subghz<12, 125, hal::subghz_pa::high, hal::subghz_tcxo::v1_7,
 } // namespace
 
 auto main() -> int {
-  std::jthread ticker([](std::stop_token st) { // the receive timeout counts real milliseconds
-    while (not st.stop_requested()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds{1});
-      hal::detail::ms_ticks = hal::detail::ms_ticks + 1;
-    }
-  });
-
   "init: standby first, then LoRa at 868.1 MHz, LP PA +14, SF7/125k, public sync"_test = [] {
     model();
-    expect(radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}, 10 * ms).has_value());
+    expect(wait_for(radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}), 10 * ms).has_value());
     expect(not frames.empty() and frames[0] == frame{0x80, 0x00});
     expect(not sent(0x97)); // no TCXO
     expect(sent(0x96) == frame{0x96, 0x00});
@@ -154,7 +148,7 @@ auto main() -> int {
 
   "init with a TCXO and the HP PA; SF12 sets LDRO"_test = [] {
     model();
-    expect(tcxo::init({.frequency = 915'000'000 * Hz, .power_dbm = -9}, 10 * ms).has_value());
+    expect(wait_for(tcxo::init({.frequency = 915'000'000 * Hz, .power_dbm = -9}), 10 * ms).has_value());
     expect(frames.size() > 3 and frames[1] == frame{0x97, 0x01, 0x00, 0x01, 0x40} and frames[2] == frame{0x89, 0x7F} and
            frames[3] == frame{0x07, 0x00, 0x00});
     expect(sent(0x95) == frame{0x95, 0x04, 0x07, 0x00, 0x01});
@@ -165,32 +159,32 @@ auto main() -> int {
 
   "init refuses a carrier or a power out of range before any command"_test = [] {
     model();
-    expect(radio::init({.frequency = 1'000'000'000 * Hz}, 10 * ms).error() == hal::Error::denied);
-    expect(radio::init({.frequency = 868'000'000 * Hz, .power_dbm = 15}, 10 * ms).error() == hal::Error::denied);
-    expect(tcxo::init({.frequency = 868'000'000 * Hz, .power_dbm = -10}, 10 * ms).error() == hal::Error::denied);
+    expect(wait_for(radio::init({.frequency = 1'000'000'000 * Hz}), 10 * ms).error() == hal::Error::denied);
+    expect(wait_for(radio::init({.frequency = 868'000'000 * Hz, .power_dbm = 15}), 10 * ms).error() == hal::Error::denied);
+    expect(wait_for(tcxo::init({.frequency = 868'000'000 * Hz, .power_dbm = -10}), 10 * ms).error() == hal::Error::denied);
     expect(frames.empty());
   };
 
   "send: payload in the buffer, length in the packet, TX through the switch"_test = [] {
     model();
-    expect(radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}, 10 * ms).has_value());
+    expect(wait_for(radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}), 10 * ms).has_value());
     frames.clear();
     std::array<std::byte, 3> const p{std::byte{1}, std::byte{2}, std::byte{3}};
-    expect(radio::send(p, 100 * ms).has_value());
+    expect(wait_for(radio::send(p), 100 * ms).has_value());
     expect(sent(0x8C) == frame{0x8C, 0x00, 0x08, 0x00, 3, 0x01, 0x00});
     expect(sent(0x0E) == frame{0x0E, 0x00, 1, 2, 3});
     expect(regs[0x0889] == 0x05); // modulation fix: bit 2 set below 500 kHz
     expect(sent(0x83) == frame{0x83, 0, 0, 0});
     expect(path == std::vector<char>{'t', 'o'});
-    expect(radio::send({}, 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(radio::send({}), 100 * ms).error() == hal::Error::denied);
   };
 
   "receive: the packet, its RSSI; a bad CRC; silence times out"_test = [] {
     model();
-    expect(radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}, 10 * ms).has_value());
+    expect(wait_for(radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}), 10 * ms).has_value());
     incoming = std::vector<std::uint8_t>{0xAA, 0xBB, 0xCC, 0xDD};
     std::array<std::byte, 8> rx{};
-    auto const n = radio::receive(rx, 100 * ms);
+    auto const n = wait_for(radio::receive(rx), 100 * ms);
     expect(n.has_value() and *n == 4U);
     expect(rx[0] == std::byte{0xAA} and rx[3] == std::byte{0xDD});
     expect(radio::rssi() == -40);
@@ -198,8 +192,8 @@ auto main() -> int {
 
     incoming = std::vector<std::uint8_t>{1, 2};
     corrupt  = true;
-    expect(radio::receive(rx, 100 * ms).error() == hal::Error::crc);
+    expect(wait_for(radio::receive(rx), 100 * ms).error() == hal::Error::crc);
 
-    expect(radio::receive(rx, 5 * ms).error() == hal::Error::timeout);
+    expect(wait_for(radio::receive(rx), 5 * ms).error() == hal::Error::timeout);
   };
 }

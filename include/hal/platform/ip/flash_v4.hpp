@@ -13,7 +13,7 @@
 ///     16-byte words;
 ///   H7R/H7S (CR, SSN 7:6, START 5; errors in ISR, cleared through ICR):
 ///     four sectors, 16-byte words.
-/// Polled, timeouts on hal::clock (RM0433 4.3, RM0468 5.3, RM0455 4.3,
+/// Polled, time limits on hal::clock (RM0433 4.3, RM0468 5.3, RM0455 4.3,
 /// RM0481 7.3). The bit positions come from the parts' register data.
 ///
 /// shortcut: the banks are not swapped (SWAP_BANK clear, the default);
@@ -94,39 +94,44 @@ struct flash_words {
   static auto block_at(std::uint32_t addr) -> flash_block { return {addr / sector * sector, sector}; }
 
   /// Erases the sector holding addr.
-  /// @return nothing, Error::denied (write-protected, or past the end),
+  /// @return a sender; fails with Error::denied (write-protected, or past the end),
   /// Error::bus, Error::timeout.
-  static auto erase(std::uint32_t addr, milliseconds timeout) -> result<> {
-    if (addr >= size) {
-      return std::unexpected(Error::denied);
-    }
-    bool const upper = two_banks and addr >= size / 2;
-    auto const n     = (upper ? addr - size / 2 : addr) / sector;
-    auto const cr    = ser | psize32 | n << snb_shift | (upper and bksel ? bank2 : 0U);
-    return upper and per_bank ? erase_in<1>(cr, timeout) : erase_in<0>(cr, timeout);
+  static auto erase(std::uint32_t addr) -> async::sender auto {
+    return result_of([addr]() -> result<> {
+      if (addr >= size) {
+        return std::unexpected(Error::denied);
+      }
+      bool const upper = two_banks and addr >= size / 2;
+      auto const n     = (upper ? addr - size / 2 : addr) / sector;
+      auto const cr    = ser | psize32 | n << snb_shift | (upper and bksel ? bank2 : 0U);
+      return upper and per_bank ? erase_in<1>(cr, flash_detail::erase_limit) : erase_in<0>(cr, flash_detail::erase_limit);
+    });
   }
 
   /// Programs flash words into erased flash.
-  /// @return nothing, Error::denied (protected, misaligned, past the end),
+  /// @return a sender; fails with Error::denied (protected, misaligned, past the end),
   /// Error::bus, Error::timeout.
-  static auto program(std::uint32_t addr, std::span<std::byte const> in, milliseconds timeout)
-    -> result<> {
-    if (addr % program_size != 0 or in.size() % program_size != 0 or addr > size or
-        in.size() > size - addr) {
-      return std::unexpected(Error::denied);
-    }
-    result<> r{};
-    for (std::size_t i = 0; i < in.size() and r; i += program_size) {
-      auto const a = addr + static_cast<std::uint32_t>(i);
-      r = two_banks and per_bank and a >= size / 2 ? program_in<1>(a, in.data() + i, timeout)
-                                                   : program_in<0>(a, in.data() + i, timeout);
-    }
-    return r;
+  static auto program(std::uint32_t addr, std::span<std::byte const> in) -> async::sender auto {
+    return result_of([addr, in]() -> result<> {
+      if (addr % program_size != 0 or in.size() % program_size != 0 or addr > size or
+          in.size() > size - addr) {
+        return std::unexpected(Error::denied);
+      }
+      result<> r{};
+      for (std::size_t i = 0; i < in.size() and r; i += program_size) {
+        auto const a = addr + static_cast<std::uint32_t>(i);
+        r = two_banks and per_bank and a >= size / 2 ? program_in<1>(a, in.data() + i, flash_detail::program_limit)
+                                                     : program_in<0>(a, in.data() + i, flash_detail::program_limit);
+      }
+      return r;
+    });
   }
 
   /// Reads flash as memory.
-  static auto read(std::uint32_t addr, std::span<std::byte> out, milliseconds) -> result<> {
-    return flash_detail::read<Mem>(size, addr, out);
+  static auto read(std::uint32_t addr, std::span<std::byte> out) -> async::sender auto {
+    return result_of([addr, out]() -> result<> {
+      return flash_detail::read<Mem>(size, addr, out);
+    });
   }
 
 private:

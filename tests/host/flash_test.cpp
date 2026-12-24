@@ -2,6 +2,8 @@
 // the part has; the flash itself is a RAM buffer.
 #include <hal/platform/flash.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -78,14 +80,14 @@ static_assert(hal::flash_memory<flash>);
 auto main() -> int {
   "erase: unlock, start, lock again"_test = [] {
     locked();
-    expect(flash::erase(0x4100, 100 * ms).has_value());
+    expect(wait_for(flash::erase(0x4100), 100 * ms).has_value());
     expect(stores<"keyr">() == std::vector<std::uint32_t>{0x4567'0123, 0xCDEF'89AB});
     erase_regs<flash>();
   };
 
   "already unlocked: no second key sequence"_test = [] {
     mock::reset(); // CR reads 0: LOCK clear
-    expect(flash::erase(0, 100 * ms).has_value());
+    expect(wait_for(flash::erase(0), 100 * ms).has_value());
     expect(stores<"keyr">().empty());
   };
 
@@ -98,22 +100,22 @@ auto main() -> int {
     buf.fill(std::byte{0xFF});
     std::array const in{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4},
                         std::byte{5}, std::byte{6}, std::byte{7}, std::byte{8}};
-    expect(flash::program(8, in, 10 * ms).has_value());
+    expect(wait_for(flash::program(8, in), 10 * ms).has_value());
     expect(std::equal(in.begin(), in.end(), buf.begin() + 8));
     expect(buf[7] == std::byte{0xFF} and buf[16] == std::byte{0xFF});
     expect(stores<"cr">().back() == flash::lock);
     std::array<std::byte, 8> out{};
-    expect(flash::read(8, out, 10 * ms).has_value());
+    expect(wait_for(flash::read(8, out), 10 * ms).has_value());
     expect(out == in);
-    expect(flash::program(1, std::span{in}.first(4), 10 * ms).error() == hal::Error::denied);
-    expect(flash::program(flash::size, std::span{in}.first(4), 10 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::program(1, std::span{in}.first(4)), 10 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::program(flash::size, std::span{in}.first(4)), 10 * ms).error() == hal::Error::denied);
   };
 
   "write protection: denied, flag cleared"_test = [] {
     locked();
     constexpr std::uint32_t wrp = 1U << 4; // WRPERR (F4), WRPRTERR (F1/F3)
     mock::regs[addr<"sr">()] = wrp;
-    expect(flash::erase(0, 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::denied);
     expect(not stores<"sr">().empty() and (stores<"sr">().back() & wrp) != 0U);
     expect(stores<"cr">().back() == flash::lock);
   };

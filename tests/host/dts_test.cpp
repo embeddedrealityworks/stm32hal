@@ -2,6 +2,8 @@
 // software-started measurement read through DR, T0VALR1 and RAMPVALR.
 #include <hal/platform/dts.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <cstdint>
@@ -16,6 +18,10 @@ using namespace hal::units;
 static_assert(*hal::ip::dts_millicelsius(100'000'000, 15, 2000, 7000, 2000) == 55'000);
 static_assert(*hal::ip::dts_millicelsius(100'000'000, 15, 2000, 1U << 16 | 8000, 2000) == 105'000); // T0 130 °C, 50 kHz below
 static_assert(not hal::ip::dts_millicelsius(100'000'000, 15, 0, 7000, 2000));
+
+namespace erworks::hal::detail {
+std::uint32_t volatile ms_ticks{};
+} // namespace erworks::hal::detail
 
 namespace {
 constexpr auto G = mcu::HOST_INSTANCE;
@@ -39,7 +45,7 @@ auto main() -> int {
     mock::regs[addr<"t0valr1">()]  = 7000;
     mock::regs[addr<"rampvalr">()] = 2000;
     mock::regs[addr<"dr">()]       = static_cast<std::uint32_t>(std::uint64_t{pclk} * 15 / 700'000);
-    auto t = dts::temperature(1 * ms);
+    auto t = wait_for(dts::temperature(), 1 * ms);
     expect(t.has_value());
     auto const mc = t->numerical_value_in(t->unit);
     expect(mc > 29'000 and mc < 31'000) << mc;
@@ -48,6 +54,6 @@ auto main() -> int {
 
   "measure: nothing, timeout"_test = [] {
     mock::reset();
-    expect(dts::temperature(1 * ms).error() == hal::Error::timeout);
+    expect(wait_for(dts::temperature(), 1 * ms).error() == hal::Error::timeout);
   };
 }

@@ -67,6 +67,10 @@ using interrupt::irq_num_t;
 /// SysTick's exception number.
 inline constexpr irq_num_t systick_irq{15};
 
+/// PendSV's exception number: raised by software, for work that an interrupt
+/// leaves to a lower priority.
+inline constexpr irq_num_t pendsv_irq{14};
+
 namespace detail {
   /// t is one of irq's '_'-separated names ("i2c3" in "i2c2_i2c3"). C0 calls
   /// SPI1 "spi2s1" (SPI/I2S1), so that reads as "spi1".
@@ -173,7 +177,7 @@ struct nvic {
   static void init() {}
 
   /// Sets an IRQ's priority and enables or disables it (core exceptions:
-  /// always on, priority 0).
+  /// always on).
   /// @tparam Enable on or off.
   /// @tparam Number the exception number.
   /// @tparam Priority 0 (highest) to 2^prio_bits - 1.
@@ -197,9 +201,13 @@ struct nvic {
       }
     } else {
       // Core exceptions are always enabled (SysTick by its own CTRL.TICKINT).
-      // shortcut: priority 0 (reset value) only; add SHPR1-3 to the stm32 core
-      // SCB headers to set others.
-      static_assert(Priority == 0, "hal: core exception priority is fixed at 0");
+      // SHPR1-3: a byte each from exception 4 on; words only on Cortex-M0.
+      static_assert(n >= 4 or Priority == 0, "hal: this exception's priority is fixed");
+      if constexpr (Priority != 0) {
+        constexpr unsigned shift = 8U * (n % 4);
+        auto &shpr = *reinterpret_cast<std::uint32_t volatile *>(0xE000'ED18U + (n / 4 - 1) * 4);
+        shpr = (shpr & ~(0xFFU << shift)) | Priority << (shift + 8U - prio_bits);
+      }
     }
   }
 

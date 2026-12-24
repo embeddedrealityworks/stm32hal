@@ -3,6 +3,8 @@
 // write lands in the 12-bit right-aligned holding register.
 #include <hal/platform/dac.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <cstdint>
@@ -11,6 +13,10 @@ using boost::ut::expect;
 using boost::ut::operator""_test;
 namespace hal = erworks::hal;
 using namespace hal::units;
+
+namespace erworks::hal::detail {
+std::uint32_t volatile ms_ticks{};
+} // namespace erworks::hal::detail
 
 namespace {
 constexpr auto G = mcu::HOST_INSTANCE;
@@ -35,10 +41,10 @@ void ready() {
 template <typename D, typename GT = decltype(G)>
 void check_channel2(D d) {
   if constexpr (D::two_channels) {
-    expect(d.write(1, 0xFFFF, 1 * ms).has_value()); // 12 bits kept
+    expect(wait_for(d.write(1, 0xFFFF), 1 * ms).has_value()); // 12 bits kept
     expect(mock::regs[addr<"dhr12r2", GT>] == 0xFFFU);
   } else {
-    expect(d.write(1, 0xFFFF, 1 * ms).error() == hal::Error::absent);
+    expect(wait_for(d.write(1, 0xFFFF), 1 * ms).error() == hal::Error::absent);
   }
 }
 // MCR, in a template so a part without one never names it.
@@ -75,14 +81,14 @@ auto main() -> int {
 
   "write goes to the channel's register"_test = [] {
     mock::reset();
-    expect(dac.write(0, 0x123, 1 * ms).has_value());
+    expect(wait_for(dac.write(0, 0x123), 1 * ms).has_value());
     expect(mock::regs[addr<"dhr12r1">] == 0x123U);
     check_channel2(dac);
   };
 
   "write_millivolts at 3300 mV full scale"_test = [] {
     mock::reset();
-    expect(dac.write_millivolts(0, 1650 * mV, 1 * ms).has_value());
+    expect(wait_for(dac.write_millivolts(0, 1650 * mV), 1 * ms).has_value());
     expect(mock::regs[addr<"dhr12r1">] == 2048U);
   };
 }

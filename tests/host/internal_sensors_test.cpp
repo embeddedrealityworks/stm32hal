@@ -1,6 +1,8 @@
 // hal::internal_sensors' arithmetic on a fake ADC and a fake system memory.
 #include <hal/platform/internal_sensors.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -11,6 +13,10 @@ using boost::ut::expect;
 using boost::ut::operator""_test;
 namespace hal = erworks::hal;
 using namespace mp_units::si::unit_symbols;
+
+namespace erworks::hal::detail {
+std::uint32_t volatile ms_ticks{};
+} // namespace erworks::hal::detail
 
 namespace {
 constexpr auto at = hal::detail::internal_at;
@@ -47,25 +53,25 @@ void readings() {
     cal(at.ts_cal2, 1200);
     vref_code = 1500; // as at calibration: VDDA 3.3 V
     ts_code   = 1005;
-    expect(mv(C::supply(1 * ms)) == 3300U);
-    expect(mc(C::temperature(1 * ms)) == 50'000); // 30 + 65 x 80 / 260
+    expect(mv(wait_for(C::supply(), 1 * ms)) == 3300U);
+    expect(mc(wait_for(C::temperature(), 1 * ms)) == 50'000); // 30 + 65 x 80 / 260
     vref_code = 1650; // VDDA 3.0 V: the code scaled back to 3.3 V
     ts_code   = 1100;
-    expect(mv(C::supply(1 * ms)) == 3000U);
-    expect(mc(C::temperature(1 * ms)) == 48'461); // 30 + 60 x 80 / 260
+    expect(mv(wait_for(C::supply(), 1 * ms)) == 3000U);
+    expect(mc(wait_for(C::temperature(), 1 * ms)) == 48'461); // 30 + 60 x 80 / 260
     cal(at.ts_cal2, 900); // erased or bad calibration
-    expect(not C::temperature(1 * ms));
+    expect(not wait_for(C::temperature(), 1 * ms));
   } else {
     vref_code = 1365; // 1.2 V x 4096 / 1365: VDDA 3.6 V
     ts_code   = 1500; // 1.318 V
-    expect(mv(C::supply(1 * ms)) == 3600U);
-    expect(mc(C::temperature(1 * ms)) == 50'963); // 25 + (1430 - 1318.36) / 4.3
+    expect(mv(wait_for(C::supply(), 1 * ms)) == 3600U);
+    expect(mc(wait_for(C::temperature(), 1 * ms)) == 50'963); // 25 + (1430 - 1318.36) / 4.3
     vref_code = 1489;
     ts_code   = 1820; // VDDA 3.301 V: 1.4667 V, below 25 °C
-    expect(mc(C::temperature(1 * ms)) == 16'454);
+    expect(mc(wait_for(C::temperature(), 1 * ms)) == 16'454);
   }
   vref_code = 0;
-  expect(not C::supply(1 * ms) and not C::temperature(1 * ms));
+  expect(not wait_for(C::supply(), 1 * ms) and not wait_for(C::temperature(), 1 * ms));
 }
 } // namespace
 

@@ -6,8 +6,8 @@
 /// 64-bit programming, U3, U5 and WBA with 128-bit (quad words; 8 KB pages,
 /// 4 KB on U3). Pages
 /// of 2 KB (4 KB on WB and L4+); dual-bank parts (CR has BKER) split the flash
-/// in two equal banks. TrustZone parts use the non-secure NSCR/NSSR/NSKEYR. Polled, timeouts on
-/// hal::clock. The bit positions are the same on all of them (RM0440, RM0444,
+/// in two equal banks. TrustZone parts use the non-secure NSCR/NSSR/NSKEYR. Polled, with time
+/// limits on hal::clock. The bit positions are the same on all of them (RM0440, RM0444,
 /// RM0351, RM0434); some SVDs leave STRT out, so CR is written whole.
 ///
 /// shortcut: dual-bank G0B/G0C number bank 2's pages on from bank 1 (PNB
@@ -67,52 +67,57 @@ struct flash_dwords {
   }
 
   /// Erases the page holding addr (about 25 ms).
-  /// @return nothing, Error::denied (write-protected, or past the end),
+  /// @return a sender; fails with Error::denied (write-protected, or past the end),
   /// Error::bus, Error::timeout.
-  static auto erase(std::uint32_t addr, milliseconds timeout) -> result<> {
-    if (addr >= size) {
-      return std::unexpected(Error::denied);
-    }
-    if (auto r = ready(timeout); not r) {
+  static auto erase(std::uint32_t addr) -> async::sender auto {
+    return result_of([addr]() -> result<> {
+      if (addr >= size) {
+        return std::unexpected(Error::denied);
+      }
+      if (auto r = ready(flash_detail::erase_limit); not r) {
+        return r;
+      }
+      detail::set_reg<"flash", cr>(G, erase_cr(addr));
+      detail::set_reg<"flash", cr>(G, erase_cr(addr) | strt);
+      auto const r = flash_detail::wait<G, bsy, wrperr, bad | progerr>(flash_detail::erase_limit);
+      detail::set_reg<"flash", cr>(G, lock);
       return r;
-    }
-    detail::set_reg<"flash", cr>(G, erase_cr(addr));
-    detail::set_reg<"flash", cr>(G, erase_cr(addr) | strt);
-    auto const r = flash_detail::wait<G, bsy, wrperr, bad | progerr>(timeout);
-    detail::set_reg<"flash", cr>(G, lock);
-    return r;
+    });
   }
 
   /// Programs double (quad) words into erased flash.
-  /// @return nothing, Error::denied (protected, misaligned, past the end),
+  /// @return a sender; fails with Error::denied (protected, misaligned, past the end),
   /// Error::bus (not erased, or a sequence error), Error::timeout.
-  static auto program(std::uint32_t addr, std::span<std::byte const> in, milliseconds timeout)
-    -> result<> {
-    if (addr % program_size != 0 or in.size() % program_size != 0 or addr > size or
-        in.size() > size - addr) {
-      return std::unexpected(Error::denied);
-    }
-    if (auto r = ready(timeout); not r) {
-      return r;
-    }
-    detail::set_reg<"flash", cr>(G, pg);
-    result<> r{};
-    for (std::size_t i = 0; i < in.size() and r; i += program_size) {
-      std::array<std::uint32_t, program_size / 4> v{};
-      std::memcpy(v.data(), in.data() + i, program_size);
-      auto *const p = reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr + i);
-      for (std::size_t k = 0; k < v.size(); ++k) {
-        p[k] = v[k]; // in address order; the last write starts programming
+  static auto program(std::uint32_t addr, std::span<std::byte const> in) -> async::sender auto {
+    return result_of([addr, in]() -> result<> {
+      if (addr % program_size != 0 or in.size() % program_size != 0 or addr > size or
+          in.size() > size - addr) {
+        return std::unexpected(Error::denied);
       }
-      r = flash_detail::wait<G, bsy, wrperr, bad | progerr>(timeout);
-    }
-    detail::set_reg<"flash", cr>(G, lock);
-    return r;
+      if (auto r = ready(flash_detail::program_limit); not r) {
+        return r;
+      }
+      detail::set_reg<"flash", cr>(G, pg);
+      result<> r{};
+      for (std::size_t i = 0; i < in.size() and r; i += program_size) {
+        std::array<std::uint32_t, program_size / 4> v{};
+        std::memcpy(v.data(), in.data() + i, program_size);
+        auto *const p = reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr + i);
+        for (std::size_t k = 0; k < v.size(); ++k) {
+          p[k] = v[k]; // in address order; the last write starts programming
+        }
+        r = flash_detail::wait<G, bsy, wrperr, bad | progerr>(flash_detail::program_limit);
+      }
+      detail::set_reg<"flash", cr>(G, lock);
+      return r;
+    });
   }
 
   /// Reads flash as memory.
-  static auto read(std::uint32_t addr, std::span<std::byte> out, milliseconds) -> result<> {
-    return flash_detail::read<Mem>(size, addr, out);
+  static auto read(std::uint32_t addr, std::span<std::byte> out) -> async::sender auto {
+    return result_of([addr, out]() -> result<> {
+      return flash_detail::read<Mem>(size, addr, out);
+    });
   }
 
 private:

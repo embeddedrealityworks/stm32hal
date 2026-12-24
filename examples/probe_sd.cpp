@@ -15,9 +15,9 @@ void probe_sd() {
   using namespace hal::units;
   using sd = hal::sd_card<mcu::PROBE_SD, kernel>;
   static_assert(hal::block_device<sd>);
-  std::array<std::byte, 512> b{};
-  sink = sd::init(500 * ms).has_value();
-  sink = sd::read(0, b, 100 * ms).has_value();
-  sink = sd::write(0, b, 100 * ms).has_value();
+  static std::array<std::byte, 512> b{};
+  start(sd::init());
+  start(sd::read(0, b));
+  start(sd::write(0, b));
   sink = sd::block_count() != 0;
 }

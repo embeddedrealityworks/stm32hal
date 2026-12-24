@@ -204,7 +204,7 @@ struct probe {
 
 struct app {
   constexpr static auto config =
-    cib::components<hal::system, hal::clock, hal::interrupts<hal::clock::irq>, probe>;
+    cib::components<hal::system, hal::clock, hal::interrupts<hal::clock::irq, hal::clock::timer_irq>, probe>;
 };
 } // namespace
 

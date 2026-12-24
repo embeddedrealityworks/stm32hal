@@ -8,6 +8,7 @@
 #include <hal/dac.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
+#include <hal/sender.hpp>
 
 #include <cstdint>
 #include <string_view>
@@ -80,18 +81,19 @@ struct dac_v1 : dac_base {
   /// Sets one output (DHR12Rx), in effect one APB cycle later.
   /// @param channel 0 for DAC channel 1 (PA4), 1 for channel 2 (PA5).
   /// @param code 0 to 4095.
-  /// @return Error::absent for channel 1 on a one-channel DAC.
-  static auto write(unsigned channel, std::uint16_t code, milliseconds)
-    -> result<> {
-    std::uint32_t const v = code & 0xFFFU;
-    if (channel == 0) {
-      detail::set_reg<"dac", "dhr12r1">(G, v);
-    } else if constexpr (two_channels) {
-      detail::set_reg<"dac", "dhr12r2">(G, v);
-    } else {
-      return std::unexpected(Error::absent);
-    }
-    return {};
+  /// @return a sender; fails with Error::absent for channel 1 on a one-channel DAC.
+  static auto write(unsigned channel, std::uint16_t code) -> async::sender auto {
+    return result_of([channel, code]() -> result<> {
+      std::uint32_t const v = code & 0xFFFU;
+      if (channel == 0) {
+        detail::set_reg<"dac", "dhr12r1">(G, v);
+      } else if constexpr (two_channels) {
+        detail::set_reg<"dac", "dhr12r2">(G, v);
+      } else {
+        return std::unexpected(Error::absent);
+      }
+      return {};
+    });
   }
 };
 

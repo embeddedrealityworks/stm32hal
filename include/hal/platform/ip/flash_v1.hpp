@@ -3,12 +3,13 @@
 /// @defgroup flash_v1 flash_v1
 /// @ingroup ip
 /// Internal flash, the two register sets: pages (KEYR/SR/CR/AR: F0, F1, F3)
-/// and sectors (KEYR/SR/CR with SNB, OPTCR: F2, F4). Polled, timeouts on
-/// hal::clock. Code runs from the same bank, so the CPU stalls during each
+/// and sectors (KEYR/SR/CR with SNB, OPTCR: F2, F4). Polled, with time
+/// limits on hal::clock. Code runs from the same bank, so the CPU stalls during each
 /// erase and program; nothing else needs doing for that.
 #include <hal/flash.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/time.hpp>
+#include <hal/sender.hpp>
 
 #include <stm32/mcu.hpp>
 
@@ -28,6 +29,13 @@ struct mapped_flash {
 };
 
 namespace flash_detail {
+  /// The longest a block's erase and one program unit may take: above every
+  /// datasheet's maximum.
+  /// shortcut: the CPU waits for the flash, which it runs from; use the
+  /// end-of-operation interrupt when a dual-bank part must work meanwhile.
+  inline constexpr milliseconds erase_limit   = 5'000 * mp_units::si::milli<mp_units::si::second>;
+  inline constexpr milliseconds program_limit = 100 * mp_units::si::milli<mp_units::si::second>;
+
   inline constexpr std::uint32_t key1 = 0x4567'0123U;
   inline constexpr std::uint32_t key2 = 0xCDEF'89ABU;
 
@@ -105,45 +113,50 @@ struct flash_pages {
   static auto block_at(std::uint32_t addr) -> flash_block { return {addr / page * page, page}; }
 
   /// Erases the page holding addr.
-  /// @return nothing, Error::denied (write-protected, or past the end),
+  /// @return a sender; fails with Error::denied (write-protected, or past the end),
   /// Error::timeout.
-  static auto erase(std::uint32_t addr, milliseconds timeout) -> result<> {
-    if (addr >= size) {
-      return std::unexpected(Error::denied);
-    }
-    flash_detail::unlock<G, lock>();
-    detail::set_reg<"flash", "cr">(G, per);
-    detail::set_reg<"flash", "ar">(G, 0x0800'0000U + addr); // the bus address, not Mem's
-    detail::set_reg<"flash", "cr">(G, per | strt);
-    auto const r = flash_detail::wait<G, bsy, wrprterr, pgerr>(timeout);
-    detail::set_reg<"flash", "cr">(G, lock);
-    return r;
+  static auto erase(std::uint32_t addr) -> async::sender auto {
+    return result_of([addr]() -> result<> {
+      if (addr >= size) {
+        return std::unexpected(Error::denied);
+      }
+      flash_detail::unlock<G, lock>();
+      detail::set_reg<"flash", "cr">(G, per);
+      detail::set_reg<"flash", "ar">(G, 0x0800'0000U + addr); // the bus address, not Mem's
+      detail::set_reg<"flash", "cr">(G, per | strt);
+      auto const r = flash_detail::wait<G, bsy, wrprterr, pgerr>(flash_detail::erase_limit);
+      detail::set_reg<"flash", "cr">(G, lock);
+      return r;
+    });
   }
 
   /// Programs half-words into erased flash.
-  /// @return nothing, Error::denied (protected, misaligned, past the end),
+  /// @return a sender; fails with Error::denied (protected, misaligned, past the end),
   /// Error::bus (not erased), Error::timeout.
-  static auto program(std::uint32_t addr, std::span<std::byte const> in, milliseconds timeout)
-    -> result<> {
-    if (addr % 2 != 0 or in.size() % 2 != 0 or addr > size or in.size() > size - addr) {
-      return std::unexpected(Error::denied);
-    }
-    flash_detail::unlock<G, lock>();
-    detail::set_reg<"flash", "cr">(G, pg);
-    result<> r{};
-    for (std::size_t i = 0; i < in.size() and r; i += 2) {
-      auto const v = static_cast<std::uint16_t>(std::to_integer<unsigned>(in[i]) |
-                                                std::to_integer<unsigned>(in[i + 1]) << 8U);
-      *reinterpret_cast<std::uint16_t volatile *>(Mem::base() + addr + i) = v;
-      r = flash_detail::wait<G, bsy, wrprterr, pgerr>(timeout);
-    }
-    detail::set_reg<"flash", "cr">(G, lock);
-    return r;
+  static auto program(std::uint32_t addr, std::span<std::byte const> in) -> async::sender auto {
+    return result_of([addr, in]() -> result<> {
+      if (addr % 2 != 0 or in.size() % 2 != 0 or addr > size or in.size() > size - addr) {
+        return std::unexpected(Error::denied);
+      }
+      flash_detail::unlock<G, lock>();
+      detail::set_reg<"flash", "cr">(G, pg);
+      result<> r{};
+      for (std::size_t i = 0; i < in.size() and r; i += 2) {
+        auto const v = static_cast<std::uint16_t>(std::to_integer<unsigned>(in[i]) |
+                                                  std::to_integer<unsigned>(in[i + 1]) << 8U);
+        *reinterpret_cast<std::uint16_t volatile *>(Mem::base() + addr + i) = v;
+        r = flash_detail::wait<G, bsy, wrprterr, pgerr>(flash_detail::program_limit);
+      }
+      detail::set_reg<"flash", "cr">(G, lock);
+      return r;
+    });
   }
 
   /// Reads flash as memory.
-  static auto read(std::uint32_t addr, std::span<std::byte> out, milliseconds) -> result<> {
-    return flash_detail::read<Mem>(size, addr, out);
+  static auto read(std::uint32_t addr, std::span<std::byte> out) -> async::sender auto {
+    return result_of([addr, out]() -> result<> {
+      return flash_detail::read<Mem>(size, addr, out);
+    });
   }
 };
 
@@ -184,47 +197,52 @@ struct flash_sectors {
   }
 
   /// Erases the sector holding addr (up to 2 s for 128 KB).
-  /// @return nothing, Error::denied (write-protected, or past the end),
+  /// @return a sender; fails with Error::denied (write-protected, or past the end),
   /// Error::bus, Error::timeout.
-  static auto erase(std::uint32_t addr, milliseconds timeout) -> result<> {
-    if (addr >= size) {
-      return std::unexpected(Error::denied);
-    }
-    flash_detail::unlock<G, lock>();
-    auto const cr = ser | (sector(addr) << 3U) | psize32;
-    detail::set_reg<"flash", "cr">(G, cr);
-    detail::set_reg<"flash", "cr">(G, cr | strt);
-    auto const r = flash_detail::wait<G, bsy, wrperr, bad>(timeout);
-    detail::set_reg<"flash", "cr">(G, lock);
-    flush_caches();
-    return r;
+  static auto erase(std::uint32_t addr) -> async::sender auto {
+    return result_of([addr]() -> result<> {
+      if (addr >= size) {
+        return std::unexpected(Error::denied);
+      }
+      flash_detail::unlock<G, lock>();
+      auto const cr = ser | (sector(addr) << 3U) | psize32;
+      detail::set_reg<"flash", "cr">(G, cr);
+      detail::set_reg<"flash", "cr">(G, cr | strt);
+      auto const r = flash_detail::wait<G, bsy, wrperr, bad>(flash_detail::erase_limit);
+      detail::set_reg<"flash", "cr">(G, lock);
+      flush_caches();
+      return r;
+    });
   }
 
   /// Programs words into erased flash.
-  /// @return nothing, Error::denied (protected, misaligned, past the end),
+  /// @return a sender; fails with Error::denied (protected, misaligned, past the end),
   /// Error::bus, Error::timeout.
-  static auto program(std::uint32_t addr, std::span<std::byte const> in, milliseconds timeout)
-    -> result<> {
-    if (addr % 4 != 0 or in.size() % 4 != 0 or addr > size or in.size() > size - addr) {
-      return std::unexpected(Error::denied);
-    }
-    flash_detail::unlock<G, lock>();
-    detail::set_reg<"flash", "cr">(G, pg | psize32);
-    result<> r{};
-    for (std::size_t i = 0; i < in.size() and r; i += 4) {
-      std::uint32_t v = 0;
-      std::memcpy(&v, in.data() + i, 4);
-      *reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr + i) = v;
-      r = flash_detail::wait<G, bsy, wrperr, bad>(timeout);
-    }
-    detail::set_reg<"flash", "cr">(G, lock);
-    flush_caches();
-    return r;
+  static auto program(std::uint32_t addr, std::span<std::byte const> in) -> async::sender auto {
+    return result_of([addr, in]() -> result<> {
+      if (addr % 4 != 0 or in.size() % 4 != 0 or addr > size or in.size() > size - addr) {
+        return std::unexpected(Error::denied);
+      }
+      flash_detail::unlock<G, lock>();
+      detail::set_reg<"flash", "cr">(G, pg | psize32);
+      result<> r{};
+      for (std::size_t i = 0; i < in.size() and r; i += 4) {
+        std::uint32_t v = 0;
+        std::memcpy(&v, in.data() + i, 4);
+        *reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr + i) = v;
+        r = flash_detail::wait<G, bsy, wrperr, bad>(flash_detail::program_limit);
+      }
+      detail::set_reg<"flash", "cr">(G, lock);
+      flush_caches();
+      return r;
+    });
   }
 
   /// Reads flash as memory.
-  static auto read(std::uint32_t addr, std::span<std::byte> out, milliseconds) -> result<> {
-    return flash_detail::read<Mem>(size, addr, out);
+  static auto read(std::uint32_t addr, std::span<std::byte> out) -> async::sender auto {
+    return result_of([addr, out]() -> result<> {
+      return flash_detail::read<Mem>(size, addr, out);
+    });
   }
 
   /// The ART caches may hold what was there before (RM0383 3.4.2): off,

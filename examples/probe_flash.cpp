@@ -12,7 +12,7 @@ void probe_flash() {
   static_assert(hal::flash_memory<flash>);
   std::array<std::byte, 16> page{};
   auto const at = flash::block_at(flash::size - 1).start; // last block
-  sink = flash::erase(at, 10 * ms).has_value();
-  sink = flash::program(at, page, 10 * ms).has_value();
-  sink = flash::read(at, page, 10 * ms).has_value();
+  start(flash::erase(at));
+  start(flash::program(at, page));
+  start(flash::read(at, page));
 }

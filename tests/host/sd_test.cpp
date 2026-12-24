@@ -1,16 +1,15 @@
 // SDIO/SDMMC (v1 or v2 encoding, by the part) against a model of an SD card behind its registers: each CMD store
-// answers at once; data blocks flow through the FIFO word by word. A
-// thread ticks the host's milliseconds in real time, so waits end.
+// answers at once; data blocks flow through the FIFO word by word.
 #include <hal/platform/sd.hpp>
+
+#include "run.hpp"
 
 #include <boost/ut.hpp>
 
 #include <cstdint>
 #include <cstring>
 #include <deque>
-#include <chrono>
 #include <map>
-#include <thread>
 #include <vector>
 
 using boost::ut::expect;
@@ -136,16 +135,9 @@ constexpr std::uint32_t dten = sd::v2 ? 0U : 1U; // v2 starts data from the comm
 
 auto main() -> int {
   using namespace erworks::hal::units;
-  std::jthread ticker([](std::stop_token st) {
-    while (not st.stop_requested()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds{1});
-      erworks::hal::detail::ms_ticks = erworks::hal::detail::ms_ticks + 1;
-    }
-  });
-
   "init an SDHC card: identify, select, 4-bit, fast clock"_test = [] {
     fresh();
-    expect(sd::init(1000 * ms).has_value());
+    expect(wait_for(sd::init(), 1000 * ms).has_value());
     expect(c.cmds == std::vector<std::uint32_t>{0, 8, 55, 41, 55, 41, 55, 41, 2, 3, 9, 7, 55, 6, 16});
     expect(c.args[3] == (0x0030'0000U | 1U << 30)); // HCS asked
     expect(c.args[11] == 0x1234'0000U and c.args[13] == 2U);
@@ -157,27 +149,27 @@ auto main() -> int {
     fresh();
     c.v2 = false;
     c.sdhc = false;
-    expect(sd::init(1000 * ms).has_value());
+    expect(wait_for(sd::init(), 1000 * ms).has_value());
     expect(c.args[3] == 0x0030'0000U);
     expect(not sd::sdhc and sd::block_count() == ((0xF1DU + 1) << 9) << 9 >> 9);
     std::array<std::byte, 512> b{};
-    expect(sd::read(3, b, 100 * ms).has_value());
+    expect(wait_for(sd::read(3, b), 100 * ms).has_value());
     expect(c.args.back() == 3U * 512U);
   };
 
   "no card: absent"_test = [] {
     fresh();
     c.present = false;
-    auto const e = sd::init(1000 * ms);
+    auto const e = wait_for(sd::init(), 1000 * ms);
     expect(not e.has_value() and e.error() == hal::Error::absent);
     expect(sd::block_count() == 0U);
   };
 
   "read two blocks: one CMD17 each, words in order"_test = [] {
     fresh();
-    expect(sd::init(1000 * ms).has_value());
+    expect(wait_for(sd::init(), 1000 * ms).has_value());
     std::array<std::byte, 1024> b{};
-    expect(sd::read(5, b, 100 * ms).has_value());
+    expect(wait_for(sd::read(5, b), 100 * ms).has_value());
     std::uint32_t w0 = 0, w1 = 0, last = 0;
     std::memcpy(&w0, &b[0], 4);
     std::memcpy(&w1, &b[512], 4);
@@ -190,22 +182,22 @@ auto main() -> int {
 
   "a data CRC error is reported and the data path stopped"_test = [] {
     fresh();
-    expect(sd::init(1000 * ms).has_value());
+    expect(wait_for(sd::init(), 1000 * ms).has_value());
     c.bad_crc = true;
     std::array<std::byte, 512> b{};
-    auto const e = sd::read(0, b, 100 * ms);
+    auto const e = wait_for(sd::read(0, b), 100 * ms);
     expect(not e.has_value() and e.error() == hal::Error::crc);
     expect(r(sd::dctrl) == 0U);
   };
 
   "write: CMD24, 128 words, then CMD13 until ready"_test = [] {
     fresh();
-    expect(sd::init(1000 * ms).has_value());
+    expect(wait_for(sd::init(), 1000 * ms).has_value());
     std::array<std::byte, 512> b{};
     for (std::size_t i = 0; i < b.size(); ++i) {
       b[i] = static_cast<std::byte>(i);
     }
-    expect(sd::write(9, b, 100 * ms).has_value());
+    expect(wait_for(sd::write(9, b), 100 * ms).has_value());
     expect(c.tx.size() == 128U and c.tx[0] == 0x0302'0100U and c.tx[127] == 0xFFFE'FDFCU);
     expect(c.cmds.back() == 13U and c.args[c.args.size() - 2] == 9U);
     expect(r(sd::dctrl) == (9U << 4 | dten));
@@ -213,10 +205,10 @@ auto main() -> int {
 
   "a write-protected card refuses"_test = [] {
     fresh();
-    expect(sd::init(1000 * ms).has_value());
+    expect(wait_for(sd::init(), 1000 * ms).has_value());
     c.write_protect = true;
     std::array<std::byte, 512> b{};
-    auto const e = sd::write(0, b, 100 * ms);
+    auto const e = wait_for(sd::write(0, b), 100 * ms);
     expect(not e.has_value() and e.error() == hal::Error::denied);
     expect(c.tx.empty());
   };

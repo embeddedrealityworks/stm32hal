@@ -13,6 +13,8 @@
 #include <hal/platform/spi.hpp>
 #include <hal/platform/timer.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -70,19 +72,19 @@ auto main() -> int {
     auto const     irqraw   = addr<G, "flash", "irqraw">();
     mock::reset();
     mock::on_store[command] = [irqraw](std::uint32_t &) { mock::regs[irqraw] = 1U; };
-    expect(flash::erase(0x1234, 10 * ms).has_value());
+    expect(wait_for(flash::erase(0x1234), 10 * ms).has_value());
     expect(stores(addr<G, "flash", "address">()) == std::vector<std::uint32_t>{0x1000U / 4});
     expect(stores(command) == std::vector<std::uint32_t>{0x11});
     std::array<std::byte, 8> w{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4},
                                std::byte{5}, std::byte{6}, std::byte{7}, std::byte{8}};
     mock::log.clear();
-    expect(flash::program(0x800, w, 10 * ms).has_value());
+    expect(wait_for(flash::program(0x800, w), 10 * ms).has_value());
     expect(stores(command) == std::vector<std::uint32_t>{0x33, 0x33});
     expect(stores(addr<G, "flash", "data0">()) == std::vector<std::uint32_t>{0x0403'0201U, 0x0807'0605U});
     expect(stores(addr<G, "flash", "address">()) == std::vector<std::uint32_t>{0x200, 0x201});
-    expect(flash::program(0x802, w, 10 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::program(0x802, w), 10 * ms).error() == hal::Error::denied);
     mock::on_store[command] = [irqraw](std::uint32_t &) { mock::regs[irqraw] = 1U << 3; }; // ILLCMD
-    expect(flash::erase(0, 10 * ms).error() == hal::Error::bus);
+    expect(wait_for(flash::erase(0), 10 * ms).error() == hal::Error::bus);
   };
 
   "PWRC: standby wake flags read and cleared"_test = [] {
@@ -144,7 +146,7 @@ auto main() -> int {
     mock::reset();
     dac::init();
     expect(last(addr<G, "dac", "cr">()) == 3U);
-    expect(dac::write(0, 0x7F, 0 * ms).has_value());
+    expect(wait_for(dac::write(0, 0x7F), 0 * ms).has_value());
     expect(last(addr<G, "dac", "dhr">()) == 0x3FU);
     static_assert(dac::bits == 6);
   };
@@ -191,7 +193,7 @@ auto main() -> int {
     static_assert(std::string_view{flash::clear_reg<0>} == "icr");
     mock::reset();
     mock::regs[addr<mcu::flash, "flash", "isr">()] = flash::wrperr;
-    expect(flash::erase(0x4000, 10 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::erase(0x4000), 10 * ms).error() == hal::Error::denied);
     auto const cr = stores(addr<mcu::flash, "flash", "cr">());
     expect(cr.size() >= 2 and cr[0] == (flash::ser | 1U << 6));
   };

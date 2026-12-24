@@ -7,8 +7,8 @@
 /// @code
 /// using adc  = hal::adc<mcu::adc1>;              // init() turns the sensors on
 /// using chip = hal::internal_sensors<adc>;
-/// auto t = chip::temperature(2 * ms);            // millicelsius
-/// auto v = chip::supply(2 * ms);                 // millivolts
+/// auto t = chip::temperature();                   // a sender of millicelsius
+/// auto v = chip::supply();                        // a sender of millivolts
 /// @endcode
 ///
 /// F3 and F4 use ST's factory calibration in system memory (TS_CAL1 at
@@ -19,6 +19,7 @@
 /// temperature() the sensor too: two long-sampled conversions, ~40 us.
 #include <hal/adc.hpp>
 #include <hal/platform/chip.hpp> // mapped_rom
+#include <hal/sender.hpp>
 #include <hal/sensor.hpp>
 
 #include <stm32/mcu.hpp>
@@ -66,32 +67,36 @@ struct internal_sensors {
   static constexpr bool calibrated = at.vrefint_cal != 0;
 
   /// VDDA from VREFINT.
-  /// @return millivolts; Error::bus for a VREFINT reading of 0; the ADC's error.
-  static auto supply(milliseconds t) -> result<millivolts> {
-    auto const v = vdda(t);
-    if (not v) {
-      return std::unexpected(v.error());
-    }
-    return *v * mp_units::si::milli<mp_units::si::volt>;
+  /// @return a sender of millivolts; fails with Error::bus for a VREFINT reading of 0; the ADC's error.
+  static auto supply() -> async::sender auto {
+    return result_of([] -> result<millivolts> {
+      auto const v = vdda();
+      if (not v) {
+        return std::unexpected(v.error());
+      }
+      return *v * mp_units::si::milli<mp_units::si::volt>;
+    });
   }
 
   /// The die temperature.
-  /// @return millicelsius; Error::bus for a bad reading or calibration; the
+  /// @return a sender of millicelsius; fails with Error::bus for a bad reading or calibration; the
   /// ADC's error.
-  static auto temperature(milliseconds t) -> result<millicelsius> {
-    auto const v = vdda(t);
-    if (not v) {
-      return std::unexpected(v.error());
-    }
-    auto const raw = Adc::convert(at.temperature, t);
-    if (not raw) {
-      return std::unexpected(raw.error());
-    }
-    auto const mc = millicelsius_from(*raw, *v);
-    if (not mc) {
-      return std::unexpected(mc.error());
-    }
-    return mp_units::delta<mp_units::si::milli<mp_units::si::degree_Celsius>>(*mc);
+  static auto temperature() -> async::sender auto {
+    return result_of([] -> result<millicelsius> {
+      auto const v = vdda();
+      if (not v) {
+        return std::unexpected(v.error());
+      }
+      auto const raw = Adc::convert(at.temperature, conversion_limit);
+      if (not raw) {
+        return std::unexpected(raw.error());
+      }
+      auto const mc = millicelsius_from(*raw, *v);
+      if (not mc) {
+        return std::unexpected(mc.error());
+      }
+      return mp_units::delta<mp_units::si::milli<mp_units::si::degree_Celsius>>(*mc);
+    });
   }
 
   /// VDDA in mV from a VREFINT code.
@@ -128,8 +133,11 @@ private:
     std::memcpy(&v, Rom::at(a), sizeof(v));
     return v;
   }
-  static auto vdda(milliseconds t) -> result<std::uint32_t> {
-    auto const raw = Adc::convert(at.vrefint, t);
+  /// Far more than a long-sampled conversion takes.
+  static constexpr milliseconds conversion_limit = 2 * mp_units::si::milli<mp_units::si::second>;
+
+  static auto vdda() -> result<std::uint32_t> {
+    auto const raw = Adc::convert(at.vrefint, conversion_limit);
     if (not raw) {
       return std::unexpected(raw.error());
     }

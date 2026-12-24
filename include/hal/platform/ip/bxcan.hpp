@@ -11,9 +11,17 @@
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
+#include <hal/sender.hpp>
+
+#include <async/concepts.hpp>
+#include <async/just.hpp>
+#include <async/just_result_of.hpp>
+#include <async/let_stopped.hpp>
+#include <async/sequence.hpp>
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <string_view>
 
 namespace erworks::hal::ip {
@@ -56,56 +64,65 @@ struct bxcan {
   /// Also switches mode: a second init with another config re-enters init
   /// mode. Leaving init mode waits for 11 recessive bits: a bus held
   /// dominant (or a floating RX pin) ends in Error::timeout.
-  /// @return nothing, or Error::timeout.
-  static auto init() -> result<> {
-    enable_clock<G>();
-    modify<"mcr">(sleep, inrq);
-    if (auto r = detail::poll([] -> result<bool> {
-          return detail::get<"can", "msr", "inak">(G) != 0;
-        });
-        !r) {
-      return r;
-    }
-    // SILM 31, LBKM 30, SJW 25:24 (1 tq), TS2 22:20, TS1 19:16, BRP 9:0.
-    auto const m = static_cast<std::uint32_t>(C.mode);
-    detail::set_reg<"can", "btr">(G, (m >> 1U) << 31U | (m & 1U) << 30U |
-                                       (t.ts2 - 1) << 20U | (t.ts1 - 1) << 16U |
-                                       (t.brp - 1));
-    // Recover from bus-off by itself; send in request order.
-    modify<"mcr">(0, abom | txfp);
-    accept_all();
-    modify<"mcr">(inrq, 0);
-    return detail::poll([] -> result<bool> {
-      return detail::get<"can", "msr", "inak">(G) == 0;
+  /// @return a sender; fails with Error::timeout.
+  static auto init() -> async::sender auto {
+    return result_of([]() -> result<> {
+      enable_clock<G>();
+      modify<"mcr">(sleep, inrq);
+      if (auto r = detail::poll([] -> result<bool> {
+            return detail::get<"can", "msr", "inak">(G) != 0;
+          });
+          !r) {
+        return r;
+      }
+      // SILM 31, LBKM 30, SJW 25:24 (1 tq), TS2 22:20, TS1 19:16, BRP 9:0.
+      auto const m = static_cast<std::uint32_t>(C.mode);
+      detail::set_reg<"can", "btr">(G, (m >> 1U) << 31U | (m & 1U) << 30U |
+                                         (t.ts2 - 1) << 20U | (t.ts1 - 1) << 16U |
+                                         (t.brp - 1));
+      // Recover from bus-off by itself; send in request order.
+      modify<"mcr">(0, abom | txfp);
+      accept_all();
+      modify<"mcr">(inrq, 0);
+      return detail::poll([] -> result<bool> {
+        return detail::get<"can", "msr", "inak">(G) == 0;
+      });
     });
   }
 
-  /// Sends f and waits until it is acknowledged; not in time: the frame is
-  /// aborted. send waits for each frame to finish, so mailbox 0 is the only one used.
+  /// Sends f. The controller retries a frame that nobody acknowledges; if the
+  /// sender is stopped, the frame is aborted. One send at a time: mailbox 0 is
+  /// the only one used.
   /// @param f the frame.
-  /// @param timeout for the mailbox to free and the frame to finish.
-  /// @return nothing, Error::timeout (no ACK: aborted), or Error::arbitration /
-  /// Error::bus for a lost or failed transmission.
-  static auto send(can_frame const &f, milliseconds timeout) -> result<> {
-    auto const expired = clock{}.deadline(timeout);
-    while (detail::get<"can", "tsr", "tme0">(G) == 0) {
-      if (expired()) {
-        return std::unexpected(Error::timeout);
-      }
-    }
-    return transmit(f, expired);
+  /// @return a sender that completes when f is acknowledged, or fails with
+  /// Error::arbitration or Error::bus for a lost or failed transmission.
+  static auto send(can_frame const &f) -> async::sender auto {
+    return when([] { return detail::get<"can", "tsr", "tme0">(G) != 0; }) |
+           async::seq(async::just_result_of([f] { request(f); })) |
+           async::seq(when([] { return (detail::get_reg<"can", "tsr">(G) & rqcp0) != 0; })) |
+           async::seq(result_of([] { return finished(); })) | async::let_stopped([] {
+             detail::set_reg<"can", "tsr">(G, abrq0);
+             return async::just_stopped();
+           });
   }
 
-  /// The next frame from FIFO 0, released after reading.
-  /// @param timeout how long to wait; 0 ms polls once.
-  /// @return the frame, or Error::timeout.
-  static auto receive(milliseconds timeout) -> result<can_frame> {
-    auto const expired = clock{}.deadline(timeout);
-    while (detail::get<"can", "rf0r", "fmp0">(G) == 0) {
-      if (expired()) {
-        return std::unexpected(Error::timeout);
-      }
-    }
+  /// @return a sender that completes with the next frame from FIFO 0.
+  static auto receive() -> async::sender auto {
+    return when([] { return detail::get<"can", "rf0r", "fmp0">(G) != 0; }) |
+           async::seq(async::just_result_of([] { return take(); }));
+  }
+
+private:
+  /// Completes once ready() is true.
+  /// shortcut: looks every millisecond or two, so FIFO 0 (3 frames) overflows on
+  /// a bus with more than about 1500 frames a second; use the TX and RX0
+  /// interrupts then.
+  static auto when(auto ready) -> async::sender auto {
+    return poll_until(async::just_result_of(ready), std::identity{});
+  }
+
+  /// FIFO 0's oldest frame, released after reading.
+  static auto take() -> can_frame {
     auto const ri = detail::get_reg<"can", "ri0r">(G);
     auto const lo = detail::get_reg<"can", "rdl0r">(G);
     auto const hi = detail::get_reg<"can", "rdh0r">(G);
@@ -123,7 +140,6 @@ struct bxcan {
     return f;
   }
 
-private:
   static constexpr std::uint32_t inrq = 1U << 0U, sleep = 1U << 1U,
                                  txfp = 1U << 2U, abom = 1U << 6U; // MCR
 
@@ -155,7 +171,8 @@ private:
   static constexpr std::uint32_t rqcp0 = 1U << 0U, txok0 = 1U << 1U,
                                  alst0 = 1U << 2U, abrq0 = 1U << 7U;
 
-  static auto transmit(can_frame const &f, auto const &expired) -> result<> {
+  /// Puts f in mailbox 0 and requests its transmission.
+  static void request(can_frame const &f) {
     std::uint32_t const id =
       (f.extended ? (f.id & 0x1FFF'FFFFU) << 3U | 4U : (f.id & 0x7FFU) << 21U) |
       (f.remote ? 2U : 0U);
@@ -169,17 +186,11 @@ private:
     detail::set_reg<"can", "tdl0r">(G, lo);
     detail::set_reg<"can", "tdh0r">(G, hi);
     detail::set_reg<"can", "ti0r">(G, id | 1U); // TXRQ
+  }
 
-    // RQCP: sent, or given up (error, or lost arbitration with NART).
-    auto tsr = detail::get_reg<"can", "tsr">(G);
-    while ((tsr & rqcp0) == 0) {
-      if (expired()) {
-        // Nobody acknowledged: the controller would retry for ever.
-        detail::set_reg<"can", "tsr">(G, abrq0);
-        return std::unexpected(Error::timeout);
-      }
-      tsr = detail::get_reg<"can", "tsr">(G);
-    }
+  /// RQCP: sent, or given up (error, or lost arbitration with NART).
+  static auto finished() -> result<> {
+    auto const tsr = detail::get_reg<"can", "tsr">(G);
     detail::set_reg<"can", "tsr">(G, rqcp0); // clears TXOK, ALST, TERR too
     if ((tsr & txok0) != 0) {
       return {};

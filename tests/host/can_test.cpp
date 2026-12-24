@@ -2,6 +2,8 @@
 // hardware: INAK follows INRQ, a requested mailbox completes with TXOK.
 #include <hal/platform/can.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <cstdint>
@@ -52,7 +54,7 @@ static_assert(hal::can_bus<decltype(can)>);
 auto main() -> int {
   "init: 500 kbit/s, exact divider, sample point near 87.5%"_test = [] {
     hardware();
-    expect(can.init().has_value());
+    expect(wait_for(can.init()).has_value());
     auto const btr = reg<"btr">();
     expect((btr >> 30U) == 1U); // LBKM, not SILM
     // Fields hold n - 1: 1 + TS1 + TS2 quanta of (BRP) APB1 clocks a bit.
@@ -69,7 +71,7 @@ auto main() -> int {
     hook<"mcr">([](std::uint32_t &) {
       reg<"msr">() = 1U;
     }); // stuck in init
-    expect(can.init().error() == hal::Error::timeout);
+    expect(wait_for(can.init()).error() == hal::Error::timeout);
   };
 
   "send fills mailbox 0 and completes on TXOK"_test = [] {
@@ -77,7 +79,7 @@ auto main() -> int {
     hal::can_frame const f{
       .id = 0x123, .dlc = 2, .data = {0xAA, 0xBB}
     };
-    expect(can.send(f, 0 * ms).has_value());
+    expect(wait_for(can.send(f), 0 * ms).has_value());
     expect(reg<"ti0r">() == 0x123U << 21U);
     expect(reg<"tdt0r">() == 2U and reg<"tdl0r">() == 0xBBAAU);
   };
@@ -85,7 +87,7 @@ auto main() -> int {
   "an unacknowledged frame is aborted"_test = [] {
     hardware(false);
     hal::can_frame const f{.id = 0x1AB'CDEF, .extended = true};
-    expect(can.send(f, 0 * ms).error() == hal::Error::timeout);
+    expect(wait_for(can.send(f), 0 * ms).error() == hal::Error::timeout);
     expect((reg<"tsr">() & (1U << 7U)) != 0U); // ABRQ0
   };
 
@@ -95,7 +97,7 @@ auto main() -> int {
     reg<"ri0r">()  = 0x7FFU << 21U;
     reg<"rdt0r">() = 3U;
     reg<"rdl0r">() = 0x0003'0201U;
-    auto const f   = can.receive(0 * ms);
+    auto const f   = wait_for(can.receive(), 0 * ms);
     expect(f.has_value());
     expect(*f == hal::can_frame{
                    .id = 0x7FF, .dlc = 3, .data = {1, 2, 3}

@@ -6,8 +6,8 @@
 /// @code
 /// struct rf_switch { static void tx(); static void rx(); static void off(); }; // the board's FE_CTRL pins
 /// using radio = hal::subghz<7, 125, hal::subghz_pa::high, hal::subghz_tcxo::v1_7, rf_switch>;
-/// radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}, 10 * ms);
-/// radio::send(packet, 1000 * ms);
+/// radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}); // a sender
+/// radio::send(packet) | hal::timeout_after(1000 * ms);
 /// @endcode
 #include <hal/platform/ip/subghz_v1.hpp>
 

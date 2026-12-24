@@ -15,8 +15,8 @@
 /// public sync word 0x3444 (as hal::device::sx1276), so the two talk to each
 /// other at the same SF and bandwidth.
 ///
-/// shortcut: polled IRQ status (no radio interrupt, no sleep between
-/// packets), LDO regulator only (no SMPS), no FSK/BPSK/LR-FHSS, CAD or
+/// shortcut: the IRQ status is read every millisecond or two (no radio
+/// interrupt), LDO regulator only (no SMPS), no FSK/BPSK/LR-FHSS, CAD or
 /// duty-cycled RX; add the SUBGHZ_Radio IRQ when the CPU should sleep while
 /// it listens, SMPS when the board has its inductor.
 #include <hal/error.hpp>
@@ -24,8 +24,16 @@
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 #include <hal/radio.hpp>
+#include <hal/sender.hpp>
 
 #include <stm32/mcu.hpp>
+
+#include <async/concepts.hpp>
+#include <async/just.hpp>
+#include <async/just_result_of.hpp>
+#include <async/let_value.hpp>
+#include <async/sequence.hpp>
+#include <async/then.hpp>
 
 #include <algorithm>
 #include <array>
@@ -33,6 +41,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 
 namespace erworks::hal::ip {
 /// @addtogroup subghz_v1
@@ -135,117 +144,110 @@ struct subghz_v1 {
 
   /// Resets the radio, then standby, TCXO, LoRa, frequency, image
   /// calibration, PA and power, modem and packet settings, sync word, IRQs.
-  /// @return Error::denied for a frequency off 150-960 MHz or a power off
+  /// @return a sender; fails with Error::denied for a frequency off 150-960 MHz or a power off
   /// the PA's range; Error::timeout if the radio stays busy.
-  static auto init(radio_config const &c, milliseconds) -> result<> {
-    auto const f = std::uint64_t{c.frequency.numerical_value_in(mp_units::si::hertz)};
-    constexpr int lo = Pa == subghz_pa::low ? -17 : -9, hi = Pa == subghz_pa::low ? 14 : 22;
-    if (f < 150'000'000U or f > 960'000'000U or c.power_dbm < lo or c.power_dbm > hi) {
-      return std::unexpected(Error::denied);
-    }
-    link::init();
-    detail::set<"rcc", "csr">(mcu::rcc, detail::value<"rfrst">{1});
-    detail::set<"rcc", "csr">(mcu::rcc, detail::value<"rfrst">{0});
-    if (auto e = until([] { return detail::get<"rcc", "csr", "rfrstf">(mcu::rcc) == 0; }); not e) {
-      return e;
-    }
-    nss(true);
-    if (auto e = wake(); not e) {
-      return e;
-    }
-    auto const r    = rf_freq(f);
-    auto const band = image_band(f);
-    auto const pa   = Pa == subghz_pa::low ? std::array<std::uint8_t, 4>{set_pa, 0x04, 0x00, 0x01}
-                                           : std::array<std::uint8_t, 4>{set_pa, 0x04, 0x07, 0x00};
-    if (auto e = cmd(std::array<std::uint8_t, 2>{set_standby, 0x00}); not e) { // STDBY_RC
-      return e;
-    }
-    if constexpr (Tcxo != subghz_tcxo::none) {
-      // 5 ms start-up in 15.625 us steps; then calibrate everything on the TCXO, and drop
-      // the start-up error the radio flagged before the TCXO ran.
-      for (auto const &b : {std::array<std::uint8_t, 5>{set_tcxo, static_cast<std::uint8_t>(Tcxo), 0x00, 0x01, 0x40},
-                            {calibrate, 0x7F}, {clear_errors, 0x00, 0x00}}) {
-        if (auto e = cmd(std::span{b}.first(b[0] == set_tcxo ? 5U : b[0] == calibrate ? 2U : 3U)); not e) {
+  static auto init(radio_config const &c) -> async::sender auto {
+    return result_of([c]() -> result<> {
+      auto const f = std::uint64_t{c.frequency.numerical_value_in(mp_units::si::hertz)};
+      constexpr int lo = Pa == subghz_pa::low ? -17 : -9, hi = Pa == subghz_pa::low ? 14 : 22;
+      if (f < 150'000'000U or f > 960'000'000U or c.power_dbm < lo or c.power_dbm > hi) {
+        return std::unexpected(Error::denied);
+      }
+      link::init();
+      detail::set<"rcc", "csr">(mcu::rcc, detail::value<"rfrst">{1});
+      detail::set<"rcc", "csr">(mcu::rcc, detail::value<"rfrst">{0});
+      if (auto e = until([] { return detail::get<"rcc", "csr", "rfrstf">(mcu::rcc) == 0; }); not e) {
+        return e;
+      }
+      nss(true);
+      if (auto e = wake(); not e) {
+        return e;
+      }
+      auto const r    = rf_freq(f);
+      auto const band = image_band(f);
+      auto const pa   = Pa == subghz_pa::low ? std::array<std::uint8_t, 4>{set_pa, 0x04, 0x00, 0x01}
+                                             : std::array<std::uint8_t, 4>{set_pa, 0x04, 0x07, 0x00};
+      if (auto e = cmd(std::array<std::uint8_t, 2>{set_standby, 0x00}); not e) { // STDBY_RC
+        return e;
+      }
+      if constexpr (Tcxo != subghz_tcxo::none) {
+        // 5 ms start-up in 15.625 us steps; then calibrate everything on the TCXO, and drop
+        // the start-up error the radio flagged before the TCXO ran.
+        for (auto const &b : {std::array<std::uint8_t, 5>{set_tcxo, static_cast<std::uint8_t>(Tcxo), 0x00, 0x01, 0x40},
+                              {calibrate, 0x7F}, {clear_errors, 0x00, 0x00}}) {
+          if (auto e = cmd(std::span{b}.first(b[0] == set_tcxo ? 5U : b[0] == calibrate ? 2U : 3U)); not e) {
+            return e;
+          }
+        }
+      }
+      for (auto const &b :
+           {std::array<std::uint8_t, 7>{set_regulator, 0x00}, {set_base, 0x00, 0x00}, {set_type, 0x01},
+            {set_freq, static_cast<std::uint8_t>(r >> 24), static_cast<std::uint8_t>(r >> 16),
+             static_cast<std::uint8_t>(r >> 8), static_cast<std::uint8_t>(r)},
+            {pa[0], pa[1], pa[2], pa[3], 0x01},
+            {set_tx_params, static_cast<std::uint8_t>(c.power_dbm), 0x04}, // 200 us ramp
+            {set_mod, static_cast<std::uint8_t>(Sf), bw, 0x01, ldro},
+            {write_reg, 0x07, 0x40, 0x34, 0x44}, // LoRa sync word: public
+            {set_irq, irqs >> 8, irqs & 0xFF, irqs >> 8, irqs & 0xFF, 0x00, 0x00}}) {
+        if (auto e = cmd(std::span{b}.first(length(b[0]))); not e) {
           return e;
         }
       }
-    }
-    for (auto const &b :
-         {std::array<std::uint8_t, 7>{set_regulator, 0x00}, {set_base, 0x00, 0x00}, {set_type, 0x01},
-          {set_freq, static_cast<std::uint8_t>(r >> 24), static_cast<std::uint8_t>(r >> 16),
-           static_cast<std::uint8_t>(r >> 8), static_cast<std::uint8_t>(r)},
-          {pa[0], pa[1], pa[2], pa[3], 0x01},
-          {set_tx_params, static_cast<std::uint8_t>(c.power_dbm), 0x04}, // 200 us ramp
-          {set_mod, static_cast<std::uint8_t>(Sf), bw, 0x01, ldro},
-          {write_reg, 0x07, 0x40, 0x34, 0x44}, // LoRa sync word: public
-          {set_irq, irqs >> 8, irqs & 0xFF, irqs >> 8, irqs & 0xFF, 0x00, 0x00}}) {
-      if (auto e = cmd(std::span{b}.first(length(b[0]))); not e) {
-        return e;
+      if (band[0] != 0) {
+        if (auto e = cmd(std::array<std::uint8_t, 3>{calibrate_image, band[0], band[1]}); not e) {
+          return e;
+        }
       }
-    }
-    if (band[0] != 0) {
-      if (auto e = cmd(std::array<std::uint8_t, 3>{calibrate_image, band[0], band[1]}); not e) {
-        return e;
-      }
-    }
-    return packet(255);
+      return packet(255);
+    });
   }
 
-  /// Sends one packet (1 to 255 bytes) and waits for TxDone.
-  /// @return Error::denied for an empty or too long packet; Error::timeout.
-  static auto send(std::span<std::byte const> tx, milliseconds t) -> result<> {
-    if (tx.empty() or tx.size() > 255) {
-      return std::unexpected(Error::denied);
-    }
-    std::array<std::uint8_t, 257> b{write_buf, 0x00};
-    std::transform(tx.begin(), tx.end(), b.begin() + 2, [](std::byte x) { return static_cast<std::uint8_t>(x); });
-    if (auto e = standby().and_then([&] { return packet(static_cast<std::uint8_t>(tx.size())); })
-                   .and_then([&] { return cmd(std::span{b}.first(tx.size() + 2)); })
-                   .and_then([] { return modulation_fix(); })
-                   .and_then([] { return cmd(std::array<std::uint8_t, 3>{clear_irq, 0xFF, 0xFF}); });
-        not e) {
-      return e;
-    }
-    Switch::tx();
-    auto r = cmd(std::array<std::uint8_t, 4>{set_tx, 0, 0, 0}).and_then([&] { return wait_irq(tx_done, t); });
-    static_cast<void>(standby()); // also after a timeout
-    Switch::off();
-    return r.transform([](std::uint16_t) {});
+  /// Sends one packet (1 to 255 bytes).
+  /// @return a sender that completes on TxDone, or fails with Error::denied for an
+  /// empty or too long packet. tx must live until it completes.
+  static auto send(std::span<std::byte const> tx) -> async::sender auto {
+    return transfer(result_of([tx]() -> result<> {
+                      if (tx.empty() or tx.size() > 255) {
+                        return std::unexpected(Error::denied);
+                      }
+                      std::array<std::uint8_t, 257> b{write_buf, 0x00};
+                      std::ranges::transform(tx, b.begin() + 2, [](std::byte x) { return static_cast<std::uint8_t>(x); });
+                      return standby()
+                        .and_then([&] { return packet(static_cast<std::uint8_t>(tx.size())); })
+                        .and_then([&] { return cmd(std::span{b}.first(tx.size() + 2)); })
+                        .and_then([] { return modulation_fix(); })
+                        .and_then([] { return cmd(std::array<std::uint8_t, 3>{clear_irq, 0xFF, 0xFF}); })
+                        .and_then([] {
+                          Switch::tx();
+                          return cmd(std::array<std::uint8_t, 4>{set_tx, 0, 0, 0});
+                        });
+                    }),
+                    tx_done) |
+           async::then([](std::uint16_t) {});
   }
 
   /// Listens until a packet arrives; up to rx.size() bytes of it are kept.
-  /// @return its length; Error::crc for a corrupt one; Error::timeout.
-  static auto receive(std::span<std::byte> rx, milliseconds t) -> result<std::size_t> {
-    if (auto e = standby().and_then([] { return packet(255); }).and_then([] {
-          return cmd(std::array<std::uint8_t, 3>{clear_irq, 0xFF, 0xFF});
-        });
-        not e) {
-      return std::unexpected(e.error());
-    }
-    Switch::rx();
-    auto const flags = cmd(std::array<std::uint8_t, 4>{set_rx, 0, 0, 0}).and_then([&] { return wait_irq(rx_done, t); });
-    static_cast<void>(standby());
-    Switch::off();
-    if (not flags) {
-      return std::unexpected(flags.error());
-    }
-    if ((*flags & crc_error) != 0) {
-      return std::unexpected(Error::crc);
-    }
-    std::array<std::uint8_t, 2> where{}; // PayloadLengthRx, RxStartBufferPointer
-    std::array<std::uint8_t, 3> pkt{};   // RssiPkt, SnrPkt, SignalRssiPkt
-    if (auto e = get(get_rx_buf, {}, where).and_then([&] { return get(get_pkt, {}, pkt); }); not e) {
-      return std::unexpected(e.error());
-    }
-    last_rssi = static_cast<std::int16_t>(-pkt[0] / 2);
-    std::array<std::uint8_t, 255> b{};
-    auto const keep = std::min<std::size_t>(where[0], rx.size());
-    if (auto e = get(read_buf, where[1], std::span{b}.first(keep)); not e) {
-      return std::unexpected(e.error());
-    }
-    std::transform(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(keep), rx.begin(),
-                   [](std::uint8_t x) { return std::byte{x}; });
-    return std::size_t{where[0]};
+  /// @return a sender that completes with its length, or fails with Error::crc
+  /// for a corrupt one. rx must live until then.
+  static auto receive(std::span<std::byte> rx) -> async::sender auto {
+    return transfer(result_of([] {
+                      return standby()
+                        .and_then([] { return packet(255); })
+                        .and_then([] { return cmd(std::array<std::uint8_t, 3>{clear_irq, 0xFF, 0xFF}); })
+                        .and_then([] {
+                          Switch::rx();
+                          return cmd(std::array<std::uint8_t, 4>{set_rx, 0, 0, 0});
+                        });
+                    }),
+                    rx_done) |
+           async::let_value([rx](std::uint16_t flags) {
+             return result_of([rx, flags]() -> result<std::size_t> {
+               if ((flags & crc_error) != 0) {
+                 return std::unexpected(Error::crc);
+               }
+               return read_packet(rx);
+             });
+           });
   }
 
   /// The last packet's RSSI in dBm.
@@ -335,26 +337,49 @@ private:
     auto const v = static_cast<std::uint8_t>(BwKhz == 500 ? in[4] & ~0x04U : in[4] | 0x04U);
     return not_busy().and_then([&] { return cmd(std::array<std::uint8_t, 4>{write_reg, 0x08, 0x89, v}); });
   }
-  // Polls GetIrqStatus for a flag (or Timeout); clears them all and returns them.
-  static auto wait_irq(std::uint16_t flag, milliseconds t) -> result<std::uint16_t> {
-    auto const expired = clock{}.deadline(t);
-    while (true) {
-      std::array<std::uint8_t, 2> s{};
-      if (auto e = get(get_irq, {}, s); not e) {
-        return std::unexpected(e.error());
-      }
-      auto const f = static_cast<std::uint16_t>(s[0] << 8 | s[1]);
-      if ((f & (flag | timeout)) != 0) {
-        static_cast<void>(cmd(std::array<std::uint8_t, 3>{clear_irq, 0xFF, 0xFF}));
-        if ((f & flag) == 0) {
-          return std::unexpected(Error::timeout);
-        }
-        return f;
-      }
-      if (expired()) {
-        return std::unexpected(Error::timeout);
-      }
+  // Runs start, waits for flag (or Timeout), and completes with the IRQ status.
+  // Back in standby after it, also when it is stopped.
+  static auto transfer(async::sender auto start, std::uint16_t flag) -> async::sender auto {
+    return with_cleanup(
+      std::move(start) | async::seq(async::just(std::uint16_t{0})) | async::let_value([flag](std::uint16_t &flags) {
+        return poll_until(result_of([] { return irq_status(); }),
+                          [flag, &flags](std::uint16_t f) {
+                            flags = f;
+                            return (f & (flag | timeout)) != 0;
+                          }) |
+               async::seq(result_of([flag, &flags]() -> result<std::uint16_t> {
+                 static_cast<void>(cmd(std::array<std::uint8_t, 3>{clear_irq, 0xFF, 0xFF}));
+                 if ((flags & flag) == 0) {
+                   return std::unexpected(Error::timeout);
+                 }
+                 return flags;
+               }));
+      }),
+      async::just_result_of([] {
+        static_cast<void>(standby());
+        Switch::off();
+      }));
+  }
+  static auto irq_status() -> result<std::uint16_t> {
+    std::array<std::uint8_t, 2> s{};
+    return get(get_irq, {}, s).transform([&] { return static_cast<std::uint16_t>(s[0] << 8 | s[1]); });
+  }
+
+  // The packet in the radio's buffer: up to rx.size() bytes of it, and its length.
+  static auto read_packet(std::span<std::byte> rx) -> result<std::size_t> {
+    std::array<std::uint8_t, 2> where{}; // PayloadLengthRx, RxStartBufferPointer
+    std::array<std::uint8_t, 3> pkt{};   // RssiPkt, SnrPkt, SignalRssiPkt
+    if (auto e = get(get_rx_buf, {}, where).and_then([&] { return get(get_pkt, {}, pkt); }); not e) {
+      return std::unexpected(e.error());
     }
+    last_rssi = static_cast<std::int16_t>(-pkt[0] / 2);
+    std::array<std::uint8_t, 255> b{};
+    auto const kept = std::span{b}.first(std::min<std::size_t>(where[0], rx.size()));
+    if (auto e = get(read_buf, where[1], kept); not e) {
+      return std::unexpected(e.error());
+    }
+    std::ranges::transform(kept, rx.begin(), [](std::uint8_t x) { return std::byte{x}; });
+    return std::size_t{where[0]};
   }
 };
 

@@ -6,8 +6,8 @@
 ///
 /// @code
 /// using flash = hal::flash<mcu::flash, 512>;      // F411: 512 KB, sectors
-/// flash::erase(256 * 1024, 2000 * ms);            // sector 6
-/// flash::program(256 * 1024, bytes, 10 * ms);
+/// flash::erase(256 * 1024);            // a sender: sector 6
+/// flash::program(256 * 1024, bytes);   // bytes must live until it is done
 /// @endcode
 ///
 /// Addresses count from the start of flash (0, not 0x08000000).

@@ -3,6 +3,8 @@
 // locked after, errors.
 #include <hal/platform/flash.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -71,7 +73,7 @@ auto main() -> int {
 
   "erase: both unlocks in order, ERASE|PROG, a write to the page start, locked"_test = [] {
     fresh();
-    expect(flash::erase(130, 100 * ms).has_value());
+    expect(wait_for(flash::erase(130), 100 * ms).has_value());
     expect(stores(addr<"pekeyr">()) == std::vector<std::uint32_t>{pe::pekey1, pe::pekey2});
     expect(stores(addr<"prgkeyr">()) == std::vector<std::uint32_t>{pe::prgkey1, pe::prgkey2});
     expect(stores(addr<"pecr">()) == std::vector<std::uint32_t>{pe::erase_bit | pe::prog, pe::pelock});
@@ -87,7 +89,7 @@ auto main() -> int {
     for (std::size_t i = 0; i < in.size(); ++i) {
       in[i] = static_cast<std::byte>(i + 1);
     }
-    expect(flash::program(8, in, 100 * ms).has_value());
+    expect(wait_for(flash::program(8, in), 100 * ms).has_value());
     expect(std::memcmp(buf.data() + 8, in.data(), 8) == 0);
     expect(stores(addr<"pecr">()) == std::vector<std::uint32_t>{0U, pe::pelock});
   };
@@ -95,8 +97,8 @@ auto main() -> int {
   "misaligned or past the end: denied, nothing written"_test = [] {
     fresh();
     std::array<std::byte, 4> in{};
-    expect(flash::program(2, in, 100 * ms).error() == hal::Error::denied);
-    expect(flash::erase(64 * 1024, 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::program(2, in), 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::erase(64 * 1024), 100 * ms).error() == hal::Error::denied);
     expect(stores(addr<"pecr">()).empty());
   };
 
@@ -108,7 +110,7 @@ auto main() -> int {
         mock::regs[addr<"sr">()] = sr_now;
       }
     };
-    expect(flash::erase(0, 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::denied);
     fresh();
     mock::on_store[addr<"pecr">()] = [](std::uint32_t &v) {
       if (v != pe::pelock) {
@@ -117,6 +119,6 @@ auto main() -> int {
       }
     };
     std::array<std::byte, 4> in{};
-    expect(flash::program(0, in, 100 * ms).error() == hal::Error::bus);
+    expect(wait_for(flash::program(0, in), 100 * ms).error() == hal::Error::bus);
   };
 }

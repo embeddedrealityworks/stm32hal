@@ -3,6 +3,8 @@
 // words, errors through CCR.
 #include <hal/platform/flash.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -75,7 +77,7 @@ void fresh() {
 auto main() -> int {
   "erase in bank 1: unlock, SER and the sector, START, locked"_test = [] {
     fresh();
-    expect(flash::erase(3 * fw::sector + 5, 100 * ms).has_value());
+    expect(wait_for(flash::erase(3 * fw::sector + 5), 100 * ms).has_value());
     expect(stores(addr<"keyr">()) ==
            std::vector<std::uint32_t>{hal::ip::flash_detail::key1, hal::ip::flash_detail::key2});
     auto const cr = fw::ser | fw::psize32 | 3U << fw::snb_shift;
@@ -85,7 +87,7 @@ auto main() -> int {
 
   "erase in bank 2: sector counted from the bank, BKSEL or the second register set"_test = [] {
     fresh();
-    expect(flash::erase(kb * 1024 / 2 + fw::sector, 100 * ms).has_value());
+    expect(wait_for(flash::erase(kb * 1024 / 2 + fw::sector), 100 * ms).has_value());
     auto const cr = fw::ser | fw::psize32 | 1U << fw::snb_shift | (h5 ? fw::bank2 : 0U);
     if constexpr (fw::per_bank) {
       expect(stores(addr<"cr", 1>()) == std::vector<std::uint32_t>{cr, cr | fw::start, fw::lock});
@@ -101,11 +103,11 @@ auto main() -> int {
     for (std::size_t i = 0; i < in.size(); ++i) {
       in[i] = static_cast<std::byte>(i + 1);
     }
-    expect(flash::program(fw::program_size, in, 100 * ms).has_value());
+    expect(wait_for(flash::program(fw::program_size, in), 100 * ms).has_value());
     expect(std::memcmp(buf.data() + fw::program_size, in.data(), in.size()) == 0);
     expect(stores(addr<"cr">()) == std::vector<std::uint32_t>{fw::pg | fw::psize32, fw::lock,
                                                               fw::pg | fw::psize32, fw::lock});
-    expect(flash::program(fw::program_size / 2, std::span{in}.first(fw::program_size), 100 * ms).error() ==
+    expect(wait_for(flash::program(fw::program_size / 2, std::span{in}.first(fw::program_size)), 100 * ms).error() ==
            hal::Error::denied);
   };
 
@@ -118,7 +120,7 @@ auto main() -> int {
         mock::regs[addr<"sr">()] = fw::wrperr;
       }
     };
-    expect(flash::erase(0, 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::denied);
     expect(mock::regs[addr<"sr">()] == 0U);
     fresh();
     mock::on_store[addr<"cr">()] = [](std::uint32_t &v) {
@@ -126,6 +128,6 @@ auto main() -> int {
         mock::regs[addr<"sr">()] = 1U << 18;
       }
     };
-    expect(flash::erase(0, 100 * ms).error() == hal::Error::bus);
+    expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::bus);
   };
 }

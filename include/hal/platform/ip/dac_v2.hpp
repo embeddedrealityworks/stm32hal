@@ -28,11 +28,13 @@ struct dac_v2 : dac_base {
   /// Sets the output.
   /// @param channel 0.
   /// @param code 0 to 63.
-  /// @return always success.
-  static auto write(unsigned channel, std::uint16_t code, milliseconds) -> result<> {
-    static_cast<void>(channel);
-    detail::set_reg<"dac", "dhr">(G, code & 0x3FU);
-    return {};
+  /// @return a sender that always succeeds.
+  static auto write(unsigned channel, std::uint16_t code) -> async::sender auto {
+    return result_of([channel, code]() -> result<> {
+      static_cast<void>(channel);
+      detail::set_reg<"dac", "dhr">(G, code & 0x3FU);
+      return {};
+    });
   }
 };
 

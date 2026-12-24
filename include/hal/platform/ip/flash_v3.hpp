@@ -4,7 +4,7 @@
 /// @ingroup ip
 /// Internal flash with PECR (L0, L1): pages of 128 bytes (L0) or 256 (L1),
 /// word programming, two-stage unlock (PEKEYR, then PRGKEYR). Polled,
-/// timeouts on hal::clock (RM0377 3.3, RM0038 3.4).
+/// time limits on hal::clock (RM0377 3.3, RM0038 3.4).
 ///
 /// Erased flash reads 0x00 here, not 0xFF: hal::flash_memory users that
 /// look for 0xFF (settings::store, fwupdate's erased check) need that
@@ -40,44 +40,49 @@ struct flash_pecr {
   static auto block_at(std::uint32_t addr) -> flash_block { return {addr / page * page, page}; }
 
   /// Erases the page holding addr (to 0x00).
-  /// @return nothing, Error::denied (write-protected, or past the end),
+  /// @return a sender; fails with Error::denied (write-protected, or past the end),
   /// Error::bus, Error::timeout.
-  static auto erase(std::uint32_t addr, milliseconds timeout) -> result<> {
-    if (addr >= size) {
-      return std::unexpected(Error::denied);
-    }
-    unlock();
-    detail::set_reg<"flash", "pecr">(G, erase_bit | prog);
-    *reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr / page * page) = 0; // starts the erase
-    auto const r = flash_detail::wait<G, bsy, wrperr, bad>(timeout);
-    lock();
-    return r;
+  static auto erase(std::uint32_t addr) -> async::sender auto {
+    return result_of([addr]() -> result<> {
+      if (addr >= size) {
+        return std::unexpected(Error::denied);
+      }
+      unlock();
+      detail::set_reg<"flash", "pecr">(G, erase_bit | prog);
+      *reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr / page * page) = 0; // starts the erase
+      auto const r = flash_detail::wait<G, bsy, wrperr, bad>(flash_detail::erase_limit);
+      lock();
+      return r;
+    });
   }
 
   /// Programs words into erased flash.
-  /// @return nothing, Error::denied (protected, misaligned, past the end),
+  /// @return a sender; fails with Error::denied (protected, misaligned, past the end),
   /// Error::bus (not erased, or a size error), Error::timeout.
-  static auto program(std::uint32_t addr, std::span<std::byte const> in, milliseconds timeout)
-    -> result<> {
-    if (addr % 4 != 0 or in.size() % 4 != 0 or addr > size or in.size() > size - addr) {
-      return std::unexpected(Error::denied);
-    }
-    unlock();
-    detail::set_reg<"flash", "pecr">(G, 0U);
-    result<> r{};
-    for (std::size_t i = 0; i < in.size() and r; i += 4) {
-      std::uint32_t v = 0;
-      std::memcpy(&v, in.data() + i, 4);
-      *reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr + i) = v;
-      r = flash_detail::wait<G, bsy, wrperr, bad>(timeout);
-    }
-    lock();
-    return r;
+  static auto program(std::uint32_t addr, std::span<std::byte const> in) -> async::sender auto {
+    return result_of([addr, in]() -> result<> {
+      if (addr % 4 != 0 or in.size() % 4 != 0 or addr > size or in.size() > size - addr) {
+        return std::unexpected(Error::denied);
+      }
+      unlock();
+      detail::set_reg<"flash", "pecr">(G, 0U);
+      result<> r{};
+      for (std::size_t i = 0; i < in.size() and r; i += 4) {
+        std::uint32_t v = 0;
+        std::memcpy(&v, in.data() + i, 4);
+        *reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr + i) = v;
+        r = flash_detail::wait<G, bsy, wrperr, bad>(flash_detail::program_limit);
+      }
+      lock();
+      return r;
+    });
   }
 
   /// Reads flash as memory.
-  static auto read(std::uint32_t addr, std::span<std::byte> out, milliseconds) -> result<> {
-    return flash_detail::read<Mem>(size, addr, out);
+  static auto read(std::uint32_t addr, std::span<std::byte> out) -> async::sender auto {
+    return result_of([addr, out]() -> result<> {
+      return flash_detail::read<Mem>(size, addr, out);
+    });
   }
 
 private:

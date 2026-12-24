@@ -3,6 +3,8 @@
 // state and injects a fault when an operation starts.
 #include <hal/platform/flash.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -88,6 +90,10 @@ void fresh(std::uint32_t initial_sr = 0) {
     }
   };
 }
+// Each look at SR takes a second: the driver waits without letting go.
+void time_passes() {
+  mock::on_load[addr<dw::sr>()] = [](std::uint32_t &) { hal::detail::ms_ticks = hal::detail::ms_ticks + 1000; };
+}
 } // namespace
 
 auto main() -> int {
@@ -106,7 +112,7 @@ auto main() -> int {
 
   "erase: unlock, PER and PNB, then STRT, then lock"_test = [] {
     fresh();
-    expect(flash::erase(2 * part.page + 4, 100 * ms).has_value());
+    expect(wait_for(flash::erase(2 * part.page + 4), 100 * ms).has_value());
     expect(stores(addr<hal::ip::flash_detail::reg<fl, "keyr">>()) == std::vector<std::uint32_t>{0x4567'0123U, 0xCDEF'89ABU});
     auto const cr = dw::per | 2U << 3;
     expect(stores(addr<dw::cr>()) == std::vector<std::uint32_t>{cr, cr | dw::strt, dw::lock});
@@ -114,7 +120,7 @@ auto main() -> int {
 
   "a leftover PGSERR is cleared before the operation"_test = [] {
     fresh(1U << 7);
-    expect(flash::erase(0, 100 * ms).has_value());
+    expect(wait_for(flash::erase(0), 100 * ms).has_value());
     expect(sr_now == 0U);
   };
 
@@ -125,49 +131,51 @@ auto main() -> int {
       in[i] = static_cast<std::byte>(i + 1);
     }
     expect(dw::program_size == part.program);
-    expect(flash::program(16, in, 100 * ms).has_value());
+    expect(wait_for(flash::program(16, in), 100 * ms).has_value());
     expect(std::memcmp(buf.data() + 16, in.data(), 32) == 0);
     expect(stores(addr<dw::cr>()) == std::vector<std::uint32_t>{dw::pg, dw::lock});
-    expect(not flash::program(dw::program_size / 2, std::span{in}.first(dw::program_size), 100 * ms));
+    expect(not wait_for(flash::program(dw::program_size / 2, std::span{in}.first(dw::program_size)), 100 * ms));
     std::array<std::byte, 32> back{};
-    expect(flash::read(16, back, 0 * ms).has_value() and back == in);
+    expect(wait_for(flash::read(16, back), 0 * ms).has_value() and back == in);
   };
 
   "misaligned or past the end: denied, nothing touched"_test = [] {
     fresh();
     std::array<std::byte, 8> in{};
-    expect(flash::program(4, in, 100 * ms).error() == hal::Error::denied);
-    expect(flash::program(kb * 1024, in, 100 * ms).error() == hal::Error::denied);
-    expect(flash::erase(kb * 1024, 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::program(4, in), 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::program(kb * 1024, in), 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::erase(kb * 1024), 100 * ms).error() == hal::Error::denied);
     expect(stores(addr<dw::cr>()).empty());
   };
 
   "write protection: denied; not erased (PROGERR): bus; flags cleared, locked"_test = [] {
     fresh();
     fault = dw::wrperr;
-    expect(flash::erase(0, 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::denied);
     expect(sr_now == 0U and stores(addr<dw::cr>()).back() == dw::lock);
     fresh();
     fault = 1U << 7; // PGSERR
-    expect(flash::erase(0, 100 * ms).error() == hal::Error::bus);
+    expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::bus);
     fresh();
     fault = dw::progerr;
     std::array<std::byte, dw::program_size> in{};
-    expect(flash::program(0, in, 100 * ms).error() == hal::Error::bus);
+    expect(wait_for(flash::program(0, in), 100 * ms).error() == hal::Error::bus);
     expect(sr_now == 0U);
   };
 
   "busy past the timeout: timeout"_test = [] {
     fresh(dw::bsy);
     mock::on_store.erase(addr<dw::sr>()); // BSY doesn't clear
-    expect(flash::erase(0, 0 * ms).error() == hal::Error::timeout);
+    time_passes();
+    expect(wait_for(flash::erase(0)).error() == hal::Error::timeout);
   };
 
   "CFGBSY (C0, G0, U0, WB) holds operations off too"_test = [] {
     if constexpr (d::has_field<"flash", dw::sr, "cfgbsy", fl>) {
       fresh(dw::cfgbsy);
       mock::on_store.erase(addr<dw::sr>());
-      expect(flash::erase(0, 0 * ms).error() == hal::Error::timeout);
+      time_passes();
+      expect(wait_for(flash::erase(0)).error() == hal::Error::timeout);
       expect(stores(addr<dw::cr>()).empty());
     }
   };

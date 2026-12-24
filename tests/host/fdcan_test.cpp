@@ -2,6 +2,8 @@
 // Hooks play the hardware: a TX request completes at once.
 #include <hal/platform/can.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <cstdint>
@@ -75,7 +77,7 @@ auto main() -> int {
   "init: timing, loopback, FD with bit rate switch, RAM cleared"_test = [] {
     hardware();
     ram_model::words[fd_t::ram() + 0x10] = 0xDEAD'BEEFU;
-    expect(fd_t::init().has_value());
+    expect(wait_for(fd_t::init()).has_value());
     auto const nbtp = reg<"nbtp">();
     auto const brp = ((nbtp >> 16U) & 0x1FFU) + 1, ts1 = ((nbtp >> 8U) & 0xFFU) + 1, ts2 = (nbtp & 0x7FU) + 1;
     expect(brp * (1 + ts1 + ts2) * 500'000U == fd_t::kernel_hz);
@@ -95,7 +97,7 @@ auto main() -> int {
   "init times out when the bus never goes idle"_test = [] {
     hardware();
     mock::on_store[d::clk::reg_address<G, "fdcan", "cccr">] = [](std::uint32_t &v) { v |= 1U; }; // INIT stays
-    expect(fd_t::init().error() == hal::Error::timeout);
+    expect(wait_for(fd_t::init()).error() == hal::Error::timeout);
   };
 
   "send an FD frame: id, DLC 64 bytes, BRS, data words"_test = [] {
@@ -104,7 +106,7 @@ auto main() -> int {
     hal::canfd_frame f{.id = 0x123, .brs = true, .len = 64};
     f.data[0] = 0x11;
     f.data[63] = 0x99;
-    expect(fd_t::send(f, 0 * ms).has_value());
+    expect(wait_for(fd_t::send(f), 0 * ms).has_value());
     auto const at = [](unsigned n) { return ram_model::words[fd_t::ram() + fd_t::tx_off + fd_t::element + 4 * n]; };
     expect(at(0) == 0x123U << 18U);
     expect(at(1) == (15U << 16U | 1U << 21U | 1U << 20U)); // DLC 15, FDF, BRS
@@ -114,8 +116,7 @@ auto main() -> int {
 
   "send a classic remote frame"_test = [] {
     hardware();
-    expect(classic_t::send(hal::can_frame{.id = 0x1AB'CDEF, .extended = true, .remote = true, .dlc = 4},
-                           0 * ms)
+    expect(wait_for(classic_t::send(hal::can_frame{.id = 0x1AB'CDEF, .extended = true, .remote = true, .dlc = 4}), 0 * ms)
              .has_value());
     expect(tx_word(0) == (0x1AB'CDEFU | 1U << 30U | 1U << 29U)); // XTD, RTR
     expect(tx_word(1) == 4U << 16U);
@@ -123,14 +124,14 @@ auto main() -> int {
 
   "an unacknowledged frame is cancelled"_test = [] {
     hardware(false);
-    expect(classic_t::send(hal::can_frame{.id = 1}, 0 * ms).error() == hal::Error::timeout);
+    expect(wait_for(classic_t::send(hal::can_frame{.id = 1}), 0 * ms).error() == hal::Error::timeout);
     expect(reg<"txbcr">() == 1U);
   };
 
   "a full TX FIFO times out"_test = [] {
     hardware();
     reg<"txfqs">() = 1U << 21U; // TFQF
-    expect(fd_t::send(hal::canfd_frame{}, 0 * ms).error() == hal::Error::timeout);
+    expect(wait_for(fd_t::send(hal::canfd_frame{}), 0 * ms).error() == hal::Error::timeout);
   };
 
   "receive reads FIFO 0's oldest element and acknowledges it"_test = [] {
@@ -141,7 +142,7 @@ auto main() -> int {
     ram_model::words[a + 4]  = 9U << 16U | 1U << 21U; // 12 bytes, FD
     ram_model::words[a + 8]  = 0x0403'0201U;
     ram_model::words[a + 16] = 0x0C0B'0A09U;
-    auto const f = fd_t::receive(0 * ms);
+    auto const f = wait_for(fd_t::receive(), 0 * ms);
     expect(f.has_value());
     expect(f->id == 0x7FFU and f->fd and not f->brs and f->len == 12U);
     expect(f->data[0] == 1U and f->data[3] == 4U and f->data[11] == 12U and f->data[12] == 0U);
@@ -150,12 +151,12 @@ auto main() -> int {
 
   "receive classic: an empty FIFO times out, a frame comes back"_test = [] {
     hardware();
-    expect(classic_t::receive(0 * ms).error() == hal::Error::timeout);
+    expect(wait_for(classic_t::receive(), 0 * ms).error() == hal::Error::timeout);
     reg<"rxf0s">() = 1U;
     auto const a   = classic_t::ram() + classic_t::rx0_off;
     ram_model::words[a]     = 0x100U << 18U;
     ram_model::words[a + 4] = 2U << 16U;
     ram_model::words[a + 8] = 0xBBAAU;
-    expect(*classic_t::receive(0 * ms) == hal::can_frame{.id = 0x100, .dlc = 2, .data = {0xAA, 0xBB}});
+    expect(*wait_for(classic_t::receive(), 0 * ms) == hal::can_frame{.id = 0x100, .dlc = 2, .data = {0xAA, 0xBB}});
   };
 }

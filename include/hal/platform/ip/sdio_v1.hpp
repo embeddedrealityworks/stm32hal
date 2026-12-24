@@ -13,6 +13,10 @@
 /// L5, U5 (the reset choice, the 48 MHz clock); the application turns it on.
 /// Elsewhere (H5, H7: PLL1 Q at reset; U3, N6) it's KernelHz, given.
 ///
+/// Each block holds the CPU while it moves (about 130 us, plus the card's access
+/// time); the waits for the card to start up and to program leave it free. A
+/// card may stay busy for ever, so give every operation a timeout.
+///
 /// shortcut: polled FIFO at 8 MHz (no DMA, no hardware flow control: F4
 /// errata) and one block per command (CMD17/CMD24); add DMA and CMD18/CMD25
 /// when throughput matters.
@@ -21,12 +25,19 @@
 #include <hal/platform/ip/mapped_words.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
+#include <hal/units.hpp>
+#include <hal/sender.hpp>
+
+#include <async/concepts.hpp>
+#include <async/just_result_of.hpp>
+#include <async/sequence.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <functional>
 #include <span>
 #include <string_view>
 
@@ -99,36 +110,122 @@ struct sdio_v1 {
   static inline bool          sdhc   = false; ///< block, not byte, addresses
 
   /// Powers the bus, identifies the card, selects it and goes 4-bit.
-  /// @return Error::absent (no card answers), Error::denied (an unusable
-  /// card), Error::timeout, Error::crc.
-  static auto init(milliseconds t) -> result<> {
-    enable_clock<G>();
-    blocks = 0;
-    wr(power, 3U);
-    wr(clkcr, slow);
-    clock{}.delay(2 * mp_units::si::milli<mp_units::si::second>); // 74+ clocks before the first command
-    if (auto r = command(0, 0, none); not r) {
-      return std::unexpected(r.error());
+  /// @return a sender; fails with Error::absent (no card answers), Error::denied
+  /// (an unusable card), Error::timeout, Error::crc.
+  static auto init() -> async::sender auto {
+    using namespace units;
+    return async::just_result_of([] {
+             enable_clock<G>();
+             blocks = 0;
+             wr(power, 3U);
+             wr(clkcr, slow);
+           }) |
+           async::seq(delay(2 * ms)) | // 74+ clocks before the first command
+           async::seq(result_of([] { return go_idle(); })) |
+           async::seq(poll_until(result_of([] { return started(); }), std::identity{})) |
+           async::seq(result_of([] { return select(); }));
+  }
+
+  /// Blocks on the card; 0 before init().
+  static auto block_count() -> std::uint32_t { return blocks; }
+
+  /// Whole blocks from lba on.
+  /// @return a sender; fails with Error::crc, Error::timeout, Error::overrun,
+  /// Error::bus.
+  static auto read(std::uint32_t lba, std::span<std::byte> out) -> async::sender auto {
+    return result_of([lba, out]() -> result<> {
+      for (std::size_t b = 0; b < out.size() / block_size; ++b) {
+        auto const expired = clock{}.deadline(data_limit);
+        start_data(true);
+        if (auto r = command(17, address(lba + static_cast<std::uint32_t>(b)), short_r | trans); not r) {
+          return finish(r);
+        }
+        std::size_t i = 0;
+        while (true) {
+          auto const s = rd(sta);
+          if ((s & rxfifoe) == 0 and i < block_size) {
+            auto const w = rd(fifo);
+            std::memcpy(&out[b * block_size + i], &w, 4);
+            i += 4;
+          } else if ((s & (data_errors | dataend)) != 0) {
+            if (auto r = data_result(s); not r) {
+              return finish(r);
+            }
+            if (i == block_size) {
+              break;
+            }
+          } else if (expired()) {
+            return finish(std::unexpected(Error::timeout));
+          }
+        }
+        wr(icr, ~0U);
+      }
+      return {};
+    });
+  }
+
+  /// Whole blocks from lba on. in must live until it completes.
+  /// @return a sender that completes once the card has programmed them; fails
+  /// with Error::crc, Error::timeout, Error::overrun, Error::bus, Error::denied
+  /// (the card refused: write-protected, out of range).
+  static auto write(std::uint32_t lba, std::span<std::byte const> in) -> async::sender auto {
+    struct state {
+      std::uint32_t              lba;
+      std::span<std::byte const> left;
+    };
+    return repeat_while(
+      state{lba, in}, [](state const &s) { return s.left.size() >= block_size; },
+      [](state &s) {
+        auto const at    = s.lba++;
+        auto const block = s.left.first(block_size);
+        s.left           = s.left.subspan(block_size);
+        return result_of([at, block] { return send_block(at, block); }) |
+               async::seq(poll_until(result_of([] { return ready_for_data(); }), std::identity{}));
+      });
+  }
+
+  /// Blocks from a CSD (RESP1 first): v2 C_SIZE, or v1 C_SIZE, C_SIZE_MULT, READ_BL_LEN.
+  static constexpr auto capacity(std::array<std::uint32_t, 4> const &r) -> std::uint32_t {
+    if ((r[0] >> 30) == 1U) {
+      return (((r[1] & 0x3FU) << 16 | r[2] >> 16) + 1U) * 1024U;
     }
-    auto const v2_card = command(8, 0x1AAU, short_r).has_value(); // v1 cards don't answer
+    std::uint32_t const read_bl_len = (r[1] >> 16) & 0xFU;
+    std::uint32_t const c_size      = (r[1] & 0x3FFU) << 2 | r[2] >> 30;
+    std::uint32_t const mult        = (r[2] >> 15) & 0x7U;
+    return ((c_size + 1U) << (mult + 2U)) << read_bl_len >> 9U;
+  }
+
+private:
+  /// The longest the card may take before and while a block moves (SD spec: 100
+  /// ms to read, 250 ms to write).
+  static constexpr milliseconds data_limit = 250 * mp_units::si::milli<mp_units::si::second>;
+
+  static inline bool v2_card = false; ///< Answers CMD8.
+
+  static auto go_idle() -> result<> {
+    if (auto r = command(0, 0, none); not r) {
+      return r;
+    }
+    v2_card = command(8, 0x1AAU, short_r).has_value(); // v1 cards don't answer
     if (v2_card and (resp() & 0xFFFU) != 0x1AAU) {
       return std::unexpected(Error::denied);
     }
-    auto const expired = clock{}.deadline(t);
-    std::uint32_t  ocr = 0;
-    do {
-      if (expired()) {
-        return std::unexpected(Error::timeout);
-      }
-      if (auto r = command(55, 0, short_r); not r) {
-        return std::unexpected(r.error() == Error::timeout ? Error::absent : r.error());
-      }
-      if (auto r = command(41, 0x0030'0000U | (v2_card ? 1U << 30 : 0U), r3); not r) { // 3.2-3.4 V
-        return std::unexpected(r.error());
-      }
-      ocr = resp();
-    } while ((ocr & 1U << 31) == 0);
-    sdhc = (ocr & 1U << 30) != 0;
+    return {};
+  }
+
+  /// ACMD41: true once the card has started.
+  static auto started() -> result<bool> {
+    if (auto r = command(55, 0, short_r); not r) {
+      return std::unexpected(r.error() == Error::timeout ? Error::absent : r.error());
+    }
+    if (auto r = command(41, 0x0030'0000U | (v2_card ? 1U << 30 : 0U), r3); not r) { // 3.2-3.4 V
+      return std::unexpected(r.error());
+    }
+    sdhc = (resp() & 1U << 30) != 0;
+    return (resp() & 1U << 31) != 0;
+  }
+
+  static auto select() -> result<> {
     std::array<std::uint32_t, 4> csd{};
     if (auto r = command(2, 0, long_r); not r) { // CID: not kept
       return r;
@@ -156,105 +253,46 @@ struct sdio_v1 {
     return {};
   }
 
-  /// Blocks on the card; 0 before init().
-  static auto block_count() -> std::uint32_t { return blocks; }
-
-  /// Whole blocks from lba on.
-  /// @return Error::crc, Error::timeout, Error::overrun, Error::bus.
-  static auto read(std::uint32_t lba, std::span<std::byte> out, milliseconds t) -> result<> {
-    for (std::size_t b = 0; b < out.size() / block_size; ++b) {
-      auto const expired = clock{}.deadline(t);
-      start_data(true, t);
-      if (auto r = command(17, address(lba + static_cast<std::uint32_t>(b)), short_r | trans); not r) {
-        return finish(r);
-      }
-      std::size_t i = 0;
-      while (true) {
-        auto const s = rd(sta);
-        if ((s & rxfifoe) == 0 and i < block_size) {
-          auto const w = rd(fifo);
-          std::memcpy(&out[b * block_size + i], &w, 4);
-          i += 4;
-        } else if ((s & (data_errors | dataend)) != 0) {
-          if (auto r = data_result(s); not r) {
-            return finish(r);
-          }
-          if (i == block_size) {
-            break;
-          }
-        } else if (expired()) {
-          return finish(std::unexpected(Error::timeout));
-        }
-      }
-      wr(icr, ~0U);
+  static auto send_block(std::uint32_t lba, std::span<std::byte const> in) -> result<> {
+    auto const expired = clock{}.deadline(data_limit);
+    if constexpr (v2) {
+      start_data(false); // the DPSM waits for the command's CMDTRANS
     }
+    if (auto r = command(24, address(lba), short_r | trans); not r) {
+      return finish(r);
+    }
+    if ((resp() & 0xFDF9'8008U) != 0) { // R1 error bits
+      return finish(std::unexpected(Error::denied));
+    }
+    if constexpr (not v2) {
+      start_data(false);
+    }
+    std::size_t i = 0;
+    while (true) {
+      auto const s = rd(sta);
+      if ((s & txfifof) == 0 and i < block_size) {
+        std::uint32_t w = 0;
+        std::memcpy(&w, &in[i], 4);
+        wr(fifo, w);
+        i += 4;
+      } else if ((s & (data_errors | dataend)) != 0) {
+        if (auto r = data_result(s); not r) {
+          return finish(r);
+        }
+        break;
+      } else if (expired()) {
+        return finish(std::unexpected(Error::timeout));
+      }
+    }
+    wr(icr, ~0U);
     return {};
   }
 
-  /// Whole blocks from lba on; returns once the card has programmed them.
-  /// @return Error::crc, Error::timeout, Error::overrun, Error::bus,
-  /// Error::denied (the card refused: write-protected, out of range).
-  static auto write(std::uint32_t lba, std::span<std::byte const> in, milliseconds t) -> result<> {
-    for (std::size_t b = 0; b < in.size() / block_size; ++b) {
-      auto const expired = clock{}.deadline(t);
-      if constexpr (v2) {
-        start_data(false, t); // the DPSM waits for the command's CMDTRANS
-      }
-      if (auto r = command(24, address(lba + static_cast<std::uint32_t>(b)), short_r | trans); not r) {
-        return finish(r);
-      }
-      if ((resp() & 0xFDF9'8008U) != 0) { // R1 error bits
-        return finish(std::unexpected(Error::denied));
-      }
-      if constexpr (not v2) {
-        start_data(false, t);
-      }
-      std::size_t i = 0;
-      while (true) {
-        auto const s = rd(sta);
-        if ((s & txfifof) == 0 and i < block_size) {
-          std::uint32_t w = 0;
-          std::memcpy(&w, &in[b * block_size + i], 4);
-          wr(fifo, w);
-          i += 4;
-        } else if ((s & (data_errors | dataend)) != 0) {
-          if (auto r = data_result(s); not r) {
-            return finish(r);
-          }
-          break;
-        } else if (expired()) {
-          return finish(std::unexpected(Error::timeout));
-        }
-      }
-      wr(icr, ~0U);
-      // CMD13 until the card is back in "tran" and ready for data.
-      while (true) {
-        if (auto r = command(13, rca, short_r); not r) {
-          return r;
-        }
-        if ((resp() & 0x1F00U) == 0x0900U) {
-          break;
-        }
-        if (expired()) {
-          return std::unexpected(Error::timeout);
-        }
-      }
-    }
-    return {};
+  /// CMD13: the card is back in "tran" and ready for data.
+  static auto ready_for_data() -> result<bool> {
+    return command(13, rca, short_r).transform([] { return (resp() & 0x1F00U) == 0x0900U; });
   }
 
-  /// Blocks from a CSD (RESP1 first): v2 C_SIZE, or v1 C_SIZE, C_SIZE_MULT, READ_BL_LEN.
-  static constexpr auto capacity(std::array<std::uint32_t, 4> const &r) -> std::uint32_t {
-    if ((r[0] >> 30) == 1U) {
-      return (((r[1] & 0x3FU) << 16 | r[2] >> 16) + 1U) * 1024U;
-    }
-    std::uint32_t const read_bl_len = (r[1] >> 16) & 0xFU;
-    std::uint32_t const c_size      = (r[1] & 0x3FFU) << 2 | r[2] >> 30;
-    std::uint32_t const mult        = (r[2] >> 15) & 0x7U;
-    return ((c_size + 1U) << (mult + 2U)) << read_bl_len >> 9U;
-  }
-
-private:
   // Response kinds: CMD.WAITRESP, whether the CRC means anything, and a data command (v2 CMDTRANS).
   static constexpr std::uint32_t none = 0, short_r = 1, long_r = 3, r3 = 1 | 1U << 8, trans = 1U << 9;
 
@@ -290,8 +328,8 @@ private:
     return std::unexpected(Error::timeout);
   }
 
-  static void start_data(bool from_card, milliseconds t) {
-    wr(dtimer, t.numerical_value_in(mp_units::si::milli<mp_units::si::second>) * (data_hz / 1000U)); // bus clocks
+  static void start_data(bool from_card) {
+    wr(dtimer, data_limit.numerical_value_in(mp_units::si::milli<mp_units::si::second>) * (data_hz / 1000U)); // bus clocks
     wr(dlen, block_size);
     wr(dctrl, 9U << 4 | (from_card ? 1U << 1 : 0U) | (v2 ? 0U : 1U)); // 512-byte blocks; DTEN on v1
   }

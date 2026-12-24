@@ -3,7 +3,7 @@
 /// @defgroup fdcan_v1 fdcan_v1
 /// @ingroup ip
 /// FDCAN (C0, G0, G4, H5, L5, U3, U5 with the fixed message RAM layout; H7
-/// with the configurable one), polled, timeouts on hal::clock. Each instance has 212 words of message RAM
+/// with the configurable one), polled. Each instance has 212 words of message RAM
 /// at fixed offsets (RM0440 44.3.3): 28 11-bit and 8 29-bit filters, two
 /// receive FIFOs of 3, a TX event FIFO and 3 TX buffers, 72 bytes an element.
 /// No filters: every frame goes to RX FIFO 0 (RXGFC at reset). TX buffers as
@@ -13,12 +13,22 @@
 #include <hal/platform/ip/mapped_words.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
+#include <hal/sender.hpp>
 
 #include <stm32/clock.hpp>
 
+#include <async/concepts.hpp>
+#include <async/just.hpp>
+#include <async/just_result_of.hpp>
+#include <async/let_stopped.hpp>
+#include <async/let_value.hpp>
+#include <async/sequence.hpp>
+
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string_view>
 
@@ -143,87 +153,86 @@ struct fdcan_v1 {
   /// Clock on, message RAM cleared, bit timing and mode, then running. Leaving
   /// init waits for 11 recessive bits: a bus held dominant ends in
   /// Error::timeout.
-  /// @return nothing, or Error::timeout.
-  static auto init() -> result<> {
-    if constexpr (pclk_sel) {
-      detail::set<"rcc", "ccipr">(mcu::rcc, detail::value<"fdcansel">{2}); // PCLK1
-    }
-    enable_clock<G>();
-    detail::set_reg<"fdcan", "cccr">(G, init_bit);
-    if (auto r = detail::poll([] -> result<bool> { return (cccr() & init_bit) != 0; }); !r) {
-      return r;
-    }
-    detail::set_reg<"fdcan", "cccr">(G, init_bit | cce);
-    if constexpr (configurable) {
-      // No filters (SIDFC, XIDFC 0); RX FIFO 0 and the TX FIFO, 8 elements of
-      // 64 data bytes, start addresses relative to the RAM (bits 15:2).
-      constexpr std::uint32_t at = ram_at - sramcan;
-      detail::set_reg<"fdcan", "sidfc">(G, 0);
-      detail::set_reg<"fdcan", "xidfc">(G, 0);
-      detail::set_reg<"fdcan", "rxf0c">(G, elements << 16U | ((at + rx0_off) & 0xFFFCU));
-      detail::set_reg<"fdcan", "txbc">(G, elements << 24U | ((at + tx_off) & 0xFFFCU)); // TFQS; FIFO mode
-      detail::set_reg<"fdcan", "rxesc">(G, 7U); // F0DS: 64 bytes
-      detail::set_reg<"fdcan", "txesc">(G, 7U); // TBDS: 64 bytes
-    }
-    for (std::uintptr_t a = 0; a < ram_bytes; a += 4) { // undefined after reset
-      Mem::store(ram() + a, 0);
-    }
-    // NSJW 31:25, NBRP 24:16, NTSEG1 15:8, NTSEG2 6:0; SJW = TSEG2.
-    detail::set_reg<"fdcan", "nbtp">(G, (nt.ts2 - 1) << 25U | (nt.brp - 1) << 16U | (nt.ts1 - 1) << 8U |
-                                          (nt.ts2 - 1));
-    if constexpr (Fd) {
-      // TDC 23, DBRP 20:16, DTSEG1 12:8, DTSEG2 7:4, DSJW 3:0; transmitter
-      // delay compensation (TDCO at the sample point) above 1 Mbit/s.
-      constexpr bool tdc = hz<C.data_bitrate> > 1'000'000;
-      detail::set_reg<"fdcan", "dbtp">(G, (tdc ? 1U << 23U : 0U) | (dt.brp - 1) << 16U | (dt.ts1 - 1) << 8U |
-                                            (dt.ts2 - 1) << 4U | (dt.ts2 - 1));
-      if constexpr (tdc) {
-        detail::set_reg<"fdcan", "tdcr">(G, std::min<std::uint32_t>(dt.brp * (dt.ts1 + 1), 127) << 8U);
+  /// @return a sender; fails with Error::timeout.
+  static auto init() -> async::sender auto {
+    return result_of([]() -> result<> {
+      if constexpr (pclk_sel) {
+        detail::set<"rcc", "ccipr">(mcu::rcc, detail::value<"fdcansel">{2}); // PCLK1
       }
-    }
-    auto const m = static_cast<std::uint32_t>(C.mode); // bit 0 loopback, bit 1 silent
-    if ((m & 1U) != 0) {
-      detail::set_reg<"fdcan", "test">(G, 1U << 4U); // LBCK; needs CCCR.TEST
-    }
-    detail::set_reg<"fdcan", "cccr">(G, init_bit | cce | ((m & 1U) != 0 ? test : 0U) |
-                                          ((m & 2U) != 0 ? mon : 0U) | (Fd ? fdoe | brse : 0U));
-    detail::set_reg<"fdcan", "cccr">(G, cccr() & ~(init_bit | cce));
-    return detail::poll([] -> result<bool> { return (cccr() & init_bit) == 0; });
+      enable_clock<G>();
+      detail::set_reg<"fdcan", "cccr">(G, init_bit);
+      if (auto r = detail::poll([] -> result<bool> { return (cccr() & init_bit) != 0; }); !r) {
+        return r;
+      }
+      detail::set_reg<"fdcan", "cccr">(G, init_bit | cce);
+      if constexpr (configurable) {
+        // No filters (SIDFC, XIDFC 0); RX FIFO 0 and the TX FIFO, 8 elements of
+        // 64 data bytes, start addresses relative to the RAM (bits 15:2).
+        constexpr std::uint32_t at = ram_at - sramcan;
+        detail::set_reg<"fdcan", "sidfc">(G, 0);
+        detail::set_reg<"fdcan", "xidfc">(G, 0);
+        detail::set_reg<"fdcan", "rxf0c">(G, elements << 16U | ((at + rx0_off) & 0xFFFCU));
+        detail::set_reg<"fdcan", "txbc">(G, elements << 24U | ((at + tx_off) & 0xFFFCU)); // TFQS; FIFO mode
+        detail::set_reg<"fdcan", "rxesc">(G, 7U); // F0DS: 64 bytes
+        detail::set_reg<"fdcan", "txesc">(G, 7U); // TBDS: 64 bytes
+      }
+      for (std::uintptr_t a = 0; a < ram_bytes; a += 4) { // undefined after reset
+        Mem::store(ram() + a, 0);
+      }
+      // NSJW 31:25, NBRP 24:16, NTSEG1 15:8, NTSEG2 6:0; SJW = TSEG2.
+      detail::set_reg<"fdcan", "nbtp">(G, (nt.ts2 - 1) << 25U | (nt.brp - 1) << 16U | (nt.ts1 - 1) << 8U |
+                                            (nt.ts2 - 1));
+      if constexpr (Fd) {
+        // TDC 23, DBRP 20:16, DTSEG1 12:8, DTSEG2 7:4, DSJW 3:0; transmitter
+        // delay compensation (TDCO at the sample point) above 1 Mbit/s.
+        constexpr bool tdc = hz<C.data_bitrate> > 1'000'000;
+        detail::set_reg<"fdcan", "dbtp">(G, (tdc ? 1U << 23U : 0U) | (dt.brp - 1) << 16U | (dt.ts1 - 1) << 8U |
+                                              (dt.ts2 - 1) << 4U | (dt.ts2 - 1));
+        if constexpr (tdc) {
+          detail::set_reg<"fdcan", "tdcr">(G, std::min<std::uint32_t>(dt.brp * (dt.ts1 + 1), 127) << 8U);
+        }
+      }
+      auto const m = static_cast<std::uint32_t>(C.mode); // bit 0 loopback, bit 1 silent
+      if ((m & 1U) != 0) {
+        detail::set_reg<"fdcan", "test">(G, 1U << 4U); // LBCK; needs CCCR.TEST
+      }
+      detail::set_reg<"fdcan", "cccr">(G, init_bit | cce | ((m & 1U) != 0 ? test : 0U) |
+                                            ((m & 2U) != 0 ? mon : 0U) | (Fd ? fdoe | brse : 0U));
+      detail::set_reg<"fdcan", "cccr">(G, cccr() & ~(init_bit | cce));
+      return detail::poll([] -> result<bool> { return (cccr() & init_bit) == 0; });
+    });
   }
 
-  /// Sends f (FD with Fd) and waits for it to go out; not in time: the
-  /// request is cancelled. The controller retries lost arbitration and errors
-  /// by itself, so a frame nobody acknowledges ends in Error::timeout.
+  /// Sends f (FD with Fd). The controller retries lost arbitration, errors and
+  /// a frame that nobody acknowledges; if the sender is stopped, the request is
+  /// cancelled.
   /// @param f the frame.
-  /// @param timeout for a free buffer and the frame to finish.
-  /// @return nothing, or Error::timeout.
-  static auto send(canfd_frame const &f, milliseconds timeout) -> result<>
+  /// @return a sender that completes when f has gone out.
+  static auto send(canfd_frame const &f) -> async::sender auto
     requires Fd
   {
     std::uint32_t const dlc = fdcan_detail::dlc_of(f.fd ? f.len : std::min<std::uint8_t>(f.len, 8));
     return transmit(t0(f.id, f.extended, false),
                     dlc << 16U | (f.fd ? 1U << 21U : 0U) | (f.fd and f.brs ? 1U << 20U : 0U),
-                    std::span{f.data}.first(fdcan_detail::dlc_bytes[dlc]), timeout);
+                    std::span{f.data}.first(fdcan_detail::dlc_bytes[dlc]));
   }
 
   /// Sends a classic frame (RTR for f.remote); as send(canfd_frame).
   /// @param f the frame.
-  /// @param timeout for a free buffer and the frame to finish.
-  /// @return nothing, or Error::timeout.
-  static auto send(can_frame const &f, milliseconds timeout) -> result<> {
+  /// @return a sender that completes when f has gone out.
+  static auto send(can_frame const &f) -> async::sender auto {
     std::uint8_t const n = f.remote ? 0 : std::min<std::uint8_t>(f.dlc, 8);
     return transmit(t0(f.id, f.extended, f.remote), std::uint32_t{std::min<std::uint8_t>(f.dlc, 8)} << 16U,
-                    std::span{f.data}.first(n), timeout);
+                    std::span{f.data}.first(n));
   }
 
   /// The next frame from RX FIFO 0 (classic frames with fd false).
-  /// @param timeout how long to wait; 0 ms polls once.
-  /// @return the frame, or Error::timeout.
-  static auto receive(milliseconds timeout) -> result<canfd_frame>
+  /// @return a sender that completes with the frame.
+  static auto receive() -> async::sender auto
     requires Fd
   {
-    canfd_frame f{};
-    return take(timeout, [&](std::uint32_t r0, std::uint32_t r1, std::uintptr_t data) {
+    return take([](std::uint32_t r0, std::uint32_t r1, std::uintptr_t data) {
+      canfd_frame f{};
       f.extended = (r0 & xtd) != 0;
       f.id       = f.extended ? r0 & 0x1FFF'FFFFU : (r0 >> 18U) & 0x7FFU;
       f.fd       = (r1 & 1U << 21U) != 0;
@@ -235,13 +244,12 @@ struct fdcan_v1 {
   }
 
   /// The next classic frame from RX FIFO 0 (an FD frame keeps its first 8 bytes).
-  /// @param timeout how long to wait; 0 ms polls once.
-  /// @return the frame, or Error::timeout.
-  static auto receive(milliseconds timeout) -> result<can_frame>
+  /// @return a sender that completes with the frame.
+  static auto receive() -> async::sender auto
     requires(not Fd)
   {
-    can_frame f{};
-    return take(timeout, [&](std::uint32_t r0, std::uint32_t r1, std::uintptr_t data) {
+    return take([](std::uint32_t r0, std::uint32_t r1, std::uintptr_t data) {
+      can_frame f{};
       f.extended = (r0 & xtd) != 0;
       f.remote   = (r0 & rtr) != 0;
       f.id       = f.extended ? r0 & 0x1FFF'FFFFU : (r0 >> 18U) & 0x7FFU;
@@ -278,55 +286,63 @@ private:
     }
   }
 
-  static auto transmit(std::uint32_t w0, std::uint32_t w1, std::span<std::uint8_t const> data,
-                       milliseconds timeout) -> result<> {
-    auto const expired = clock{}.deadline(timeout);
-    auto       txfqs   = detail::get_reg<"fdcan", "txfqs">(G);
-    while ((txfqs & tfqf) != 0) {
-      if (expired()) {
-        return std::unexpected(Error::timeout);
-      }
-      txfqs = detail::get_reg<"fdcan", "txfqs">(G);
-    }
-    std::uint32_t const  put = (txfqs >> 16U) & (configurable ? 0x1FU : 0x3U); // TFQPI
+  /// Completes once ready() is true.
+  /// shortcut: looks every millisecond or two, so RX FIFO 0 (3 frames, 8 on H7)
+  /// overflows on a busy bus; use the FDCAN interrupts then.
+  static auto when(auto ready) -> async::sender auto {
+    return poll_until(async::just_result_of(ready), std::identity{});
+  }
+
+  struct tx_frame {
+    std::uint32_t                w0, w1;
+    std::uint8_t                 size;
+    std::array<std::uint8_t, 64> data;
+  };
+
+  static auto transmit(std::uint32_t w0, std::uint32_t w1, std::span<std::uint8_t const> data)
+    -> async::sender auto {
+    tx_frame f{w0, w1, static_cast<std::uint8_t>(data.size()), {}};
+    std::ranges::copy(data, f.data.begin());
+    return async::just(std::uint32_t{0}) | async::let_value([f](std::uint32_t &buffer) { // its bit; 0: none yet
+             return when([] { return (detail::get_reg<"fdcan", "txfqs">(G) & tfqf) == 0; }) |
+                    async::seq(async::just_result_of([f, &buffer] { buffer = request(f); })) |
+                    async::seq(when([&buffer] { return (detail::get_reg<"fdcan", "txbto">(G) & buffer) != 0; })) |
+                    async::let_stopped([&buffer] {
+                      detail::set_reg<"fdcan", "txbcr">(G, buffer);
+                      return async::just_stopped();
+                    });
+           });
+  }
+
+  /// Puts f in a free TX buffer and requests its transmission.
+  /// @return the buffer's bit.
+  static auto request(tx_frame const &f) -> std::uint32_t {
+    std::uint32_t const  put = (detail::get_reg<"fdcan", "txfqs">(G) >> 16U) & (configurable ? 0x1FU : 0x3U); // TFQPI
     std::uintptr_t const a   = ram() + tx_off + put * element;
-    Mem::store(a, w0);
-    Mem::store(a + 4, w1);
-    for (std::size_t i = 0; i < data.size(); i += 4) {
+    Mem::store(a, f.w0);
+    Mem::store(a + 4, f.w1);
+    for (std::size_t i = 0; i < f.size; i += 4) {
       std::uint32_t w = 0;
-      for (std::size_t k = 0; k < 4 and i + k < data.size(); ++k) {
-        w |= std::uint32_t{data[i + k]} << (8U * k);
+      for (std::size_t k = 0; k < 4 and i + k < f.size; ++k) {
+        w |= std::uint32_t{f.data[i + k]} << (8U * k);
       }
       Mem::store(a + 8 + i, w);
     }
-    std::uint32_t const bit = 1U << put;
-    detail::set_reg<"fdcan", "txbar">(G, bit);
-    while ((detail::get_reg<"fdcan", "txbto">(G) & bit) == 0) {
-      if (expired()) {
-        detail::set_reg<"fdcan", "txbcr">(G, bit); // nobody acknowledged: stop retrying
-        return std::unexpected(Error::timeout);
-      }
-    }
-    return {};
+    detail::set_reg<"fdcan", "txbar">(G, 1U << put);
+    return 1U << put;
   }
 
   /// Waits for RX FIFO 0, hands its oldest element to read, then acknowledges it.
   template <typename Read>
-  static auto take(milliseconds timeout, Read read) {
-    using frame = decltype(read(0U, 0U, std::uintptr_t{}));
-    auto const expired = clock{}.deadline(timeout);
-    auto       rxf0s   = detail::get_reg<"fdcan", "rxf0s">(G);
-    while ((rxf0s & (configurable ? 0x7FU : 0xFU)) == 0) { // F0FL
-      if (expired()) {
-        return result<frame>{std::unexpected(Error::timeout)};
-      }
-      rxf0s = detail::get_reg<"fdcan", "rxf0s">(G);
-    }
-    std::uint32_t const  get = (rxf0s >> 8U) & (configurable ? 0x3FU : 0x3U); // F0GI
-    std::uintptr_t const a   = ram() + rx0_off + get * element;
-    frame const          f   = read(Mem::load(a), Mem::load(a + 4), a + 8);
-    detail::set_reg<"fdcan", "rxf0a">(G, get);
-    return result<frame>{f};
+  static auto take(Read read) -> async::sender auto {
+    return when([] { return (detail::get_reg<"fdcan", "rxf0s">(G) & (configurable ? 0x7FU : 0xFU)) != 0; }) | // F0FL
+           async::seq(async::just_result_of([read] {
+             std::uint32_t const  get = (detail::get_reg<"fdcan", "rxf0s">(G) >> 8U) & (configurable ? 0x3FU : 0x3U); // F0GI
+             std::uintptr_t const a   = ram() + rx0_off + get * element;
+             auto const           f   = read(Mem::load(a), Mem::load(a + 4), a + 8);
+             detail::set_reg<"fdcan", "rxf0a">(G, get);
+             return f;
+           }));
   }
 };
 

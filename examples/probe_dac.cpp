@@ -11,5 +11,5 @@ void probe_dac() {
   using dac = hal::dac<mcu::PROBE_DAC>;
   static_assert(hal::dac_device<dac>);
   init<dac>();
-  sink = dac{}.write(0, 0x123, 1 * ms).has_value();
+  start(dac{}.write(0, 0x123));
 }

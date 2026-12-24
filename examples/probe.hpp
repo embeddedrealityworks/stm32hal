@@ -2,13 +2,30 @@
 
 // M24 probe: what the per-class files share. Each probe_<class>.cpp defines
 // probe_<class>(), and probe.cpp calls the ones meson built.
+#include <hal/error.hpp>
+#include <hal/platform/time.hpp>
 #include <hal/units.hpp>
+
+#include <async/just_result_of.hpp>
+#include <async/let_error.hpp>
+#include <async/start_detached.hpp>
+#include <async/then.hpp>
+
+#include <utility>
 
 namespace hal = erworks::hal;
 using namespace hal::units;
 
 // Keeps every result alive, so nothing is optimised away.
 inline bool volatile sink{};
+
+// Starts s, once in the image; its outcome goes to sink.
+void start(auto s) {
+  sink = bool{std::move(s) | async::then([](auto const &...) { sink = true; }) | async::let_error([](hal::Error) {
+                return async::just_result_of([] { sink = false; });
+              }) |
+              async::start_detached()};
+}
 
 template <typename T> void init() {
   if constexpr (requires { T::init(); }) {

@@ -13,12 +13,18 @@
 #include <hal/error.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
+#include <hal/sender.hpp>
 #include <hal/sensor.hpp>
-#include <hal/time.hpp>
+#include <hal/platform/time.hpp>
 
 #include <stm32/mcu.hpp>
 
+#include <async/concepts.hpp>
+#include <async/just_result_of.hpp>
+#include <async/sequence.hpp>
+
 #include <cstdint>
+#include <functional>
 
 namespace erworks::hal::ip {
 /// @addtogroup dts_v1
@@ -60,19 +66,21 @@ struct dts_v1 {
   }
 
   /// One measurement.
-  /// @return the temperature, Error::timeout, Error::bus for a bad count.
-  static auto temperature(milliseconds) -> result<millicelsius> {
-    set<"icifr">(itef);
-    set<"cfgr1">(smp << 16 | en);
-    set<"cfgr1">(smp << 16 | en | start);
-    if (auto r = detail::poll([] -> result<bool> { return (get<"sr">() & itef) != 0; }); !r) {
-      return std::unexpected(r.error());
-    }
-    auto const mc = dts_millicelsius(bus_hz<G>, smp, get<"dr">() & 0xFFFFU, get<"t0valr1">(), get<"rampvalr">() & 0xFFFFU);
-    if (!mc) {
-      return std::unexpected(mc.error());
-    }
-    return mp_units::delta<mp_units::si::milli<mp_units::si::degree_Celsius>>(*mc);
+  /// @return a sender that completes with the temperature, or fails with
+  /// Error::bus for a bad count.
+  static auto temperature() -> async::sender auto {
+    return async::just_result_of([] {
+             set<"icifr">(itef);
+             set<"cfgr1">(smp << 16 | en);
+             set<"cfgr1">(smp << 16 | en | start);
+           }) |
+           async::seq(poll_until(async::just_result_of([] { return (get<"sr">() & itef) != 0; }), std::identity{})) |
+           async::seq(result_of([] {
+             return dts_millicelsius(bus_hz<G>, smp, get<"dr">() & 0xFFFFU, get<"t0valr1">(), get<"rampvalr">() & 0xFFFFU)
+               .transform([](std::int32_t mc) -> millicelsius {
+                 return mp_units::delta<mp_units::si::milli<mp_units::si::degree_Celsius>>(mc);
+               });
+           }));
   }
 
 private:

@@ -43,33 +43,39 @@ struct flash_cmd {
   static auto block_at(std::uint32_t addr) -> flash_block { return {addr / page * page, page}; }
 
   /// Erases the page holding addr.
-  /// @return nothing, Error::denied (past the end), Error::bus, Error::timeout.
-  static auto erase(std::uint32_t addr, milliseconds timeout) -> result<> {
-    if (addr >= size) {
-      return std::unexpected(Error::denied);
-    }
-    return command(addr / page * page, erase_cmd, timeout);
+  /// @return a sender; fails with Error::denied (past the end), Error::bus, Error::timeout.
+  static auto erase(std::uint32_t addr) -> async::sender auto {
+    return result_of([addr]() -> result<> {
+      if (addr >= size) {
+        return std::unexpected(Error::denied);
+      }
+      return command(addr / page * page, erase_cmd, flash_detail::erase_limit);
+    });
   }
 
   /// Programs words into erased flash.
-  /// @return nothing, Error::denied (misaligned, past the end), Error::bus, Error::timeout.
-  static auto program(std::uint32_t addr, std::span<std::byte const> in, milliseconds timeout) -> result<> {
-    if (addr % program_size != 0 or in.size() % program_size != 0 or addr > size or in.size() > size - addr) {
-      return std::unexpected(Error::denied);
-    }
-    result<> r{};
-    for (std::size_t i = 0; i < in.size() and r; i += program_size) {
-      std::uint32_t w{};
-      std::memcpy(&w, in.data() + i, program_size);
-      detail::set_reg<"flash", "data0">(G, w);
-      r = command(addr + static_cast<std::uint32_t>(i), write_cmd, timeout);
-    }
-    return r;
+  /// @return a sender; fails with Error::denied (misaligned, past the end), Error::bus, Error::timeout.
+  static auto program(std::uint32_t addr, std::span<std::byte const> in) -> async::sender auto {
+    return result_of([addr, in]() -> result<> {
+      if (addr % program_size != 0 or in.size() % program_size != 0 or addr > size or in.size() > size - addr) {
+        return std::unexpected(Error::denied);
+      }
+      result<> r{};
+      for (std::size_t i = 0; i < in.size() and r; i += program_size) {
+        std::uint32_t w{};
+        std::memcpy(&w, in.data() + i, program_size);
+        detail::set_reg<"flash", "data0">(G, w);
+        r = command(addr + static_cast<std::uint32_t>(i), write_cmd, flash_detail::program_limit);
+      }
+      return r;
+    });
   }
 
   /// Reads flash as memory.
-  static auto read(std::uint32_t addr, std::span<std::byte> out, milliseconds) -> result<> {
-    return flash_detail::read<M>(size, addr, out);
+  static auto read(std::uint32_t addr, std::span<std::byte> out) -> async::sender auto {
+    return result_of([addr, out]() -> result<> {
+      return flash_detail::read<M>(size, addr, out);
+    });
   }
 
 private:
