@@ -24,15 +24,23 @@ namespace detail {
   auto select_adc() {
     if constexpr (has_reg<"adc", "sr", G>) {
       return ip::adc_v1<G, C, Dma>{};
-    } else if constexpr (has_reg<"adc", "isr", G> and has_reg<"adc", "sqr1", G>) { // F3, G4, L4, L5, WB, H5, H7, N6, U5
-      static_assert(std::is_same_v<Dma, no_dma>, "hal: ADC v3 has no DMA scan yet");
+    } else if constexpr (has_reg<"adc", "isr", G> and
+                         has_reg<"adc", "sqr1",
+                                 G>) { // F3, G4, L4, L5, WB, H5, H7, N6, U5
+      static_assert(std::is_same_v<Dma, no_dma>,
+                    "hal: ADC v3 has no DMA scan yet");
       return ip::adc_v3<G, C>{};
-    } else if constexpr (has_reg<"adc", "cfgr1", G> and has_reg<"adc", "smpr", G> and
-                         has_reg<"adc", ip::adc_v2_detail::chselr<G>, G>) { // F0, C0, G0, L0, U0, WB, WL
-      static_assert(std::is_same_v<Dma, no_dma>, "hal: ADC v2 has no DMA scan yet");
+    } else if constexpr (has_reg<"adc", "cfgr1", G> and
+                         has_reg<"adc", "smpr", G> and
+                         has_reg<"adc", ip::adc_v2_detail::chselr<G>,
+                                 G>) { // F0, C0, G0, L0, U0, WB, WL
+      static_assert(std::is_same_v<Dma, no_dma>,
+                    "hal: ADC v2 has no DMA scan yet");
       return ip::adc_v2<G, C>{};
-    } else if constexpr (has_reg<"adc", "ds_dataout", G> and has_reg<"adc", "seq_1", G>) { // WB0x, WL3x
-      static_assert(std::is_same_v<Dma, no_dma>, "hal: ADC v4 has no DMA scan yet");
+    } else if constexpr (has_reg<"adc", "ds_dataout", G> and
+                         has_reg<"adc", "seq_1", G>) { // WB0x, WL3x
+      static_assert(std::is_same_v<Dma, no_dma>,
+                    "hal: ADC v4 has no DMA scan yet");
       return ip::adc_v4<G, C>{};
     } else {
       static_assert(group<G>, "hal: ADC not on this part");
@@ -41,7 +49,8 @@ namespace detail {
   }
 } // namespace detail
 
-/// An ADC: ip::adc_v1 (F1/F2/F4) or ip::adc_v3 (F3), by the instance's registers.
+/// An ADC: ip::adc_v1 (F1/F2/F4) or ip::adc_v3 (F3), by the instance's
+/// registers.
 /// @tparam G the instance (`mcu::adc1`...).
 /// @tparam C its configuration.
 /// @tparam Dma a hal::dma channel for scan(), or no_dma (adc_v1 only).
@@ -52,9 +61,14 @@ struct adc : decltype(detail::select_adc<G, C, Dma>()) {};
 /// F2/F4/F7), a hal::adc_stream and a cib component; list its irq in
 /// hal::interrupts. TIM3 paces it.
 /// @code
-/// struct pots { static void consume(std::span<hal::frame<std::uint16_t, 2> const>); };
-/// using scan = hal::adc_scan<mcu::adc1, {.channels = 2, .rate = 100 * Hz, .order = {0, 1}},
-///                            pots, hal::dma<mcu::dma2, 0, 0>>;
+/// struct pots {
+///   static void consume(std::span<hal::frame<std::uint16_t, 2> const>);
+/// };
+///
+/// using scan =
+///   hal::adc_scan<mcu::adc1,
+///                 {.channels = 2, .rate = 100 * Hz, .order = {0, 1}},
+///                 pots, hal::dma<mcu::dma2, 0, 0>>;
 /// @endcode
 /// @tparam G the instance.
 /// @tparam C channels, order, rate, scans per half.
@@ -66,7 +80,8 @@ struct adc_scan : decltype([] {
     return ip::adc_scan_v1<G, C, Handler, Dma>{};
   } else {
     static_assert(detail::group<G>, "hal: ADC not on this part");
-    static_assert(!detail::group<G>, "hal: ADC stream on this ADC IP not implemented yet");
+    static_assert(!detail::group<G>,
+                  "hal: ADC stream on this ADC IP not implemented yet");
   }
 }()) {};
 

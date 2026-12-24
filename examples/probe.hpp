@@ -21,15 +21,21 @@ inline bool volatile sink{};
 
 // Starts s, once in the image; its outcome goes to sink.
 void start(auto s) {
-  sink = bool{std::move(s) | async::then([](auto const &...) { sink = true; }) | async::let_error([](hal::Error) {
-                return async::just_result_of([] { sink = false; });
+  sink = bool{std::move(s) | async::then([](auto const &...) {
+                sink = true;
+              }) |
+              async::let_error([](hal::Error) {
+                return async::just_result_of([] {
+                  sink = false;
+                });
               }) |
               async::start_detached()};
 }
 
-template <typename T> void init() {
+template <typename T>
+void init() {
   if constexpr (requires { T::init(); }) {
-    (void)T::init();
+    (void) T::init();
   }
 }
 

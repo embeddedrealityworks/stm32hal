@@ -26,7 +26,7 @@ auto addr() -> std::uintptr_t {
 auto main() -> int {
   "hsem: ours, another core's, out of range"_test = [] {
     mock::reset();
-    auto const id = hal::ip::hsem_cpu1;
+    auto const id                                 = hal::ip::hsem_cpu1;
     mock::regs[addr<mcu::hsem, "hsem", "rlr1">()] = 1U << 31 | id << 8;
     expect(sem::try_lock(1));
     mock::regs[addr<mcu::hsem, "hsem", "rlr1">()] = 1U << 31 | 2U << 8;

@@ -21,7 +21,8 @@ namespace erworks::hal {
 /// @param addr the image's vector table (its first byte in flash).
 inline auto app_present(std::uintptr_t addr) -> bool {
   auto const *v = reinterpret_cast<std::uint32_t const volatile *>(addr);
-  return (v[0] & 0xFF00'0000U) == 0x2000'0000U and (v[1] & 0xFF00'0000U) == 0x0800'0000U;
+  return (v[0] & 0xFF00'0000U) == 0x2000'0000U and
+         (v[1] & 0xFF00'0000U) == 0x0800'0000U;
 }
 
 /// Starts the image at addr as reset would: SysTick off, every interrupt
@@ -29,7 +30,7 @@ inline auto app_present(std::uintptr_t addr) -> bool {
 /// word 1. Peripherals the bootloader set up stay as they are.
 /// @param addr the image's vector table.
 [[noreturn]] inline void start_app(std::uintptr_t addr) {
-  auto reg = [](std::uintptr_t a) -> std::uint32_t volatile & {
+  auto reg = [](std::uintptr_t a)->std::uint32_t volatile & {
     return *reinterpret_cast<std::uint32_t volatile *>(a);
   };
   reg(0xE000'E010U) = 0; // SysTick CTRL
@@ -38,10 +39,13 @@ inline auto app_present(std::uintptr_t addr) -> bool {
     reg(0xE000'E280U + 4 * i) = 0xFFFF'FFFFU; // NVIC ICPR
   }
   reg(0xE000'ED08U) = static_cast<std::uint32_t>(addr); // VTOR
-  auto const *v = reinterpret_cast<std::uint32_t const volatile *>(addr);
+  auto const *v     = reinterpret_cast<std::uint32_t const volatile *>(addr);
   std::uint32_t const sp = v[0], pc = v[1];
 #if defined(__arm__)
-  asm volatile("dsb\n isb\n msr msp, %0\n bx %1" : : "r"(sp), "r"(pc) : "memory");
+  asm volatile("dsb\n isb\n msr msp, %0\n bx %1"
+               :
+               : "r"(sp), "r"(pc)
+               : "memory");
 #else
   static_cast<void>(sp);
   static_cast<void>(pc);
@@ -51,7 +55,8 @@ inline auto app_present(std::uintptr_t addr) -> bool {
 
 /// A jump asked for over a reset: magic, then the address. In .noinit at the
 /// start of RAM (startup.cpp), so the app and the bootloader agree on it.
-extern "C" [[gnu::section(".noinit")]] std::uint32_t volatile erworks_boot_request[2];
+extern "C"
+  [[gnu::section(".noinit")]] std::uint32_t volatile erworks_boot_request[2];
 /// erworks_boot_request[0] when a jump is asked for.
 inline constexpr std::uint32_t boot_magic = 0xB007'10ADU;
 
@@ -61,8 +66,7 @@ inline constexpr std::uint32_t boot_magic = 0xB007'10ADU;
   asm volatile("dsb" ::: "memory");
 #endif
   *reinterpret_cast<std::uint32_t volatile *>(0xE000'ED0CU) = 0x05FA'0004U;
-  while (true) {
-  }
+  while (true) {}
 }
 
 /// Resets, then starts the image at addr from reset state, before any of

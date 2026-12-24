@@ -20,9 +20,11 @@ std::uint32_t volatile ms_ticks{};
 
 namespace {
 constexpr auto G = mcu::HOST_INSTANCE;
+
 struct dac_t : hal::dac<G> {
   using group = decltype(G);
 };
+
 constexpr dac_t dac{};
 
 // A register's address: names are "cr" or "dac_cr" depending on the part.
@@ -33,7 +35,9 @@ constexpr auto addr = hal::detail::clk::reg_address<GT, "dac", R>;
 template <typename D = dac_t>
 void ready() {
   if constexpr (D::ready_flags) {
-    mock::on_load[addr<"sr", typename D::group>] = [](std::uint32_t &v) { v |= 1U << 11 | 1U << 27; };
+    mock::on_load[addr<"sr", typename D::group>] = [](std::uint32_t &v) {
+      v |= 1U << 11 | 1U << 27;
+    };
   }
 }
 
@@ -47,6 +51,7 @@ void check_channel2(D d) {
     expect(wait_for(d.write(1, 0xFFFF), 1 * ms).error() == hal::Error::absent);
   }
 }
+
 // MCR, in a template so a part without one never names it.
 template <typename D = dac_t>
 void check_hfsel() {
@@ -55,9 +60,13 @@ void check_hfsel() {
     mock::reset();
     ready();
     D::init();
-    constexpr auto mode = D::internal ? 3U | 3U << 16 : 0U; // G4 DAC3/DAC4: on-chip only
+    constexpr auto mode =
+      D::internal ? 3U | 3U << 16 : 0U; // G4 DAC3/DAC4: on-chip only
     expect(mock::regs[addr<"mcr", typename D::group>] ==
-           ((hz > 160'000'000 ? 2U << 14 : hz > 80'000'000 ? 1U << 14 : 0U) | mode));
+           ((hz > 160'000'000  ? 2U << 14
+             : hz > 80'000'000 ? 1U << 14
+                               : 0U) |
+            mode));
   }
 }
 } // namespace
@@ -67,10 +76,13 @@ auto main() -> int {
     mock::reset();
     ready();
     dac_t::init();
-    expect(mock::regs[addr<"cr">] == ((dac_t::two_channels ? 1U << 16U : 0U) | 1U)); // EN2, EN1
+    expect(mock::regs[addr<"cr">] ==
+           ((dac_t::two_channels ? 1U << 16U : 0U) | 1U)); // EN2, EN1
   };
 
-  "HFSEL from the AHB clock, MODEx"_test = [] { check_hfsel(); };
+  "HFSEL from the AHB clock, MODEx"_test = [] {
+    check_hfsel();
+  };
 
   "one channel only"_test = [] {
     mock::reset();

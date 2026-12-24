@@ -2,11 +2,11 @@
 
 /// @defgroup rng_v1 rng_v1
 /// @ingroup ip
-/// RNG (every family with one but WB0x and WL3x) as a hal::random_source: RNGEN on
-/// with the reset configuration (on U5, H5, L5, WL, N6 the reset CONFIGx
-/// and NISTC); next() waits for DRDY and reads DR. A seed or clock error
-/// returns Error::bus; a seed error also restarts the conditioning (CONDRST
-/// where CR has it, else RNGEN off and on), so a later next() goes on.
+/// RNG (every family with one but WB0x and WL3x) as a hal::random_source: RNGEN
+/// on with the reset configuration (on U5, H5, L5, WL, N6 the reset CONFIGx and
+/// NISTC); next() waits for DRDY and reads DR. A seed or clock error returns
+/// Error::bus; a seed error also restarts the conditioning (CONDRST where CR
+/// has it, else RNGEN off and on), so a later next() goes on.
 ///
 /// The RNG kernel clock (48 MHz domain: CK48, HSI48 or PLLQ) is the clock
 /// tree's; a missing one shows as the clock error (CECS).
@@ -31,11 +31,14 @@ namespace erworks::hal::ip {
 /// @tparam G the instance (`mcu::rng`).
 template <auto G>
 struct rng_v1 {
-  static_assert(detail::has_field<"rng", "cr", "rngen", G>, "hal: not an RNG with CR.RNGEN (WB0x's and WL3x's are another IP)");
+  static_assert(
+    detail::has_field<"rng", "cr", "rngen", G>,
+    "hal: not an RNG with CR.RNGEN (WB0x's and WL3x's are another IP)");
 
-  static constexpr bool          condrst = detail::has_field<"rng", "cr", "condrst", G>;
-  static constexpr std::uint32_t rngen   = 1U << 2;
-  static constexpr std::uint32_t drdy = 1U << 0, cecs = 1U << 1, secs = 1U << 2, seis = 1U << 6;
+  static constexpr bool condrst = detail::has_field<"rng", "cr", "condrst", G>;
+  static constexpr std::uint32_t rngen = 1U << 2;
+  static constexpr std::uint32_t drdy = 1U << 0, cecs = 1U << 1, secs = 1U << 2,
+                                 seis = 1U << 6;
 
   /// Clock and generator on.
   static void init() {
@@ -82,6 +85,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"rng", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"rng", R>(G);

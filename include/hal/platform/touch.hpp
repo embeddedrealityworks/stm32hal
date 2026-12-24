@@ -34,7 +34,8 @@ namespace detail {
 /// @tparam SamplingIo the IO (1 to 4) with the sampling capacitor.
 /// @tparam ChannelIo the IO (1 to 4) with the electrode.
 template <auto G, unsigned Group, unsigned SamplingIo, unsigned ChannelIo>
-struct touch_key : decltype(detail::select_touch<G, Group, SamplingIo, ChannelIo>()) {};
+struct touch_key :
+  decltype(detail::select_touch<G, Group, SamplingIo, ChannelIo>()) {};
 
 /// @}
 } // namespace erworks::hal

@@ -16,11 +16,12 @@
 /// as they arrive: poll() copies each into its endpoint's buffer and reports
 /// it; read() hands it over and re-arms the endpoint, which NAKs until then.
 ///
-/// FIFO RAM (320 words: the smallest core's): RX 128, EP0 TX 16, EP1-3 TX 48 each.
-/// shortcut: 4 endpoints of up to 64 bytes, one packet per write(); no
-/// isochronous, no OTG roles (SRP/HNP), no low-power clock gating. The integrated HS PHYs
-/// (F723/F730/F733 and U59x/U5Ax OTG HS; H5 OTG HS, H7R/S, N6) are refused:
-/// they need PHY setup, not done. F722/F732 OTG HS is taken to have the FS PHY.
+/// FIFO RAM (320 words: the smallest core's): RX 128, EP0 TX 16, EP1-3 TX 48
+/// each. shortcut: 4 endpoints of up to 64 bytes, one packet per write(); no
+/// isochronous, no OTG roles (SRP/HNP), no low-power clock gating. The
+/// integrated HS PHYs (F723/F730/F733 and U59x/U5Ax OTG HS; H5 OTG HS, H7R/S,
+/// N6) are refused: they need PHY setup, not done. F722/F732 OTG HS is taken to
+/// have the FS PHY.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/mapped_words.hpp>
 #include <hal/platform/rcc.hpp>
@@ -58,17 +59,25 @@ namespace otg_detail {
       return 0;
     }
   }
+
   /// A GCCFG field, under any prefix.
   template <stdx::ct_string F, auto G>
-  constexpr bool gccfg_has = detail::has_field<"otg", "fs_gccfg", F, G> or detail::has_field<"otg", "otg_hs_gccfg", F, G> or
-                             detail::has_field<"otg", "otg_fs_gccfg", F, G> or detail::has_field<"otg", "otg_gccfg", F, G> or
+  constexpr bool gccfg_has = detail::has_field<"otg", "fs_gccfg", F, G> or
+                             detail::has_field<"otg", "otg_hs_gccfg", F, G> or
+                             detail::has_field<"otg", "otg_fs_gccfg", F, G> or
+                             detail::has_field<"otg", "otg_gccfg", F, G> or
                              detail::has_field<"otg", "gccfg", F, G>;
+
   /// The HS instances wired only to an integrated HS PHY.
-  constexpr auto hs_phy_only(std::string_view family, std::string_view line, std::string_view name) -> bool {
+  constexpr auto hs_phy_only(std::string_view family,
+                             std::string_view line,
+                             std::string_view name) -> bool {
     return name.find("hs") != std::string_view::npos and
-           (line == "f723" or line == "f730" or line == "f733" or family == "u5");
+           (line == "f723" or line == "f730" or line == "f733" or
+            family == "u5");
   }
 } // namespace otg_detail
+
 /// @endcond
 
 /// USB OTG FS as a device.
@@ -76,53 +85,89 @@ namespace otg_detail {
 /// @tparam Mem word access (mapped_words on the chip).
 template <auto G, typename Mem = mapped_words>
 struct otg_fs_v1 {
-  static constexpr std::uintptr_t core = otg_detail::core<G>(); ///< GOTGCTL, the registers' base.
+  static constexpr std::uintptr_t core =
+    otg_detail::core<G>(); ///< GOTGCTL, the registers' base.
   static_assert(core != 0, "hal: not an OTG global block");
   static_assert(otg_detail::gccfg_has<"pwrdwn", G> and
-                  not otg_detail::hs_phy_only(mcu::config::mcu_family, mcu::config::mcu_line,
-                                              std::string_view{decltype(G)::name}),
+                  not otg_detail::hs_phy_only(mcu::config::mcu_family,
+                                              mcu::config::mcu_line,
+                                              std::string_view{
+                                                decltype(G)::name}),
                 "hal: OTG with an integrated HS PHY: PHY setup not done");
-  /// Newer cores: GCCFG.VBDEN turns VBUS sensing on; B-valid is overridden instead.
-  static constexpr bool vbden = otg_detail::gccfg_has<"vbden", G>;
+  /// Newer cores: GCCFG.VBDEN turns VBUS sensing on; B-valid is overridden
+  /// instead.
+  static constexpr bool           vbden   = otg_detail::gccfg_has<"vbden", G>;
   /// Register offsets.
-  static constexpr std::uintptr_t gusbcfg = 0x00C, grstctl = 0x010, gintsts = 0x014, grxstsp = 0x020,
-                                  grxfsiz = 0x024, dieptxf0 = 0x028, gccfg = 0x038, dieptxf1 = 0x104,
-                                  dcfg = 0x800, dctl = 0x804, daint = 0x818, pcgcctl = 0xE00;
-  static constexpr auto diepctl(unsigned n) -> std::uintptr_t { return 0x900 + 0x20 * n; }
-  static constexpr auto diepint(unsigned n) -> std::uintptr_t { return 0x908 + 0x20 * n; }
-  static constexpr auto dieptsiz(unsigned n) -> std::uintptr_t { return 0x910 + 0x20 * n; }
-  static constexpr auto dtxfsts(unsigned n) -> std::uintptr_t { return 0x918 + 0x20 * n; }
-  static constexpr auto doepctl(unsigned n) -> std::uintptr_t { return 0xB00 + 0x20 * n; }
-  static constexpr auto doepint(unsigned n) -> std::uintptr_t { return 0xB08 + 0x20 * n; }
-  static constexpr auto doeptsiz(unsigned n) -> std::uintptr_t { return 0xB10 + 0x20 * n; }
-  static constexpr auto fifo(unsigned n) -> std::uintptr_t { return 0x1000 + 0x1000 * n; }
+  static constexpr std::uintptr_t gusbcfg = 0x00C, grstctl = 0x010,
+                                  gintsts = 0x014, grxstsp = 0x020,
+                                  grxfsiz = 0x024, dieptxf0 = 0x028,
+                                  gccfg = 0x038, dieptxf1 = 0x104, dcfg = 0x800,
+                                  dctl = 0x804, daint = 0x818, pcgcctl = 0xE00;
+
+  static constexpr auto diepctl(unsigned n) -> std::uintptr_t {
+    return 0x900 + 0x20 * n;
+  }
+
+  static constexpr auto diepint(unsigned n) -> std::uintptr_t {
+    return 0x908 + 0x20 * n;
+  }
+
+  static constexpr auto dieptsiz(unsigned n) -> std::uintptr_t {
+    return 0x910 + 0x20 * n;
+  }
+
+  static constexpr auto dtxfsts(unsigned n) -> std::uintptr_t {
+    return 0x918 + 0x20 * n;
+  }
+
+  static constexpr auto doepctl(unsigned n) -> std::uintptr_t {
+    return 0xB00 + 0x20 * n;
+  }
+
+  static constexpr auto doepint(unsigned n) -> std::uintptr_t {
+    return 0xB08 + 0x20 * n;
+  }
+
+  static constexpr auto doeptsiz(unsigned n) -> std::uintptr_t {
+    return 0xB10 + 0x20 * n;
+  }
+
+  static constexpr auto fifo(unsigned n) -> std::uintptr_t {
+    return 0x1000 + 0x1000 * n;
+  }
 
   /// GINTSTS bits.
-  static constexpr std::uint32_t rxflvl = 1U << 4, usbsusp = 1U << 11, usbrst = 1U << 12, enumdne = 1U << 13,
-                                 iepint = 1U << 18, wkupint = 1U << 31, cleared_quietly = 0x0000'2C0AU;
+  static constexpr std::uint32_t rxflvl = 1U << 4, usbsusp = 1U << 11,
+                                 usbrst = 1U << 12, enumdne = 1U << 13,
+                                 iepint = 1U << 18, wkupint = 1U << 31,
+                                 cleared_quietly = 0x0000'2C0AU;
   /// D/IEPCTL bits.
-  static constexpr std::uint32_t epena = 1U << 31, epdis = 1U << 30, sd0pid = 1U << 28, snak = 1U << 27,
-                                 cnak = 1U << 26, stall_bit = 1U << 21, usbaep = 1U << 15;
-  static constexpr unsigned endpoints = 4, max_packet = 64;
+  static constexpr std::uint32_t epena = 1U << 31, epdis = 1U << 30,
+                                 sd0pid = 1U << 28, snak = 1U << 27,
+                                 cnak = 1U << 26, stall_bit = 1U << 21,
+                                 usbaep    = 1U << 15;
+  static constexpr unsigned      endpoints = 4, max_packet = 64;
 
   /// Clock, core reset, forced device mode, no VBUS sensing, the FIFOs,
   /// disconnected (connect() pulls D+ up).
   static void init() {
     enable_clock<G>();
-    wait_clear(grstctl, 0, 1U << 31);      // AHBIDL
-    wr(grstctl, 1U);                       // CSRST
+    wait_clear(grstctl, 0, 1U << 31); // AHBIDL
+    wr(grstctl, 1U);                  // CSRST
     wait_clear(grstctl, 1U, 0);
-    wr(gusbcfg, 1U << 30 | 6U << 10 | 1U << 6); // FDMOD, TRDT 6 (AHB over 32 MHz), PHYSEL
-    clock{}.delay(25 * mp_units::si::milli<mp_units::si::second>); // force mode takes 25 ms
+    wr(gusbcfg, 1U << 30 | 6U << 10 |
+                  1U << 6); // FDMOD, TRDT 6 (AHB over 32 MHz), PHYSEL
+    clock{}.delay(
+      25 * mp_units::si::milli<mp_units::si::second>); // force mode takes 25 ms
     if constexpr (vbden) {
-      wr(gccfg, 1U << 16);                       // PWRDWN off (transceiver on), VBDEN off
-      wr(0, rd(0) | 1U << 6 | 1U << 7);          // GOTGCTL BVALOEN, BVALOVAL
+      wr(gccfg, 1U << 16); // PWRDWN off (transceiver on), VBDEN off
+      wr(0, rd(0) | 1U << 6 | 1U << 7); // GOTGCTL BVALOEN, BVALOVAL
     } else {
-      wr(gccfg, 1U << 16 | 1U << 21);            // PWRDWN off, NOVBUSSENS
+      wr(gccfg, 1U << 16 | 1U << 21); // PWRDWN off, NOVBUSSENS
     }
     wr(pcgcctl, 0);
-    wr(dcfg, 3U);                     // full speed
-    wr(dctl, 1U << 1);                // SDIS: disconnected
+    wr(dcfg, 3U);      // full speed
+    wr(dctl, 1U << 1); // SDIS: disconnected
     wr(grxfsiz, 128);
     wr(dieptxf0, 16U << 16 | 128U);
     for (unsigned n = 1; n < endpoints; ++n) {
@@ -133,10 +178,14 @@ struct otg_fs_v1 {
   }
 
   /// The D+ pull-up (DCTL.SDIS clear).
-  static void connect(bool on) { wr(dctl, on ? 0U : 1U << 1); }
+  static void connect(bool on) {
+    wr(dctl, on ? 0U : 1U << 1);
+  }
 
   /// DCFG.DAD.
-  static void set_address(std::uint8_t a) { wr(dcfg, (rd(dcfg) & ~0x7F0U) | (std::uint32_t{a} & 0x7FU) << 4); }
+  static void set_address(std::uint8_t a) {
+    wr(dcfg, (rd(dcfg) & ~0x7F0U) | (std::uint32_t{a} & 0x7FU) << 4);
+  }
 
   /// Opens one direction of ep (both for EP0, opened again on each reset).
   static void open(std::uint8_t ep, usb_ep_type type, std::uint16_t max) {
@@ -161,9 +210,11 @@ struct otg_fs_v1 {
 
   /// STALL or not; EP0 in both directions.
   static void stall(std::uint8_t ep, bool on) {
-    auto const n = ep & 0x7FU;
-    auto set     = [on](std::uintptr_t a) {
-      wr(a, on ? rd(a) | stall_bit : (rd(a) & ~stall_bit) | (a == diepctl(0) or a == doepctl(0) ? 0 : sd0pid));
+    auto const n   = ep & 0x7FU;
+    auto       set = [on](std::uintptr_t a) {
+      wr(a, on ? rd(a) | stall_bit
+               : (rd(a) & ~stall_bit) |
+                   (a == diepctl(0) or a == doepctl(0) ? 0 : sd0pid));
     };
     if ((ep & 0x80U) != 0 or n == 0) {
       set(diepctl(n));
@@ -181,7 +232,8 @@ struct otg_fs_v1 {
     if ((rd(diepctl(n)) & epena) != 0 or (rd(dtxfsts(n)) & 0xFFFFU) < words) {
       return false;
     }
-    wr(dieptsiz(n), 1U << 19 | static_cast<std::uint32_t>(tx.size())); // one packet
+    wr(dieptsiz(n),
+       1U << 19 | static_cast<std::uint32_t>(tx.size())); // one packet
     wr(diepctl(n), rd(diepctl(n)) | epena | cnak);
     for (std::size_t i = 0; i < tx.size(); i += 4) {
       std::uint32_t w = 0;
@@ -225,7 +277,8 @@ struct otg_fs_v1 {
       auto const status = (st >> 17) & 0xFU;
       if (status == 2 or status == 6) { // OUT data, SETUP data
         pop(n, bytes);
-        return {status == 6 ? usb_event::setup : usb_event::out, static_cast<std::uint8_t>(n)};
+        return {status == 6 ? usb_event::setup : usb_event::out,
+                static_cast<std::uint8_t>(n)};
       }
       return {}; // transfer and setup "complete" entries
     }
@@ -253,16 +306,23 @@ struct otg_fs_v1 {
   }
 
 private:
-  static inline std::array<std::array<std::uint8_t, max_packet>, endpoints> rx_buf{};
-  static inline std::array<std::size_t, endpoints>                         rx_len{};
-  static inline std::array<std::uint16_t, endpoints>                       mps{64, 64, 64, 64};
+  static inline std::array<std::array<std::uint8_t, max_packet>, endpoints>
+                                                     rx_buf{};
+  static inline std::array<std::size_t, endpoints>   rx_len{};
+  static inline std::array<std::uint16_t, endpoints> mps{64, 64, 64, 64};
 
-  static auto rd(std::uintptr_t off) -> std::uint32_t { return Mem::load(core + off); }
-  static void wr(std::uintptr_t off, std::uint32_t v) { Mem::store(core + off, v); }
+  static auto rd(std::uintptr_t off) -> std::uint32_t {
+    return Mem::load(core + off);
+  }
+
+  static void wr(std::uintptr_t off, std::uint32_t v) {
+    Mem::store(core + off, v);
+  }
 
   // Bits set to wait while (set), or clear to wait for (clear); a stuck
   // core gives up after a while rather than hang init().
-  static void wait_clear(std::uintptr_t off, std::uint32_t set, std::uint32_t clear) {
+  static void
+    wait_clear(std::uintptr_t off, std::uint32_t set, std::uint32_t clear) {
     for (std::uint32_t i = 0; i < 100'000; ++i) {
       auto const v = rd(off);
       if ((v & set) == 0 and (v & clear) == clear) {
@@ -270,16 +330,20 @@ private:
       }
     }
   }
+
   static void flush() {
     wr(grstctl, 0x10U << 6 | 1U << 5); // TXFFLSH, all FIFOs
     wait_clear(grstctl, 1U << 5, 0);
     wr(grstctl, 1U << 4); // RXFFLSH
     wait_clear(grstctl, 1U << 4, 0);
   }
+
   static void arm_out(unsigned n) {
-    wr(doeptsiz(n), (n == 0 ? 3U << 29 : 0U) | 1U << 19 | mps[n]); // STUPCNT 3 on EP0, one packet
+    wr(doeptsiz(n), (n == 0 ? 3U << 29 : 0U) | 1U << 19 |
+                      mps[n]); // STUPCNT 3 on EP0, one packet
     wr(doepctl(n), rd(doepctl(n)) | epena | cnak);
   }
+
   static void pop(unsigned n, std::uint32_t bytes) {
     std::size_t kept = 0;
     for (std::uint32_t i = 0; i < bytes; i += 4) {

@@ -21,7 +21,8 @@ std::uint32_t volatile ms_ticks{};
 namespace {
 constexpr auto g = mcu::HOST_INSTANCE;
 using G          = decltype(g);
-constexpr hal::can<g, {.bitrate = 500 * kHz, .mode = hal::CanMode::loopback}> can{};
+constexpr hal::can<g, {.bitrate = 500 * kHz, .mode = hal::CanMode::loopback}>
+  can{};
 
 template <stdx::ct_string R>
 auto reg() -> std::uint32_t & {

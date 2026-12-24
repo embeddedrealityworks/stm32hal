@@ -24,6 +24,7 @@ namespace lptim_detail {
     std::uint32_t presc = 0; ///< CFGR.PRESC: divide by 2^presc.
     std::uint32_t arr   = 0; ///< ARR; 0 when out of reach.
   };
+
   constexpr auto divider(std::uint32_t clk, std::uint32_t hz) -> div {
     if (hz == 0 or hz > clk) {
       return {};
@@ -36,7 +37,9 @@ namespace lptim_detail {
     }
     return {};
   }
-  static_assert(divider(16'000'000, 1'000).arr == 15'999 and divider(16'000'000, 100).presc == 2);
+
+  static_assert(divider(16'000'000, 1000).arr == 15999 and
+                divider(16'000'000, 100).presc == 2);
 } // namespace lptim_detail
 
 /// LPTIM: a hal::periodic_timer.
@@ -48,7 +51,8 @@ struct lptim_periodic_v1 {
   static constexpr auto          div = lptim_detail::divider(clk, hz<Rate>);
   static_assert(div.arr != 0, "hal: periodic rate out of the LPTIM's reach");
   /// CR: ENABLE 0, CNTSTRT 2. ISR/ICR: ARRM 1, ARROK 4.
-  static constexpr std::uint32_t enable = 1U << 0, cntstrt = 1U << 2, arrm = 1U << 1, arrok = 1U << 4;
+  static constexpr std::uint32_t enable = 1U << 0, cntstrt = 1U << 2,
+                                 arrm = 1U << 1, arrok = 1U << 4;
   /// ISR/ICR, or their output-compare views (H5, H7, N6, U0, U5, WBA).
   template <stdx::ct_string R>
   static constexpr auto view = [] {
@@ -79,7 +83,9 @@ struct lptim_periodic_v1 {
   }
 
   /// The counter stopped.
-  static void stop() { detail::set_reg<"lptim", "cr">(G, 0); }
+  static void stop() {
+    detail::set_reg<"lptim", "cr">(G, 0);
+  }
 
   /// Until the next ARR match.
   /// @return nothing, or Error::timeout.

@@ -12,18 +12,23 @@ using boost::ut::operator""_test;
 namespace hal = erworks::hal;
 
 namespace {
-constexpr auto at = hal::detail::chip_at;
+constexpr auto                 at = hal::detail::chip_at;
 // From the lowest address used to past the highest.
-constexpr std::uintptr_t lo = std::min(at.uid, at.flash_size);
+constexpr std::uintptr_t       lo = std::min(at.uid, at.flash_size);
 std::array<std::uint8_t, 0x40> rom{};
+
 struct fake_rom {
-  static auto at(std::uintptr_t a) -> void const * { return rom.data() + (a - lo); }
+  static auto at(std::uintptr_t a) -> void const * {
+    return rom.data() + (a - lo);
+  }
 };
+
 using chip = hal::chip<fake_rom>;
 } // namespace
 
 static_assert(hal::chip_info<chip>);
-static_assert(at.system_memory != 0 and at.uid - lo + 12 <= 0x40 and at.flash_size - lo + 2 <= 0x40);
+static_assert(at.system_memory != 0 and at.uid - lo + 12 <= 0x40 and
+              at.flash_size - lo + 2 <= 0x40);
 
 auto main() -> int {
   "uid and flash size from their addresses"_test = [] {

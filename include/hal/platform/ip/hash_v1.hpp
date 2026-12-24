@@ -41,14 +41,17 @@ struct hash_v1 {
     if constexpr (detail::has_field<"hash", "cr", "algo0", G>) {
       return 1U << 18 | 1U << 7;
     } else if constexpr (detail::has_field<"hash", "cr", "algo", G>) {
-      return detail::field_mask<"hash", "cr", "algo", G> == 1U << 7 ? 0U : 3U << 17;
+      return detail::field_mask<"hash", "cr", "algo", G> == 1U << 7 ? 0U
+                                                                    : 3U << 17;
     } else {
       return 0U;
     }
   }();
-  static_assert(algo != 0, "hal: this HASH has no SHA-256 (F2: MD5, SHA-1 only)");
+  static_assert(algo != 0,
+                "hal: this HASH has no SHA-256 (F2: MD5, SHA-1 only)");
 
-  static constexpr std::uint32_t init_bit = 1U << 2, bytes = 2U << 4, dcal = 1U << 8;
+  static constexpr std::uint32_t init_bit = 1U << 2, bytes = 2U << 4,
+                                 dcal  = 1U << 8;
   static constexpr std::uint32_t dinis = 1U, dcis = 1U << 1, busy = 1U << 3;
 
   /// A new digest.
@@ -87,7 +90,10 @@ struct hash_v1 {
       }
     }
     set<"str">(nblw | dcal);
-    if (auto r = detail::poll([] -> result<bool> { return (get<"sr">() & dcis) != 0; }); !r) {
+    if (auto r = detail::poll([] -> result<bool> {
+          return (get<"sr">() & dcis) != 0;
+        });
+        !r) {
       return std::unexpected(r.error());
     }
     std::array<std::byte, 32> d{};
@@ -98,9 +104,10 @@ struct hash_v1 {
   }
 
 private:
-  static inline std::uint32_t pending = 0; ///< Bytes not yet a word, little-endian.
-  static inline unsigned      count   = 0; ///< How many.
-  static inline std::uint32_t words   = 0; ///< Words written since begin().
+  static inline std::uint32_t pending =
+    0; ///< Bytes not yet a word, little-endian.
+  static inline unsigned      count = 0; ///< How many.
+  static inline std::uint32_t words = 0; ///< Words written since begin().
 
   static auto put(std::uint32_t w) -> result<> {
     if (words % 16 == 0) {
@@ -117,7 +124,8 @@ private:
     return {};
   }
 
-  static void store(std::array<std::byte, 32> &d, std::size_t i, std::uint32_t w) {
+  static void
+    store(std::array<std::byte, 32> &d, std::size_t i, std::uint32_t w) {
     for (std::size_t k = 0; k < 4; ++k) {
       d[4 * i + k] = static_cast<std::byte>(w >> (24 - 8 * k));
     }
@@ -127,6 +135,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"hash", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"hash", R>(G);

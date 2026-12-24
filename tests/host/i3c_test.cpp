@@ -36,7 +36,8 @@ struct model {
   std::deque<std::uint32_t>  queued;
   std::vector<std::uint32_t> crs, written;
   int                        tx_left = 0, rx_left = 0, targets = 0, id = 0;
-  bool active = false, end = false, fcf = false, err = false, daa = false, want_da = false, ibi = false;
+  bool active = false, end = false, fcf = false, err = false, daa = false,
+       want_da = false, ibi = false;
   std::uint32_t ser = 0, next_byte = 0xA0;
 
   void finish() {
@@ -47,15 +48,16 @@ struct model {
       start();
     }
   }
+
   void start() {
     auto const w = queued.front();
     queued.pop_front();
-    active               = true;
-    end                  = (w >> 31) != 0;
-    auto const type      = w >> 27 & 0xFU;
-    auto const n         = static_cast<int>(w & 0xFFFFU);
-    auto const target    = w >> 17 & 0x7FU;
-    bool const read      = (w >> 16 & 1U) != 0;
+    active            = true;
+    end               = (w >> 31) != 0;
+    auto const type   = w >> 27 & 0xFU;
+    auto const n      = static_cast<int>(w & 0xFFFFU);
+    auto const target = w >> 17 & 0x7FU;
+    bool const read   = (w >> 16 & 1U) != 0;
     if (type == 6 and (w >> 16 & 0xFFU) == 0x07) { // ENTDAA
       daa = true;
       if (targets == 0) {
@@ -74,13 +76,15 @@ struct model {
       finish();
     }
   }
+
   auto evr() const -> std::uint32_t {
     bool const tx = tx_left > 0 or want_da;
     bool const rx = rx_left > 0 or (daa and targets > 0 and id < 8);
-    return 1U << 2 | (tx ? 1U << 4 : 0U) | (rx ? 1U << 5 : 0U) | (fcf ? 1U << 9 : 0U) | (err ? 1U << 11 : 0U) |
-           (ibi ? 1U << 15 : 0U);
+    return 1U << 2 | (tx ? 1U << 4 : 0U) | (rx ? 1U << 5 : 0U) |
+           (fcf ? 1U << 9 : 0U) | (err ? 1U << 11 : 0U) | (ibi ? 1U << 15 : 0U);
   }
 };
+
 model sim;
 
 // The mock reads a register before its load hook runs: keep these current.
@@ -92,7 +96,7 @@ void sync_regs() {
 
 void attach() {
   mock::reset();
-  sim = model{};
+  sim                          = model{};
   mock::on_store[addr<"cr">()] = [](std::uint32_t &v) {
     sim.crs.push_back(v);
     sim.queued.push_back(v);
@@ -153,7 +157,9 @@ auto main() -> int {
   "init: timings from the kernel clock, own address, controller on"_test = [] {
     attach();
     expect(mock::regs[addr<"timingr0">()] == bus::timingr0);
-    expect((bus::timingr0 & 0xFFU) == bus::pp and (bus::pp + 1) * 1e9 / bus::kernel >= 40.0); // SCL push-pull high and low
+    expect((bus::timingr0 & 0xFFU) == bus::pp and
+           (bus::pp + 1) * 1e9 / bus::kernel >=
+             40.0); // SCL push-pull high and low
     expect(mock::regs[addr<"timingr1">()] == bus::timingr1);
     expect(mock::regs[addr<"devr0">()] == (0x08U << 1 | 1U));
     expect(mock::regs[addr<"cfgr">()] == 3U); // CRINIT, EN
@@ -163,13 +169,14 @@ auto main() -> int {
     attach();
     auto const tx = bytes({1, 2, 3});
     expect(bus::transfer(0x09, tx, {}, 10 * ms).has_value());
-    expect(sim.crs == std::vector<std::uint32_t>{0x9012'0003U}); // MEND, private, 0x09 write, 3
+    expect(sim.crs == std::vector<std::uint32_t>{
+                        0x9012'0003U}); // MEND, private, 0x09 write, 3
     expect(sim.written == std::vector<std::uint32_t>{1, 2, 3});
   };
 
   "transfer: write then read, a repeated start between"_test = [] {
     attach();
-    auto const             tx = bytes({0x10});
+    auto const               tx = bytes({0x10});
     std::array<std::byte, 2> rx{};
     expect(bus::transfer(0x09, tx, rx, 10 * ms).has_value());
     expect(sim.crs == std::vector<std::uint32_t>{0x1012'0001U, 0x9013'0002U});
@@ -180,14 +187,16 @@ auto main() -> int {
     attach();
     auto const r = bus::transfer(0x55, bytes({1}), {}, 10 * ms);
     expect(not r and r.error() == hal::Error::nack);
-    expect((mock::regs[addr<"cfgr">()] & (1U << 21 | 1U << 13 | 1U << 9)) == (1U << 21 | 1U << 13 | 1U << 9));
+    expect((mock::regs[addr<"cfgr">()] & (1U << 21 | 1U << 13 | 1U << 9)) ==
+           (1U << 21 | 1U << 13 | 1U << 9));
   };
 
   "ccc: broadcast writes its data, direct GET reads"_test = [] {
     attach();
     auto b = bytes({0x0B});
     expect(bus::ccc(0x00, 0x7E, b, 10 * ms).has_value()); // ENEC
-    expect(sim.crs == std::vector<std::uint32_t>{0xB000'0001U} and sim.written == std::vector<std::uint32_t>{0x0B});
+    expect(sim.crs == std::vector<std::uint32_t>{0xB000'0001U} and
+           sim.written == std::vector<std::uint32_t>{0x0B});
 
     attach();
     std::array<std::byte, 6> pid{};
@@ -198,7 +207,7 @@ auto main() -> int {
 
   "assign: ENTDAA hands out 0x09, 0x0A; IBIs acknowledged from both"_test = [] {
     attach();
-    sim.targets    = 2;
+    sim.targets = 2;
     sync_regs();
     auto const n = bus::assign(10 * ms);
     expect(n.has_value() and *n == 2);
@@ -214,10 +223,10 @@ auto main() -> int {
 
   "ibi: the raising target's address; timeout without one"_test = [] {
     attach();
-    sim.ibi                         = true;
+    sim.ibi = true;
     sync_regs();
-    mock::regs[addr<"rmr">()]     = 0x0AU << 17;
-    auto const who                = bus::ibi(10 * ms);
+    mock::regs[addr<"rmr">()] = 0x0AU << 17;
+    auto const who            = bus::ibi(10 * ms);
     expect(who.has_value() and *who == 0x0A);
     expect(not sim.ibi);
     auto const late = bus::ibi(5 * ms);

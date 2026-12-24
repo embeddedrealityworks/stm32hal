@@ -21,7 +21,8 @@ namespace erworks::hal {
 
 /// The CEC IP for G.
 template <auto G>
-using select_cec = std::conditional_t<detail::has_reg<"cec", "csr", G>, ip::cec_f1<G>, ip::cec_v1<G>>;
+using select_cec = std::
+  conditional_t<detail::has_reg<"cec", "csr", G>, ip::cec_f1<G>, ip::cec_v1<G>>;
 
 /// HDMI-CEC.
 /// @tparam G the instance (`mcu::cec`, F4/G0 `mcu::hdmi_cec`).

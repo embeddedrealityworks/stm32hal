@@ -1,6 +1,6 @@
-// Page flash (C0, G0, G4, L4, L5, U0, U5, WB, WL; 128-bit on U5) on mock registers; the
-// flash itself is a RAM buffer. SR is write-1-to-clear: the test keeps its
-// state and injects a fault when an operation starts.
+// Page flash (C0, G0, G4, L4, L5, U0, U5, WB, WL; 128-bit on U5) on mock
+// registers; the flash itself is a RAM buffer. SR is write-1-to-clear: the test
+// keeps its state and injects a fault when an operation starts.
 #include <hal/platform/flash.hpp>
 
 #include "run.hpp"
@@ -25,8 +25,11 @@ using namespace hal::units;
 
 namespace {
 alignas(8) std::array<std::byte, 64 * 1024> buf{};
+
 struct ram {
-  static auto base() -> std::uintptr_t { return reinterpret_cast<std::uintptr_t>(buf.data()); }
+  static auto base() -> std::uintptr_t {
+    return reinterpret_cast<std::uintptr_t>(buf.data());
+  }
 };
 
 // Each host-test part: its flash size and what the driver should make of it.
@@ -35,14 +38,19 @@ struct geometry {
   std::uint32_t    kb, page;
   bool             dual;
   unsigned         bker_bit;
-  bool             continuous; // bank 2's pages numbered on from bank 1 (G0)
+  bool             continuous;  // bank 2's pages numbered on from bank 1 (G0)
   std::uint32_t    program = 8; // bytes a programming step writes
 };
+
 constexpr std::array parts{
-  geometry{"g474", 512, 2048, true, 11, false},  geometry{"l476", 1024, 2048, true, 11, false},
-  geometry{"g0b1", 512, 2048, true, 13, true},   geometry{"wb55", 1024, 4096, false, 11, false},
-  geometry{"c071", 128, 2048, false, 11, false}, geometry{"u083", 256, 2048, false, 11, false},
-  geometry{"l562", 512, 2048, true, 11, false},  geometry{"u585", 2048, 8192, true, 11, false, 16},
+  geometry{"g474", 512, 2048, true, 11, false},
+  geometry{"l476", 1024, 2048, true, 11, false},
+  geometry{"g0b1", 512, 2048, true, 13, true},
+  geometry{"wb55", 1024, 4096, false, 11, false},
+  geometry{"c071", 128, 2048, false, 11, false},
+  geometry{"u083", 256, 2048, false, 11, false},
+  geometry{"l562", 512, 2048, true, 11, false},
+  geometry{"u585", 2048, 8192, true, 11, false, 16},
 };
 constexpr auto part = [] {
   for (auto const &p : parts) {
@@ -53,10 +61,10 @@ constexpr auto part = [] {
   throw "flash_v2_test: add this part to parts";
 }();
 
-constexpr auto fl     = mcu::flash;
-constexpr auto kb     = part.kb;
-using flash           = hal::flash<fl, kb, ram>;
-using dw              = hal::ip::flash_dwords<fl, kb, ram>;
+constexpr auto fl = mcu::flash;
+constexpr auto kb = part.kb;
+using flash       = hal::flash<fl, kb, ram>;
+using dw          = hal::ip::flash_dwords<fl, kb, ram>;
 static_assert(std::is_base_of_v<dw, flash>);
 static_assert(hal::flash_memory<flash>);
 
@@ -64,6 +72,7 @@ template <stdx::ct_string R>
 auto addr() {
   return d::clk::reg_address<decltype(fl), "flash", R>;
 }
+
 auto stores(std::uintptr_t a) {
   std::vector<std::uint32_t> v;
   for (auto const &x : mock::log) {
@@ -75,24 +84,30 @@ auto stores(std::uintptr_t a) {
 }
 
 std::uint32_t sr_now = 0, fault = 0;
+
 void fresh(std::uint32_t initial_sr = 0) {
   mock::reset();
   buf.fill(std::byte{0xFF});
-  sr_now                       = initial_sr;
-  fault                    = 0;
-  mock::regs[addr<dw::cr>()] = dw::lock;
-  mock::regs[addr<dw::sr>()] = sr_now;
-  mock::on_store[addr<dw::sr>()] = [](std::uint32_t &v) { v = sr_now &= ~v; };
+  sr_now                         = initial_sr;
+  fault                          = 0;
+  mock::regs[addr<dw::cr>()]     = dw::lock;
+  mock::regs[addr<dw::sr>()]     = sr_now;
+  mock::on_store[addr<dw::sr>()] = [](std::uint32_t &v) {
+    v = sr_now &= ~v;
+  };
   mock::on_store[addr<dw::cr>()] = [](std::uint32_t &v) {
     if ((v & (dw::strt | dw::pg)) != 0) {
-      sr_now |= fault;
-      mock::regs[addr<dw::sr>()] = sr_now;
+      sr_now                     |= fault;
+      mock::regs[addr<dw::sr>()]  = sr_now;
     }
   };
 }
+
 // Each look at SR takes a second: the driver waits without letting go.
 void time_passes() {
-  mock::on_load[addr<dw::sr>()] = [](std::uint32_t &) { hal::detail::ms_ticks = hal::detail::ms_ticks + 1000; };
+  mock::on_load[addr<dw::sr>()] = [](std::uint32_t &) {
+    hal::detail::ms_ticks = hal::detail::ms_ticks + 1000;
+  };
 }
 } // namespace
 
@@ -113,9 +128,11 @@ auto main() -> int {
   "erase: unlock, PER and PNB, then STRT, then lock"_test = [] {
     fresh();
     expect(wait_for(flash::erase(2 * part.page + 4), 100 * ms).has_value());
-    expect(stores(addr<hal::ip::flash_detail::reg<fl, "keyr">>()) == std::vector<std::uint32_t>{0x4567'0123U, 0xCDEF'89ABU});
+    expect(stores(addr<hal::ip::flash_detail::reg<fl, "keyr">>()) ==
+           std::vector<std::uint32_t>{0x4567'0123U, 0xCDEF'89ABU});
     auto const cr = dw::per | 2U << 3;
-    expect(stores(addr<dw::cr>()) == std::vector<std::uint32_t>{cr, cr | dw::strt, dw::lock});
+    expect(stores(addr<dw::cr>()) ==
+           std::vector<std::uint32_t>{cr, cr | dw::strt, dw::lock});
   };
 
   "a leftover PGSERR is cleared before the operation"_test = [] {
@@ -133,8 +150,11 @@ auto main() -> int {
     expect(dw::program_size == part.program);
     expect(wait_for(flash::program(16, in), 100 * ms).has_value());
     expect(std::memcmp(buf.data() + 16, in.data(), 32) == 0);
-    expect(stores(addr<dw::cr>()) == std::vector<std::uint32_t>{dw::pg, dw::lock});
-    expect(not wait_for(flash::program(dw::program_size / 2, std::span{in}.first(dw::program_size)), 100 * ms));
+    expect(stores(addr<dw::cr>()) ==
+           std::vector<std::uint32_t>{dw::pg, dw::lock});
+    expect(not wait_for(flash::program(dw::program_size / 2,
+                                       std::span{in}.first(dw::program_size)),
+                        100 * ms));
     std::array<std::byte, 32> back{};
     expect(wait_for(flash::read(16, back), 0 * ms).has_value() and back == in);
   };
@@ -142,26 +162,31 @@ auto main() -> int {
   "misaligned or past the end: denied, nothing touched"_test = [] {
     fresh();
     std::array<std::byte, 8> in{};
-    expect(wait_for(flash::program(4, in), 100 * ms).error() == hal::Error::denied);
-    expect(wait_for(flash::program(kb * 1024, in), 100 * ms).error() == hal::Error::denied);
-    expect(wait_for(flash::erase(kb * 1024), 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::program(4, in), 100 * ms).error() ==
+           hal::Error::denied);
+    expect(wait_for(flash::program(kb * 1024, in), 100 * ms).error() ==
+           hal::Error::denied);
+    expect(wait_for(flash::erase(kb * 1024), 100 * ms).error() ==
+           hal::Error::denied);
     expect(stores(addr<dw::cr>()).empty());
   };
 
-  "write protection: denied; not erased (PROGERR): bus; flags cleared, locked"_test = [] {
-    fresh();
-    fault = dw::wrperr;
-    expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::denied);
-    expect(sr_now == 0U and stores(addr<dw::cr>()).back() == dw::lock);
-    fresh();
-    fault = 1U << 7; // PGSERR
-    expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::bus);
-    fresh();
-    fault = dw::progerr;
-    std::array<std::byte, dw::program_size> in{};
-    expect(wait_for(flash::program(0, in), 100 * ms).error() == hal::Error::bus);
-    expect(sr_now == 0U);
-  };
+  "write protection: denied; not erased (PROGERR): bus; flags cleared, locked"_test =
+    [] {
+      fresh();
+      fault = dw::wrperr;
+      expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::denied);
+      expect(sr_now == 0U and stores(addr<dw::cr>()).back() == dw::lock);
+      fresh();
+      fault = 1U << 7; // PGSERR
+      expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::bus);
+      fresh();
+      fault = dw::progerr;
+      std::array<std::byte, dw::program_size> in{};
+      expect(wait_for(flash::program(0, in), 100 * ms).error() ==
+             hal::Error::bus);
+      expect(sr_now == 0U);
+    };
 
   "busy past the timeout: timeout"_test = [] {
     fresh(dw::bsy);

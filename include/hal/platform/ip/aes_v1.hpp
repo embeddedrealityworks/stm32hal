@@ -44,8 +44,10 @@ namespace erworks::hal::ip {
 namespace aes_detail {
   /// Bytes b[i..i+3] as a big-endian word.
   inline auto be(std::span<std::byte const> b, std::size_t i) -> std::uint32_t {
-    return std::to_integer<std::uint32_t>(b[i]) << 24 | std::to_integer<std::uint32_t>(b[i + 1]) << 16 |
-           std::to_integer<std::uint32_t>(b[i + 2]) << 8 | std::to_integer<std::uint32_t>(b[i + 3]);
+    return std::to_integer<std::uint32_t>(b[i]) << 24 |
+           std::to_integer<std::uint32_t>(b[i + 1]) << 16 |
+           std::to_integer<std::uint32_t>(b[i + 2]) << 8 |
+           std::to_integer<std::uint32_t>(b[i + 3]);
   }
 } // namespace aes_detail
 
@@ -53,25 +55,31 @@ namespace aes_detail {
 /// @tparam G the instance (`mcu::aes`, `aes1`, `aes2`, `saes`, F7's `cryp`).
 template <auto G>
 struct aes_v1 {
-  static_assert(detail::has_field<"aes", "cr", "mode", G>, "hal: not an AES (TinyAES layout)");
+  static_assert(detail::has_field<"aes", "cr", "mode", G>,
+                "hal: not an AES (TinyAES layout)");
 
   static constexpr bool saes   = std::string_view{decltype(G)::name} == "saes";
   static constexpr bool key256 = detail::has_reg<"aes", "keyr4", G>;
   static constexpr bool icr    = detail::has_reg<"aes", "icr", G>;
   static constexpr bool isr    = detail::has_reg<"aes", "isr", G>;
 
-  static constexpr std::uint32_t en = 1U, datatype_bytes = 2U << 1, ccfc = 1U << 7, keysize = 1U << 18;
+  static constexpr std::uint32_t en = 1U, datatype_bytes = 2U << 1,
+                                 ccfc = 1U << 7, keysize = 1U << 18;
   static constexpr std::uint32_t ccf = 1U, errs = 3U << 1, busy = 1U << 3;
 
   /// The key, 16 or 32 bytes (32 where KEYR4 exists).
-  /// @return Error::denied for another size; Error::timeout when SAES stays busy (RNG not running).
+  /// @return Error::denied for another size; Error::timeout when SAES stays
+  /// busy (RNG not running).
   static auto key(std::span<std::byte const> k, milliseconds) -> result<> {
     if (k.size() != 16 and not(key256 and k.size() == 32)) {
       return std::unexpected(Error::denied);
     }
     enable_clock<G>();
     if constexpr (saes) {
-      if (auto r = detail::poll([] -> result<bool> { return (get<"sr">() & busy) == 0; }); !r) {
+      if (auto r = detail::poll([] -> result<bool> {
+            return (get<"sr">() & busy) == 0;
+          });
+          !r) {
         return r;
       }
     }
@@ -83,16 +91,24 @@ struct aes_v1 {
   }
 
   /// in through the cipher into out (out at least as long).
-  /// @return Error::denied without a key, for a short out, or ECB/CBC not in 16-byte blocks;
-  /// Error::bus on a read or write error; Error::timeout.
-  static auto run(aes_mode m, bool encrypt, std::span<std::byte const, 16> iv, std::span<std::byte const> in,
-                  std::span<std::byte> out, milliseconds) -> result<> {
-    if (words == 0 or out.size() < in.size() or (m != aes_mode::ctr and in.size() % 16 != 0)) {
+  /// @return Error::denied without a key, for a short out, or ECB/CBC not in
+  /// 16-byte blocks; Error::bus on a read or write error; Error::timeout.
+  static auto run(aes_mode                       m,
+                  bool                           encrypt,
+                  std::span<std::byte const, 16> iv,
+                  std::span<std::byte const>     in,
+                  std::span<std::byte>           out,
+                  milliseconds) -> result<> {
+    if (words == 0 or out.size() < in.size() or
+        (m != aes_mode::ctr and in.size() % 16 != 0)) {
       return std::unexpected(Error::denied);
     }
-    std::uint32_t const chmod = m == aes_mode::ecb ? 0U : m == aes_mode::cbc ? 1U : 2U;
-    std::uint32_t const base  = (words == 8 ? keysize : 0U) | chmod << 5 | datatype_bytes;
-    bool const derive         = not encrypt and m != aes_mode::ctr;
+    std::uint32_t const chmod = m == aes_mode::ecb   ? 0U
+                                : m == aes_mode::cbc ? 1U
+                                                     : 2U;
+    std::uint32_t const base =
+      (words == 8 ? keysize : 0U) | chmod << 5 | datatype_bytes;
+    bool const derive = not encrypt and m != aes_mode::ctr;
     set<"cr">(base);
     write_key();
     if (derive) {
@@ -135,10 +151,14 @@ private:
   static inline std::array<std::uint32_t, 8> kw{};
   static inline unsigned                     words = 0;
 
-  /// KEYRn ascending (SAES wants KEYR0 first); KEYR3 or KEYR7 holds the key's first word.
+  /// KEYRn ascending (SAES wants KEYR0 first); KEYR3 or KEYR7 holds the key's
+  /// first word.
   static void write_key() {
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-      ((I < words ? set<stdx::ct_string{"keyr"} + detail::num<I>>(kw[words - 1 - I]) : void()), ...);
+      ((I < words
+          ? set<stdx::ct_string{"keyr"} + detail::num<I>>(kw[words - 1 - I])
+          : void()),
+       ...);
     }(std::make_index_sequence<key256 ? 8 : 4>{});
   }
 
@@ -168,6 +188,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"aes", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"aes", R>(G);

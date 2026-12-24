@@ -24,20 +24,25 @@ static_assert(hal::onewire_bus<ow>);
 
 template <stdx::ct_string R>
 auto reg() -> std::uint32_t & {
-  return mock::regs[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart", R>];
+  return mock::regs[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart",
+                                        R>];
 }
+
 template <stdx::ct_string R>
 void hook(auto f) {
-  mock::on_store[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart", R>] = f;
+  mock::on_store[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart",
+                                     R>] = f;
 }
 
 constexpr std::uint32_t rxne = 1U << 5, tc = 1U << 6, txe = 1U << 7;
-std::deque<std::uint8_t>  line;  // what the line carries for the next sends; else the echo
-std::vector<std::uint8_t> sent;
+std::deque<std::uint8_t>
+  line; // what the line carries for the next sends; else the echo
+std::vector<std::uint8_t>  sent;
 std::vector<std::uint32_t> brr_at_send;
 std::uint32_t              extra = 0; // status bits besides RXNE, as received
 
-// The status and data registers by layout, dependent so the other names are never looked up.
+// The status and data registers by layout, dependent so the other names are
+// never looked up.
 template <typename P>
 void play() {
   mock::reset();
@@ -56,7 +61,8 @@ void play() {
       reg<"rdr">() = heard;
       reg<"isr">() = txe | tc | rxne | extra;
     } else {
-      reg<"dr">() = heard; // the mock keeps the stored value: replace it with what was heard
+      reg<"dr">() = heard; // the mock keeps the stored value: replace it with
+                           // what was heard
       reg<"sr">() = txe | tc | rxne | extra;
     }
   };
@@ -69,23 +75,29 @@ void play() {
     hook<"dr">(on_send);
   }
 }
+
 // Reading the data register clears RXNE (and the errors) as on the chip.
 template <typename P, auto G = mcu::HOST_INSTANCE>
 void reads_clear() {
   if constexpr (P::isr) {
-    mock::on_load[d::clk::reg_address<decltype(G), "usart", "rdr">] = [](std::uint32_t &) {
-      reg<"isr">() &= ~(rxne | 0xFU);
-    };
+    mock::on_load[d::clk::reg_address<decltype(G), "usart", "rdr">] =
+      [](std::uint32_t &) {
+        reg<"isr">() &= ~(rxne | 0xFU);
+      };
   } else {
-    mock::on_load[d::clk::reg_address<decltype(G), "usart", "dr">] = [](std::uint32_t &) {
-      reg<"sr">() &= ~(rxne | 0xFU);
-    };
+    mock::on_load[d::clk::reg_address<decltype(G), "usart", "dr">] =
+      [](std::uint32_t &) {
+        reg<"sr">() &= ~(rxne | 0xFU);
+      };
   }
 }
+
 // Each status read takes a millisecond, so deadlines pass.
 template <typename P, auto G = mcu::HOST_INSTANCE>
 void time_passes() {
-  auto tick = [](std::uint32_t &) { d::ms_ticks = d::ms_ticks + 1; };
+  auto tick = [](std::uint32_t &) {
+    d::ms_ticks = d::ms_ticks + 1;
+  };
   if constexpr (P::isr) {
     mock::on_load[d::clk::reg_address<decltype(G), "usart", "isr">] = tick;
   } else {
@@ -119,7 +131,8 @@ auto main() -> int {
     reads_clear<P>();
     line.clear();
     ow{}.write_byte(0xCC);
-    expect(sent == std::vector<std::uint8_t>{0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF});
+    expect(sent ==
+           std::vector<std::uint8_t>{0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF});
     sent.clear();
     line = {0xFF, 0xFE, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF}; // 0b11101101
     expect(ow{}.read_byte() == 0xED);

@@ -22,12 +22,17 @@ std::uint32_t volatile ms_ticks{};
 } // namespace erworks::hal::detail
 
 namespace {
-using spi_t = hal::spi_controller<mcu::spi1, {.max_speed = 4 * MHz, .mode = hal::SpiMode::mode3}>;
-using lsb_t = hal::spi_controller<mcu::spi1, {.bit_order = hal::BitOrder::lsb_first}>;
+using spi_t =
+  hal::spi_controller<mcu::spi1,
+                      {.max_speed = 4 * MHz, .mode = hal::SpiMode::mode3}>;
+using lsb_t =
+  hal::spi_controller<mcu::spi1, {.bit_order = hal::BitOrder::lsb_first}>;
 constexpr spi_t                   bus{};
 constexpr hal::pin<mcu::gpiob, 6> chip_select{};
 
-auto addr(auto reg) { return mock::address(mcu::spi1, reg); }
+auto addr(auto reg) {
+  return mock::address(mcu::spi1, reg);
+}
 
 // Stores to DR, and chip select changes as 'L'/'H', in order.
 auto trace() {
@@ -50,7 +55,8 @@ auto main() -> int {
     spi_t::init();
     auto const cr1 = mock::regs[addr("cr1"_r)];
     auto const br  = (cr1 >> 3U) & 7U;
-    expect((spi_t::clk >> (br + 1)) <= 4'000'000U and (br == 0 or (spi_t::clk >> br) > 4'000'000U));
+    expect((spi_t::clk >> (br + 1)) <= 4'000'000U and
+           (br == 0 or (spi_t::clk >> br) > 4'000'000U));
     expect((cr1 & 0x3C7U) == 0x347U); // SSM SSI SPE MSTR CPOL CPHA, MSB first
     lsb_t::init();
     expect((mock::regs[addr("cr1"_r)] & 0x80U) != 0U); // LSBFIRST
@@ -60,11 +66,21 @@ auto main() -> int {
     mock::reset();
     auto &sr                     = mock::regs[addr("sr"_r)];
     sr                           = 2; // TXE; BSY clear
-    mock::on_store[addr("dr"_r)] = [&sr](std::uint32_t &) { sr |= 1U; };
-    mock::on_load[addr("dr"_r)]  = [&sr](std::uint32_t &) { sr &= ~1U; };
+    mock::on_store[addr("dr"_r)] = [&sr](std::uint32_t &) {
+      sr |= 1U;
+    };
+    mock::on_load[addr("dr"_r)] = [&sr](std::uint32_t &) {
+      sr &= ~1U;
+    };
     std::array const tx{std::byte{0xD0}, std::byte{0x01}};
-    expect(run(hal::with_chip_select(chip_select, bus.write(tx)), [&] { return (sr & 1U) != 0; },
-               [] { spi_t::on_rxne_irq(); })
+    expect(run(
+             hal::with_chip_select(chip_select, bus.write(tx)),
+             [&] {
+               return (sr & 1U) != 0;
+             },
+             [] {
+               spi_t::on_rxne_irq();
+             })
              .ok());
     expect(trace() == std::vector<std::uint32_t>{'L', 0xD0, 0x01, 'H'});
   };

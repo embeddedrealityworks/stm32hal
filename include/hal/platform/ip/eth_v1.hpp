@@ -41,11 +41,14 @@ namespace eth_detail {
     enable_clock<G>();
     constexpr auto reg = detail::enable_reg<detail::enable_of<G>.reg>;
     if constexpr (detail::has_field<"rcc", reg, "ethmactxen", mcu::rcc>) {
-      detail::set<"rcc", reg>(mcu::rcc, detail::value<"ethmactxen">{1}, detail::value<"ethmacrxen">{1});
+      detail::set<"rcc", reg>(mcu::rcc, detail::value<"ethmactxen">{1},
+                              detail::value<"ethmacrxen">{1});
     } else if constexpr (detail::has_field<"rcc", reg, "eth1txen", mcu::rcc>) {
-      detail::set<"rcc", reg>(mcu::rcc, detail::value<"eth1txen">{1}, detail::value<"eth1rxen">{1});
+      detail::set<"rcc", reg>(mcu::rcc, detail::value<"eth1txen">{1},
+                              detail::value<"eth1rxen">{1});
     } else {
-      detail::set<"rcc", reg>(mcu::rcc, detail::value<"ethtxen">{1}, detail::value<"ethrxen">{1});
+      detail::set<"rcc", reg>(mcu::rcc, detail::value<"ethtxen">{1},
+                              detail::value<"ethrxen">{1});
     }
   }
 
@@ -77,6 +80,7 @@ namespace eth_detail {
   struct mode {
     bool fast = false, full = false;
   };
+
   constexpr auto agreed(std::uint16_t ours, std::uint16_t theirs) -> mode {
     auto const both = static_cast<std::uint16_t>(ours & theirs);
     if ((both & 1U << 8) != 0) {
@@ -112,7 +116,8 @@ namespace eth_detail {
           return std::unexpected(Error::timeout);
         }
       }
-      return M::write(Phy, bmcr, 1U << 12 | 1U << 9, t); // autonegotiate, restart
+      return M::write(Phy, bmcr, 1U << 12 | 1U << 9,
+                      t); // autonegotiate, restart
     }
 
     /// BMSR's link bit (latched low: the second read is now); on a new
@@ -121,7 +126,8 @@ namespace eth_detail {
       constexpr milliseconds t = 10 * mp_units::si::milli<mp_units::si::second>;
       static_cast<void>(M::read(Phy, bmsr, t));
       auto const s   = M::read(Phy, bmsr, t);
-      bool const now = s and (*s & 1U << 2) != 0 and (*s & 1U << 5) != 0; // link, autonegotiation done
+      bool const now = s and (*s & 1U << 2) != 0 and
+                       (*s & 1U << 5) != 0; // link, autonegotiation done
       if (now and not up) {
         auto const a = M::read(Phy, anar, t);
         auto const p = M::read(Phy, anlpar, t);
@@ -141,6 +147,7 @@ namespace eth_detail {
     return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p));
   }
 } // namespace eth_detail
+
 /// @endcond
 
 /// ETH MAC with its DMA.
@@ -149,29 +156,43 @@ namespace eth_detail {
 /// @tparam Mem register access (mapped_words on the chip).
 template <auto G, std::uint8_t Phy = 0, typename Mem = mapped_words>
 struct eth_v1 {
-  static constexpr std::uintptr_t regs = detail::reg_address<"eth", "maccr">(G); ///< MACCR.
+  static constexpr std::uintptr_t regs =
+    detail::reg_address<"eth", "maccr">(G); ///< MACCR.
   /// Offsets.
-  static constexpr std::uintptr_t maccr = 0x00, macffr = 0x04, macmiiar = 0x10, macmiidr = 0x14, maca0hr = 0x40,
-                                  maca0lr = 0x44, dmabmr = 0x1000, dmatpdr = 0x1004, dmarpdr = 0x1008,
-                                  dmardlar = 0x100C, dmatdlar = 0x1010, dmasr = 0x1014, dmaomr = 0x1018;
+  static constexpr std::uintptr_t maccr = 0x00, macffr = 0x04, macmiiar = 0x10,
+                                  macmiidr = 0x14, maca0hr = 0x40,
+                                  maca0lr = 0x44, dmabmr = 0x1000,
+                                  dmatpdr = 0x1004, dmarpdr = 0x1008,
+                                  dmardlar = 0x100C, dmatdlar = 0x1010,
+                                  dmasr = 0x1014, dmaomr = 0x1018;
   /// MACCR bits.
-  static constexpr std::uint32_t te = 1U << 3, re = 1U << 2, dm = 1U << 11, fes = 1U << 14;
+  static constexpr std::uint32_t  te = 1U << 3, re = 1U << 2, dm = 1U << 11,
+                                  fes = 1U << 14;
   /// Descriptor bits.
-  static constexpr std::uint32_t own = 1U << 31, tx_ic = 1U << 30, tx_ls = 1U << 29, tx_fs = 1U << 28,
-                                 tx_ter = 1U << 21, rx_es = 1U << 15, rx_fs = 1U << 9, rx_ls = 1U << 8,
-                                 rx_rer = 1U << 15;
+  static constexpr std::uint32_t  own = 1U << 31, tx_ic = 1U << 30,
+                                  tx_ls = 1U << 29, tx_fs = 1U << 28,
+                                  tx_ter = 1U << 21, rx_es = 1U << 15,
+                                  rx_fs = 1U << 9, rx_ls = 1U << 8,
+                                  rx_rer = 1U << 15;
 
   /// Normal descriptors: status, sizes, buffer, next.
   using descriptor = std::array<std::uint32_t volatile, 4>;
-  alignas(32) static inline std::array<descriptor, eth_detail::rx_count> rx_ring{};
-  alignas(32) static inline std::array<descriptor, eth_detail::tx_count> tx_ring{};
-  alignas(32) static inline std::array<std::array<std::byte, eth_detail::buffer_bytes>, eth_detail::rx_count> rx_buf{};
-  alignas(32) static inline std::array<std::array<std::byte, eth_detail::buffer_bytes>, eth_detail::tx_count> tx_buf{};
+  alignas(
+    32) static inline std::array<descriptor, eth_detail::rx_count> rx_ring{};
+  alignas(
+    32) static inline std::array<descriptor, eth_detail::tx_count> tx_ring{};
+  alignas(32) static inline std::array<
+    std::array<std::byte, eth_detail::buffer_bytes>,
+    eth_detail::rx_count> rx_buf{};
+  alignas(32) static inline std::array<
+    std::array<std::byte, eth_detail::buffer_bytes>,
+    eth_detail::tx_count> tx_buf{};
   static inline std::size_t rx_next = 0, tx_next = 0;
 
   /// Clocks, DMA reset, the address, the rings, MAC and DMA on; the PHY
   /// reset and set autonegotiating.
-  /// @return Error::timeout (no PHY clock: the DMA reset hangs; no PHY answers).
+  /// @return Error::timeout (no PHY clock: the DMA reset hangs; no PHY
+  /// answers).
   static auto init(mac_address const &a, milliseconds t) -> result<> {
     eth_detail::enable_clocks<G>();
     wr(dmabmr, 1U); // SR
@@ -183,10 +204,12 @@ struct eth_v1 {
     }
     wr(macmiiar, eth_detail::mdc_range(bus_hz<G>) << 2);
     wr(maca0hr, 1U << 31 | std::uint32_t{a[5]} << 8 | a[4]);
-    wr(maca0lr, std::uint32_t{a[3]} << 24 | std::uint32_t{a[2]} << 16 | std::uint32_t{a[1]} << 8 | a[0]);
+    wr(maca0lr, std::uint32_t{a[3]} << 24 | std::uint32_t{a[2]} << 16 |
+                  std::uint32_t{a[1]} << 8 | a[0]);
     wr(macffr, 0); // own address and broadcast
     for (std::size_t i = 0; i < rx_ring.size(); ++i) {
-      rx_ring[i][1] = (i + 1 == rx_ring.size() ? rx_rer : 0U) | eth_detail::buffer_bytes;
+      rx_ring[i][1] =
+        (i + 1 == rx_ring.size() ? rx_rer : 0U) | eth_detail::buffer_bytes;
       rx_ring[i][2] = eth_detail::bus(rx_buf[i].data());
       rx_ring[i][0] = own;
     }
@@ -204,11 +227,14 @@ struct eth_v1 {
   }
 
   /// The PHY reports a link (and the MAC follows its mode).
-  static auto link() -> bool { return phy::link(); }
+  static auto link() -> bool {
+    return phy::link();
+  }
 
   /// One frame (destination address on, no FCS; up to 1536 bytes).
   /// @return Error::overrun (too long), Error::timeout (no free descriptor).
-  static auto send(std::span<std::byte const> frame, milliseconds t) -> result<> {
+  static auto send(std::span<std::byte const> frame, milliseconds t)
+    -> result<> {
     if (frame.size() > eth_detail::buffer_bytes) {
       return std::unexpected(Error::overrun);
     }
@@ -220,8 +246,8 @@ struct eth_v1 {
       }
     }
     std::memcpy(tx_buf[tx_next].data(), frame.data(), frame.size());
-    d[1] = static_cast<std::uint32_t>(frame.size());
-    d[0] = (d[0] & tx_ter) | own | tx_ic | tx_ls | tx_fs;
+    d[1]    = static_cast<std::uint32_t>(frame.size());
+    d[0]    = (d[0] & tx_ter) | own | tx_ic | tx_ls | tx_fs;
     tx_next = (tx_next + 1) % tx_ring.size();
     wr(dmasr, 1U << 2); // TBUS
     wr(dmatpdr, 0);     // poll demand
@@ -229,8 +255,10 @@ struct eth_v1 {
   }
 
   /// The next frame received (without FCS), up to rx.size() of it.
-  /// @return its length; Error::timeout (none), Error::crc (a bad frame, dropped).
-  static auto receive(std::span<std::byte> rx, milliseconds t) -> result<std::size_t> {
+  /// @return its length; Error::timeout (none), Error::crc (a bad frame,
+  /// dropped).
+  static auto receive(std::span<std::byte> rx, milliseconds t)
+    -> result<std::size_t> {
     auto      &d       = rx_ring[rx_next];
     auto const expired = clock{}.deadline(t);
     while ((d[0] & own) != 0) {
@@ -255,31 +283,48 @@ struct eth_v1 {
   }
 
   /// MDIO read.
-  static auto read(std::uint8_t phy_address, std::uint8_t reg, milliseconds t) -> result<std::uint16_t> {
+  static auto read(std::uint8_t phy_address, std::uint8_t reg, milliseconds t)
+    -> result<std::uint16_t> {
     if (auto r = mdio(phy_address, reg, 0, t); not r) {
       return std::unexpected(r.error());
     }
     return static_cast<std::uint16_t>(rd(macmiidr));
   }
+
   /// MDIO write.
-  static auto write(std::uint8_t phy_address, std::uint8_t reg, std::uint16_t v, milliseconds t) -> result<> {
+  static auto write(std::uint8_t  phy_address,
+                    std::uint8_t  reg,
+                    std::uint16_t v,
+                    milliseconds  t) -> result<> {
     wr(macmiidr, v);
     return mdio(phy_address, reg, 1U << 1, t);
   }
 
   /// @cond INTERNAL
   static void set_mode(eth_detail::mode m) {
-    wr(maccr, (rd(maccr) & ~(fes | dm)) | (m.fast ? fes : 0U) | (m.full ? dm : 0U));
+    wr(maccr,
+       (rd(maccr) & ~(fes | dm)) | (m.fast ? fes : 0U) | (m.full ? dm : 0U));
   }
+
   /// @endcond
 
 private:
   using phy = eth_detail::phy<eth_v1, Phy>;
-  static auto rd(std::uintptr_t o) -> std::uint32_t { return Mem::load(regs + o); }
-  static void wr(std::uintptr_t o, std::uint32_t v) { Mem::store(regs + o, v); }
 
-  static auto mdio(std::uint8_t pa, std::uint8_t reg, std::uint32_t mw, milliseconds t) -> result<> {
-    wr(macmiiar, std::uint32_t{pa & 0x1FU} << 11 | std::uint32_t{reg & 0x1FU} << 6 | (rd(macmiiar) & 0x1CU) | mw | 1U);
+  static auto rd(std::uintptr_t o) -> std::uint32_t {
+    return Mem::load(regs + o);
+  }
+
+  static void wr(std::uintptr_t o, std::uint32_t v) {
+    Mem::store(regs + o, v);
+  }
+
+  static auto
+    mdio(std::uint8_t pa, std::uint8_t reg, std::uint32_t mw, milliseconds t)
+      -> result<> {
+    wr(macmiiar, std::uint32_t{pa & 0x1FU} << 11 |
+                   std::uint32_t{reg & 0x1FU} << 6 | (rd(macmiiar) & 0x1CU) |
+                   mw | 1U);
     auto const expired = clock{}.deadline(t);
     while ((rd(macmiiar) & 1U) != 0) { // MB
       if (expired()) {

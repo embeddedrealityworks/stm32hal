@@ -42,8 +42,11 @@ struct pdm_plan {
 /// within 1 to 3.25 MHz (PDM microphones' usual range); Ok(div) says which
 /// dividers the IP can make. A plan with rate_hz 0: none found.
 template <typename Ok>
-constexpr auto pdm_search(std::uint32_t kernel_hz, std::uint32_t rate, std::uint32_t max_div, std::uint32_t max_osr,
-                          Ok ok) -> pdm_plan {
+constexpr auto pdm_search(std::uint32_t kernel_hz,
+                          std::uint32_t rate,
+                          std::uint32_t max_div,
+                          std::uint32_t max_osr,
+                          Ok            ok) -> pdm_plan {
   pdm_plan      best{0, 0, 0, 0};
   std::uint32_t best_err = ~0U;
   for (std::uint32_t div = 1; div <= max_div; ++div) {
@@ -78,51 +81,68 @@ constexpr auto sinc4_shift(std::uint32_t osr) -> std::uint32_t {
 /// @tparam Dma the filter's DMA channel.
 template <auto G, audio_config C, typename Handler, typename Dma>
 struct pdm_stream {
-  static constexpr audio_config settings = C; ///< The port settings (hal::audio_port).
-  using frame_type = audio_frame<C>;          ///< What Handler::consume takes.
+  static constexpr audio_config settings =
+    C;                               ///< The port settings (hal::audio_port).
+  using frame_type = audio_frame<C>; ///< What Handler::consume takes.
 
-  static_assert(stream_sink<Handler, frame_type>,
-                "hal: Handler needs static void consume(std::span<frame_type const>)");
-  static_assert(requires { Dma::irq_name; }, "hal: a PDM input needs a DMA channel (hal::dma)");
-  static_assert(C.channels == 1 and (C.bits == 24 or C.bits == 32),
-                "hal: a PDM input gives 24-bit mono (one microphone, one filter)");
+  static_assert(
+    stream_sink<Handler, frame_type>,
+    "hal: Handler needs static void consume(std::span<frame_type const>)");
+  static_assert(
+    requires { Dma::irq_name; },
+    "hal: a PDM input needs a DMA channel (hal::dma)");
+  static_assert(
+    C.channels == 1 and (C.bits == 24 or C.bits == 32),
+    "hal: a PDM input gives 24-bit mono (one microphone, one filter)");
 
   /// The two halves the DMA fills round.
   alignas(4) static inline std::array<frame_type, 2 * C.frames> buffer{};
   static constexpr auto items = 2 * C.frames; ///< Samples in buffer.
-  static_assert(items <= 0xFFFF, "hal: PDM buffer over 65535 samples (frames too large)");
+  static_assert(items <= 0xFFFF,
+                "hal: PDM buffer over 65535 samples (frames too large)");
 
   static constexpr auto name = decltype(G)::name; ///< The instance name.
 
   /// The DMA interrupt's flow. Unlogged: it runs every half buffer.
-  struct irq_flow : flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_in"},
-                                  flow::log_policies::none> {};
+  struct irq_flow :
+    flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_in"},
+                  flow::log_policies::none> {};
 
-  static constexpr std::size_t irq_priority = 4; ///< Above the mid-range: a late half is overwritten.
+  static constexpr std::size_t irq_priority =
+    4; ///< Above the mid-range: a late half is overwritten.
 
   /// The DMA channel's interrupt, for hal::interrupts.
-  using irq = interrupt::irq<Dma::irq_name, device_irq<Dma::irq_name>, irq_priority, interrupt::no_field_t,
-                             interrupt::policies<>, irq_flow>;
+  using irq = interrupt::irq<Dma::irq_name,
+                             device_irq<Dma::irq_name>,
+                             irq_priority,
+                             interrupt::no_field_t,
+                             interrupt::policies<>,
+                             irq_flow>;
 
   /// What the interrupt does: hand over the half the DMA has just filled.
   static void on_half() {
     if (auto const h = Dma::take_half(); h >= 0) {
-      Handler::consume(std::span<frame_type const>{buffer.data() + h * C.frames, C.frames});
+      Handler::consume(
+        std::span<frame_type const>{buffer.data() + h * C.frames, C.frames});
     }
   }
 
   /// irq_flow's step: on_half().
   static constexpr auto on_irq =
-    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_half"}>([] { on_half(); });
+    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_half"}>([] {
+      on_half();
+    });
 
   /// Its cib configuration: the flow and its step.
-  constexpr static auto config = cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
+  constexpr static auto config =
+    cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
 
 protected:
   /// The circular DMA from the data register at address.
   static void start_dma(std::uint32_t address) {
     Dma::init();
-    Dma::template start_circular<4>(DmaDir::to_memory, address, buffer.data(), static_cast<std::uint16_t>(items));
+    Dma::template start_circular<4>(DmaDir::to_memory, address, buffer.data(),
+                                    static_cast<std::uint16_t>(items));
   }
 };
 

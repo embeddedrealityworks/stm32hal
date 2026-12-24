@@ -10,9 +10,11 @@
 #include <span>
 
 void probe_subghz() {
-  using radio = hal::subghz<7, 125, hal::subghz_pa::high, hal::subghz_tcxo::v1_7>;
+  using radio =
+    hal::subghz<7, 125, hal::subghz_pa::high, hal::subghz_tcxo::v1_7>;
   static std::array<std::byte, 16> buf{};
-  start(radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}) | async::seq(radio::send(std::span{buf}.first(4))) |
+  start(radio::init({.frequency = 868'100'000 * Hz, .power_dbm = 14}) |
+        async::seq(radio::send(std::span{buf}.first(4))) |
         async::seq(radio::receive(buf)) | hal::timeout_after(100 * ms));
   sink = radio::rssi() < 0;
 }

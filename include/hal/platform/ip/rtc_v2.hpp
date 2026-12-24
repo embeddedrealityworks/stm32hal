@@ -22,16 +22,20 @@ template <auto G, rtc_config C>
 struct rtc_v2 {
   /// Backup register I's name.
   template <unsigned I>
-  static constexpr auto bkp = stdx::ct_string{"bkp"} + detail::num<I> + stdx::ct_string{"r"};
+  static constexpr auto bkp =
+    stdx::ct_string{"bkp"} + detail::num<I> + stdx::ct_string{"r"};
   // ISR, CR bits.
-  static constexpr std::uint32_t alrawf = 1U << 0, rsf = 1U << 5, initf = 1U << 6, init_mode = 1U << 7,
-                                 alraf = 1U << 8;
-  static constexpr std::uint32_t bypshad = 1U << 5, alrae = 1U << 8, alraie = 1U << 12;
+  static constexpr std::uint32_t alrawf = 1U << 0, rsf = 1U << 5,
+                                 initf = 1U << 6, init_mode = 1U << 7,
+                                 alraf   = 1U << 8;
+  static constexpr std::uint32_t bypshad = 1U << 5, alrae = 1U << 8,
+                                 alraie = 1U << 12;
   /// PRER: 128 x (PREDIV_S + 1) RTC clocks a second.
-  static constexpr std::uint32_t prediv_s = rtc_detail::rtc_hz<C.source> / 128U - 1U;
-  static constexpr std::uint32_t prer     = 127U << 16U | prediv_s;
+  static constexpr std::uint32_t prediv_s =
+    rtc_detail::rtc_hz<C.source> / 128U - 1U;
+  static constexpr std::uint32_t prer    = 127U << 16U | prediv_s;
   /// Backup registers the part has (BKP0R...).
-  static constexpr unsigned backups = [] {
+  static constexpr unsigned      backups = [] {
     unsigned n = 0;
     [&]<unsigned... I>(std::integer_sequence<unsigned, I...>) {
       n = (0U + ... + (detail::has_reg<"rtc", bkp<I>, G> ? 1U : 0U));
@@ -52,7 +56,8 @@ struct rtc_v2 {
     if (not *running or detail::get_reg<"rtc", "prer">(G) != prer) {
       r = enter_init(t);
       if (r) {
-        detail::set_reg<"rtc", "prer">(G, prer); // two writes: PREDIV_S, then PREDIV_A
+        detail::set_reg<"rtc", "prer">(
+          G, prer); // two writes: PREDIV_S, then PREDIV_A
         detail::set_reg<"rtc", "prer">(G, prer);
       }
       leave_init();
@@ -83,7 +88,8 @@ struct rtc_v2 {
     auto const r = enter_init(t);
     if (r) {
       detail::set_reg<"rtc", "tr">(G, time_bits(d));
-      detail::set_reg<"rtc", "dr">(G, bcd(d.year - 2000U) << 16U | rtc_detail::weekday(d) << 13U |
+      detail::set_reg<"rtc", "dr">(G, bcd(d.year - 2000U) << 16U |
+                                        rtc_detail::weekday(d) << 13U |
                                         bcd(d.month) << 8U | bcd(d.day));
     }
     leave_init();
@@ -99,12 +105,19 @@ struct rtc_v2 {
       return std::unexpected(Error::denied);
     }
     unlock();
-    detail::set_reg<"rtc", "cr">(G, detail::get_reg<"rtc", "cr">(G) & ~(alrae | alraie));
-    auto const r = rtc_detail::wait_set([] { return detail::get_reg<"rtc", "isr">(G); }, alrawf, t);
+    detail::set_reg<"rtc", "cr">(G, detail::get_reg<"rtc", "cr">(G) &
+                                      ~(alrae | alraie));
+    auto const r = rtc_detail::wait_set(
+      [] {
+        return detail::get_reg<"rtc", "isr">(G);
+      },
+      alrawf, t);
     if (r) {
-      detail::set_reg<"rtc", "alrmar">(G, bcd(d.day) << 24U | time_bits(d)); // MSK4..1 clear: all match
+      detail::set_reg<"rtc", "alrmar">(
+        G, bcd(d.day) << 24U | time_bits(d)); // MSK4..1 clear: all match
       clear_alarm();
-      detail::set_reg<"rtc", "cr">(G, detail::get_reg<"rtc", "cr">(G) | alrae | alraie);
+      detail::set_reg<"rtc", "cr">(G, detail::get_reg<"rtc", "cr">(G) | alrae |
+                                        alraie);
     }
     lock();
     if (r) {
@@ -125,50 +138,77 @@ struct rtc_v2 {
   /// Backup register i; 0 past the last.
   static auto backup(unsigned i) -> std::uint32_t {
     std::uint32_t v = 0;
-    rtc_detail::with_index<backups>(i, [&](auto I) { v = detail::get_reg<"rtc", bkp<I()>>(G); });
+    rtc_detail::with_index<backups>(i, [&](auto I) {
+      v = detail::get_reg<"rtc", bkp<I()>>(G);
+    });
     return v;
   }
+
   /// Writes backup register i (needs init() first: the backup domain is
   /// write-protected after reset); ignored past the last.
   static void backup(unsigned i, std::uint32_t v) {
-    rtc_detail::with_index<backups>(i, [&](auto I) { detail::set_reg<"rtc", bkp<I()>>(G, v); });
+    rtc_detail::with_index<backups>(i, [&](auto I) {
+      detail::set_reg<"rtc", bkp<I()>>(G, v);
+    });
   }
 
   /// BCD of a two-digit number.
-  static constexpr auto bcd(unsigned v) -> std::uint32_t { return (v / 10U) << 4U | v % 10U; }
+  static constexpr auto bcd(unsigned v) -> std::uint32_t {
+    return (v / 10U) << 4U | v % 10U;
+  }
+
   /// A two-digit number from BCD.
   static constexpr auto from_bcd(std::uint32_t b) -> std::uint8_t {
     return static_cast<std::uint8_t>((b >> 4U & 0xFU) * 10U + (b & 0xFU));
   }
+
   /// TR's (and ALRMAR's) hour, minute and second fields.
   static constexpr auto time_bits(date_time const &d) -> std::uint32_t {
     return bcd(d.hour) << 16U | bcd(d.minute) << 8U | bcd(d.second);
   }
+
   /// TR and DR as a date_time.
-  static constexpr auto decode(std::uint32_t tr, std::uint32_t dr) -> date_time {
-    return {static_cast<std::uint16_t>(2000U + from_bcd(dr >> 16U & 0xFFU)), from_bcd(dr >> 8U & 0x1FU),
-            from_bcd(dr & 0x3FU), from_bcd(tr >> 16U & 0x3FU), from_bcd(tr >> 8U & 0x7FU),
+  static constexpr auto decode(std::uint32_t tr, std::uint32_t dr)
+    -> date_time {
+    return {static_cast<std::uint16_t>(2000U + from_bcd(dr >> 16U & 0xFFU)),
+            from_bcd(dr >> 8U & 0x1FU),
+            from_bcd(dr & 0x3FU),
+            from_bcd(tr >> 16U & 0x3FU),
+            from_bcd(tr >> 8U & 0x7FU),
             from_bcd(tr & 0x7FU)};
   }
 
 private:
-
   static void unlock() {
     detail::set_reg<"rtc", "wpr">(G, 0xCA);
     detail::set_reg<"rtc", "wpr">(G, 0x53);
   }
-  static void lock() { detail::set_reg<"rtc", "wpr">(G, 0xFF); }
+
+  static void lock() {
+    detail::set_reg<"rtc", "wpr">(G, 0xFF);
+  }
+
   static auto enter_init(milliseconds t) -> result<> {
-    detail::set_reg<"rtc", "isr">(G, detail::get_reg<"rtc", "isr">(G) | init_mode);
-    return rtc_detail::wait_set([] { return detail::get_reg<"rtc", "isr">(G); }, initf, t);
+    detail::set_reg<"rtc", "isr">(G,
+                                  detail::get_reg<"rtc", "isr">(G) | init_mode);
+    return rtc_detail::wait_set(
+      [] {
+        return detail::get_reg<"rtc", "isr">(G);
+      },
+      initf, t);
   }
+
   static void leave_init() {
-    detail::set_reg<"rtc", "isr">(G, detail::get_reg<"rtc", "isr">(G) & ~init_mode);
+    detail::set_reg<"rtc", "isr">(G, detail::get_reg<"rtc", "isr">(G) &
+                                       ~init_mode);
   }
-  // ISR flags are rc_w0: writing back what was read with ALRAF at 0 clears only it.
+
+  // ISR flags are rc_w0: writing back what was read with ALRAF at 0 clears only
+  // it.
   static void clear_alarm() {
     detail::set_reg<"rtc", "isr">(G, detail::get_reg<"rtc", "isr">(G) & ~alraf);
-    detail::set_reg<"exti", detail::exti_reg<"pr">>(mcu::exti, rtc_detail::alarm_line);
+    detail::set_reg<"exti", detail::exti_reg<"pr">>(mcu::exti,
+                                                    rtc_detail::alarm_line);
   }
 };
 

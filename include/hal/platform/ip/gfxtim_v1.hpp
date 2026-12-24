@@ -41,7 +41,7 @@ enum class gfxtim_edge : std::uint8_t {
 
 /// GFXTIM settings.
 struct gfxtim_config {
-  std::uint8_t sync  = 0;                         ///< SYNCS: hsync/vsync pair 0-3.
+  std::uint8_t sync  = 0; ///< SYNCS: hsync/vsync pair 0-3.
   gfxtim_edge  line  = gfxtim_edge::hsync_rising; ///< Clocks the line counter.
   gfxtim_edge  frame = gfxtim_edge::vsync_rising; ///< Clocks the frame counter.
 };
@@ -59,17 +59,22 @@ struct gfxtim_v1 {
     enable_clock<G>();
     set<"tdr">(1U << 0 | 1U << 4); // AFCDIS, ALCDIS
     set<"cr">(std::uint32_t{c.sync} << 8);
-    set<"cgcr">(static_cast<std::uint32_t>(c.line) | static_cast<std::uint32_t>(c.frame) << 16);
+    set<"cgcr">(static_cast<std::uint32_t>(c.line) |
+                static_cast<std::uint32_t>(c.frame) << 16);
     set<"tcr">(1U << 1 | 1U << 5); // FAFCR, FALCR
     set<"tcr">(1U << 0 | 1U << 4); // AFCEN, ALCEN
     return {};
   }
 
   /// Frames counted since init (wraps at 2^20).
-  static auto frames() -> std::uint32_t { return detail::get_reg<"gfxtim", "afcr">(G) & 0xF'FFFFU; }
+  static auto frames() -> std::uint32_t {
+    return detail::get_reg<"gfxtim", "afcr">(G) & 0xFFFFFU;
+  }
 
   /// Lines counted since init (wraps at 4096).
-  static auto lines() -> std::uint32_t { return detail::get_reg<"gfxtim", "alcr">(G) & 0xFFFU; }
+  static auto lines() -> std::uint32_t {
+    return detail::get_reg<"gfxtim", "alcr">(G) & 0xFFFU;
+  }
 
   /// Waits for the next frame edge.
   /// @return Error::timeout: no frame within t (no sync running).

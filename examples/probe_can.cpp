@@ -1,5 +1,6 @@
 // M25 probe, CAN: classic frames through hal::can (bxCAN or FDCAN), FD frames
-// through hal::canfd where the instance is an FDCAN (built when PROBE_CAN is set).
+// through hal::canfd where the instance is an FDCAN (built when PROBE_CAN is
+// set).
 #include "probe.hpp"
 
 #include <hal/platform/can.hpp>

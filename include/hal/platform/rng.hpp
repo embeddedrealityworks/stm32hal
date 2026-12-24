@@ -5,8 +5,11 @@
 ///
 /// @code
 /// using rng = hal::rng<mcu::rng>;
-/// rng::init();                                   // after the 48 MHz clock is up
-/// if (auto r = rng::next(1 * ms)) { use(*r); }
+/// // after the 48 MHz clock is up
+/// rng::init();
+/// if (auto r = rng::next(1 * ms)) {
+///   use(*r);
+/// }
 /// @endcode
 #include <hal/platform/ip/rng_v1.hpp>
 #include <hal/rng.hpp>

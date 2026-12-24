@@ -26,10 +26,13 @@ auto addr() -> std::uintptr_t {
 }
 
 std::vector<std::uint32_t> cr_writes;
+
 void attach() {
   mock::reset();
   cr_writes.clear();
-  mock::on_store[addr<"cr">()] = [](std::uint32_t &v) { cr_writes.push_back(v); };
+  mock::on_store[addr<"cr">()] = [](std::uint32_t &v) {
+    cr_writes.push_back(v);
+  };
 }
 } // namespace
 
@@ -45,7 +48,7 @@ auto main() -> int {
     attach();
     mock::regs[addr<"sr">()] = 1U; // DRDY
     mock::regs[addr<"dr">()] = 0xDEAD'BEEF;
-    auto r = rng::next(1 * ms);
+    auto r                   = rng::next(1 * ms);
     expect(r.has_value() and *r == 0xDEAD'BEEFU);
   };
 
@@ -63,9 +66,11 @@ auto main() -> int {
     expect((mock::regs[addr<"sr">()] & 1U << 6) == 0U) << "SEIS cleared";
     expect(cr_writes.size() == 2U);
     if constexpr (rng::condrst) {
-      expect(cr_writes[0] == (1U << 2 | 1U << 30) and cr_writes[1] == 1U << 2) << "CONDRST pulse";
+      expect(cr_writes[0] == (1U << 2 | 1U << 30) and cr_writes[1] == 1U << 2)
+        << "CONDRST pulse";
     } else {
-      expect(cr_writes[0] == 0U and cr_writes[1] == 1U << 2) << "RNGEN off and on";
+      expect(cr_writes[0] == 0U and cr_writes[1] == 1U << 2)
+        << "RNGEN off and on";
     }
   };
 

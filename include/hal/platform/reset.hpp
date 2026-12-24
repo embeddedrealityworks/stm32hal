@@ -22,18 +22,20 @@ namespace erworks::hal {
 inline auto reset_cause() -> ResetCause {
   auto const csr = detail::get_reg<"rcc", "csr">(mcu::rcc);
   detail::set<"rcc", "csr">(mcu::rcc, detail::value<"rmvf">{1});
+
   // NRST is driven on every internal reset, so PINRSTF comes last.
   constexpr struct {
     unsigned   bit;
     ResetCause cause;
   } order[] = {
     {31, ResetCause::low_power},
-    {30, ResetCause::wwdg},
-    {29, ResetCause::iwdg},
-    {28, ResetCause::software},
-    {27, ResetCause::power_on},
-    {26, ResetCause::pin},
+    {30,      ResetCause::wwdg},
+    {29,      ResetCause::iwdg},
+    {28,  ResetCause::software},
+    {27,  ResetCause::power_on},
+    {26,       ResetCause::pin},
   };
+
   for (auto const &o : order) {
     if ((csr >> o.bit) & 1U) {
       return o.cause;

@@ -4,7 +4,8 @@
 #include <hal/platform/opamp.hpp>
 
 void probe_opamp() {
-  using amp = hal::opamp<mcu::PROBE_OPAMP, 1, {.mode = hal::OpampMode::external}>;
+  using amp =
+    hal::opamp<mcu::PROBE_OPAMP, 1, {.mode = hal::OpampMode::external}>;
   static_assert(hal::analog_opamp<amp>);
   amp::init();
 }

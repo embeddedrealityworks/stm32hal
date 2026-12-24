@@ -12,10 +12,10 @@
 ///
 /// Addresses count from the start of flash (0, not 0x08000000).
 #include <hal/flash.hpp>
+#include <hal/platform/ip/flash_cmd.hpp>
 #include <hal/platform/ip/flash_v1.hpp>
 #include <hal/platform/ip/flash_v2.hpp>
 #include <hal/platform/ip/flash_v3.hpp>
-#include <hal/platform/ip/flash_cmd.hpp>
 #include <hal/platform/ip/flash_v4.hpp>
 
 #include <cstdint>
@@ -29,21 +29,31 @@ namespace detail {
   auto select_flash() {
     if constexpr (has_reg<"flash", "ar", G>) {
       return ip::flash_pages<G, Kb, Mem>{};
-    } else if constexpr (has_reg<"flash", "pecr", G> and has_reg<"flash", "prgkeyr", G>) { // L0, L1
+    } else if constexpr (has_reg<"flash", "pecr", G> and
+                         has_reg<"flash", "prgkeyr", G>) { // L0, L1
       return ip::flash_pecr<G, Kb, Mem>{};
-    } else if constexpr (has_reg<"flash", "nsccr", G> or has_reg<"flash", "ccr1", G> or
-                         ((has_reg<"flash", "ccr", G> or has_reg<"flash", "icr", G>) and
+    } else if constexpr (has_reg<"flash", "nsccr", G> or
+                         has_reg<"flash", "ccr1", G> or
+                         ((has_reg<"flash", "ccr", G> or
+                           has_reg<"flash", "icr", G>) and
                           has_field<"flash", "cr", "fw", G>)) { // H5, H7, H7R/S
       return ip::flash_words<G, Kb, Mem>{};
-    } else if constexpr (has_reg<"flash", "optcr", G> and has_field<"flash", "cr", "snb", G> and
-                         not has_field<"flash", "cr", "fw", G>) { // H7: 256-bit words {
+    } else if constexpr (has_reg<"flash", "optcr", G> and
+                         has_field<"flash", "cr", "snb", G> and
+                         not has_field<"flash", "cr", "fw",
+                                       G>) { // H7: 256-bit words {
       return ip::flash_sectors<G, Kb, Mem>{};
-    } else if constexpr (has_reg<"flash", "keyr", G> and has_reg<"flash", "cr", G> and
-                         has_field<"flash", "cr", "pnb", G>) { // and U3 (quad words)
+    } else if constexpr (has_reg<"flash", "keyr", G> and
+                         has_reg<"flash", "cr", G> and
+                         has_field<"flash", "cr", "pnb",
+                                   G>) { // and U3 (quad words)
       return ip::flash_dwords<G, Kb, Mem>{};
-    } else if constexpr (has_reg<"flash", "nskeyr", G> and not has_reg<"flash", "nsccr", G>) { // L5, U5, WBA; not H5
+    } else if constexpr (has_reg<"flash", "nskeyr", G> and
+                         not has_reg<"flash", "nsccr",
+                                     G>) { // L5, U5, WBA; not H5
       return ip::flash_dwords<G, Kb, Mem>{};
-    } else if constexpr (has_reg<"flash", "command", G> and has_reg<"flash", "irqraw", G>) { // WB0x, WL3x
+    } else if constexpr (has_reg<"flash", "command", G> and
+                         has_reg<"flash", "irqraw", G>) { // WB0x, WL3x
       return ip::flash_cmd<G, Kb, Mem>{};
     } else {
       static_assert(group<G>, "hal: FLASH not in the stm32 instances");
@@ -52,8 +62,8 @@ namespace detail {
   }
 } // namespace detail
 
-/// The internal flash: ip::flash_pages (F0/F1/F3), ip::flash_sectors (F2/F4/F7),
-/// ip::flash_dwords (C0, G0, G4, L4, L5, U0, U3, U5, WB, WBA, WL),
+/// The internal flash: ip::flash_pages (F0/F1/F3), ip::flash_sectors
+/// (F2/F4/F7), ip::flash_dwords (C0, G0, G4, L4, L5, U0, U3, U5, WB, WBA, WL),
 /// ip::flash_pecr (L0, L1), ip::flash_words (H5, H7, H7R/S) or ip::flash_cmd
 /// (FLASH_CTRL: WB0x, WL3x, instance `mcu::flash_ctrl`).
 /// @tparam G the instance (`mcu::flash`).

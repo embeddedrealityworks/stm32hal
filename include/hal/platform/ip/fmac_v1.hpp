@@ -33,9 +33,11 @@ template <auto G>
 struct fmac_v1 {
   static_assert(detail::has_reg<"fmac", "param", G>, "hal: not an FMAC");
 
-  static constexpr std::size_t   max_taps = 120;         ///< 2N + 16 of the 256 words.
-  static constexpr std::uint32_t start = 1U << 31, reset = 1U << 16, x1full = 1U << 1, yempty = 1U;
-  static constexpr std::uint32_t load_x1 = 1, load_x2 = 2, fir = 8; ///< PARAM.FUNC
+  static constexpr std::size_t   max_taps = 120; ///< 2N + 16 of the 256 words.
+  static constexpr std::uint32_t start = 1U << 31, reset = 1U << 16,
+                                 x1full = 1U << 1, yempty = 1U;
+  static constexpr std::uint32_t load_x1 = 1, load_x2 = 2,
+                                 fir = 8; ///< PARAM.FUNC
 
   /// The taps into X2, the buffers laid out.
   /// @return Error::denied for no taps or more than max_taps.
@@ -46,10 +48,10 @@ struct fmac_v1 {
     enable_clock<G>();
     n = static_cast<std::uint32_t>(taps.size());
     set<"cr">(reset);
-    set<"x2bufcfg">(n << 8);                    // X2 at 0, N
-    set<"x1bufcfg">((n + 8) << 8 | n);          // X1 at N, N + 8, FULL_WM 0
-    set<"ybufcfg">(8U << 8 | (2 * n + 8));      // Y after X1, 8, EMPTY_WM 0
-    set<"param">(start | load_x2 << 24 | n);    // P = N taps, Q = 0
+    set<"x2bufcfg">(n << 8);                 // X2 at 0, N
+    set<"x1bufcfg">((n + 8) << 8 | n);       // X1 at N, N + 8, FULL_WM 0
+    set<"ybufcfg">(8U << 8 | (2 * n + 8));   // Y after X1, 8, EMPTY_WM 0
+    set<"param">(start | load_x2 << 24 | n); // P = N taps, Q = 0
     for (auto t : taps) {
       put(t);
     }
@@ -58,7 +60,9 @@ struct fmac_v1 {
 
   /// out[i] = sum of taps[k] x in[i - k] (in before 0: zero).
   /// @return Error::denied for sizes that differ or no load(), Error::timeout.
-  static auto run(std::span<std::int16_t const> in, std::span<std::int16_t> out, milliseconds) -> result<> {
+  static auto run(std::span<std::int16_t const> in,
+                  std::span<std::int16_t>       out,
+                  milliseconds) -> result<> {
     if (n == 0 or in.size() != out.size()) {
       return std::unexpected(Error::denied);
     }
@@ -71,7 +75,7 @@ struct fmac_v1 {
     }
     set<"param">(start | fir << 24 | n); // R (gain) 0
     std::size_t w = 0, r = 0;
-    auto const done = detail::poll([&] -> result<bool> {
+    auto const  done = detail::poll([&] -> result<bool> {
       auto const sr = get<"sr">();
       if (w < in.size() and (sr & x1full) == 0) {
         put(in[w++]);
@@ -88,11 +92,15 @@ struct fmac_v1 {
 private:
   static inline std::uint32_t n = 0; ///< Taps loaded.
 
-  static void put(std::int16_t v) { set<"wdata">(static_cast<std::uint16_t>(v)); }
+  static void put(std::int16_t v) {
+    set<"wdata">(static_cast<std::uint16_t>(v));
+  }
+
   template <stdx::ct_string R>
   static void set(std::uint32_t v) {
     detail::set_reg<"fmac", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"fmac", R>(G);

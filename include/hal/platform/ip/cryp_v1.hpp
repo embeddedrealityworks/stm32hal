@@ -37,7 +37,8 @@ namespace erworks::hal::ip {
 /// @tparam G the instance (`mcu::cryp`).
 template <auto G>
 struct cryp_v1 {
-  static_assert(detail::has_field<"cryp", "cr", "crypen", G>, "hal: not a CRYP (FIFO layout)");
+  static_assert(detail::has_field<"cryp", "cr", "crypen", G>,
+                "hal: not a CRYP (FIFO layout)");
 
   /// Data registers: DIN/DOUT, or DINR/DOUTR (N6, H7's later).
   static constexpr auto din = [] {
@@ -55,7 +56,8 @@ struct cryp_v1 {
     }
   }();
 
-  static constexpr std::uint32_t crypen = 1U << 15, fflush = 1U << 14, decrypt = 1U << 2, bytes = 2U << 6;
+  static constexpr std::uint32_t crypen = 1U << 15, fflush = 1U << 14,
+                                 decrypt = 1U << 2, bytes = 2U << 6;
   static constexpr std::uint32_t ifnf = 1U << 1, ofne = 1U << 2, busy = 1U << 4;
 
   /// The key, 16 or 32 bytes.
@@ -73,20 +75,31 @@ struct cryp_v1 {
   }
 
   /// in through the cipher into out (out at least as long).
-  /// @return Error::denied without a key, for a short out, or ECB/CBC not in 16-byte blocks; Error::timeout.
-  static auto run(aes_mode m, bool encrypt, std::span<std::byte const, 16> iv, std::span<std::byte const> in,
-                  std::span<std::byte> out, milliseconds) -> result<> {
-    if (words == 0 or out.size() < in.size() or (m != aes_mode::ctr and in.size() % 16 != 0)) {
+  /// @return Error::denied without a key, for a short out, or ECB/CBC not in
+  /// 16-byte blocks; Error::timeout.
+  static auto run(aes_mode                       m,
+                  bool                           encrypt,
+                  std::span<std::byte const, 16> iv,
+                  std::span<std::byte const>     in,
+                  std::span<std::byte>           out,
+                  milliseconds) -> result<> {
+    if (words == 0 or out.size() < in.size() or
+        (m != aes_mode::ctr and in.size() % 16 != 0)) {
       return std::unexpected(Error::denied);
     }
-    std::uint32_t const algo = m == aes_mode::ecb ? 4U : m == aes_mode::cbc ? 5U : 6U;
-    std::uint32_t const ks   = words == 8 ? 2U << 8 : 0U;
-    bool const derive        = not encrypt and m != aes_mode::ctr;
+    std::uint32_t const algo   = m == aes_mode::ecb   ? 4U
+                                 : m == aes_mode::cbc ? 5U
+                                                      : 6U;
+    std::uint32_t const ks     = words == 8 ? 2U << 8 : 0U;
+    bool const          derive = not encrypt and m != aes_mode::ctr;
     set<"cr">(0);
     write_key();
     if (derive) {
       set<"cr">(ks | bytes | 7U << 3 | decrypt | crypen); // key preparation
-      if (auto r = detail::poll([] -> result<bool> { return (get<"sr">() & busy) == 0; }); !r) {
+      if (auto r = detail::poll([] -> result<bool> {
+            return (get<"sr">() & busy) == 0;
+          });
+          !r) {
         set<"cr">(0);
         return r;
       }
@@ -133,21 +146,25 @@ private:
   static void write_key() {
     unsigned const first = 8 - words;
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-      ((I >= first ? set<stdx::ct_string{"k"} + detail::num<I / 2> + stdx::ct_string{I % 2 == 0 ? "lr" : "rr"}>(
-                       kw[I - first])
-                   : void()),
+      ((I >= first
+          ? set<stdx::ct_string{"k"} + detail::num<I / 2> +
+                stdx::ct_string{I % 2 == 0 ? "lr" : "rr"}>(kw[I - first])
+          : void()),
        ...);
     }(std::make_index_sequence<8>{});
   }
 
   static auto until(std::uint32_t flag) -> result<> {
-    return detail::poll([=] -> result<bool> { return (get<"sr">() & flag) != 0; });
+    return detail::poll([=] -> result<bool> {
+      return (get<"sr">() & flag) != 0;
+    });
   }
 
   template <stdx::ct_string R>
   static void set(std::uint32_t v) {
     detail::set_reg<"cryp", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"cryp", R>(G);

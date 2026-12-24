@@ -15,14 +15,16 @@ using boost::ut::operator""_test;
 namespace hal = erworks::hal;
 using namespace hal::units;
 
-static_assert(hal::detail::has_reg<"tim", hal::ip::ccmr<mcu::tim5, '1'>, mcu::tim5>);
+static_assert(
+  hal::detail::has_reg<"tim", hal::ip::ccmr<mcu::tim5, '1'>, mcu::tim5>);
 
 auto main() -> int {
   "pwm on tim5 writes inside tim5's block"_test = [] {
     mock::reset();
-    using pwm = hal::pwm<mcu::tim5, {.frequency = 1'000 * Hz}>;
+    using pwm = hal::pwm<mcu::tim5, {.frequency = 1000 * Hz}>;
     pwm::init();
-    auto const a = hal::detail::reg_address<"tim", hal::ip::ccmr<mcu::tim5, '1'>>(mcu::tim5);
+    auto const a =
+      hal::detail::reg_address<"tim", hal::ip::ccmr<mcu::tim5, '1'>>(mcu::tim5);
     expect(a == 0x4000'0C00U + 0x18U); // TIM5 base + CCMR1
   };
 }

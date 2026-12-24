@@ -28,15 +28,22 @@ namespace erworks::hal {
 template <auto G>
 struct onewire : onewire_base {
   /// The USART, half-duplex at the bit rate.
-  using port = usart<G, {.baud = 115'200 * mp_units::si::hertz}, serial_mode::half_duplex>;
+  using port =
+    usart<G, {.baud = 115'200 * mp_units::si::hertz}, serial_mode::half_duplex>;
   /// BRR values for the bits and the reset.
   static constexpr std::uint32_t fast = port::brr,
-                                 slow = port::low_power ? static_cast<std::uint32_t>((256ULL * port::clk + 4'800U) / 9'600U)
-                                                        : (port::clk + 4'800U) / 9'600U;
-  static_assert(slow <= (port::low_power ? 0xF'FFFFU : 0xFFFFU), "hal: bus clock too fast for 9600 baud");
+                                 slow =
+                                   port::low_power
+                                     ? static_cast<std::uint32_t>(
+                                         (256ULL * port::clk + 4800U) / 9600U)
+                                     : (port::clk + 4800U) / 9600U;
+  static_assert(slow <= (port::low_power ? 0xFFFFFU : 0xFFFFU),
+                "hal: bus clock too fast for 9600 baud");
 
   /// The USART on.
-  static void init() { port::init(); }
+  static void init() {
+    port::init();
+  }
 
   /// Reset and presence.
   /// @return nothing; Error::absent with no presence pulse; Error::timeout.
@@ -48,11 +55,14 @@ struct onewire : onewire_base {
       return std::unexpected(Error::timeout);
     }
     // A framing error is a long presence pulse holding the stop bit low.
-    return (r and *r == 0xF0) ? result<>{std::unexpected(Error::absent)} : result<>{};
+    return (r and *r == 0xF0) ? result<>{std::unexpected(Error::absent)}
+                              : result<>{};
   }
 
   /// One time slot writing b.
-  static void write_bit(bool b) { static_cast<void>(exchange(b ? 0xFF : 0x00, slot_timeout)); }
+  static void write_bit(bool b) {
+    static_cast<void>(exchange(b ? 0xFF : 0x00, slot_timeout));
+  }
 
   /// One time slot reading; true (the idle line) on a bus error.
   static auto read_bit() -> bool {
@@ -62,7 +72,8 @@ struct onewire : onewire_base {
 
   // shortcut: bit slots have no caller timeout in onewire_bus; a stuck USART
   // reads as 1s and fails the caller's CRC.
-  static constexpr milliseconds slot_timeout = 2 * mp_units::si::milli<mp_units::si::second>;
+  static constexpr milliseconds slot_timeout =
+    2 * mp_units::si::milli<mp_units::si::second>;
 
 private:
   /// Sends b and returns what the line carried meanwhile.

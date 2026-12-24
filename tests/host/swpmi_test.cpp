@@ -23,7 +23,8 @@ std::uint32_t volatile ms_ticks{};
 
 namespace {
 constexpr auto G = mcu::HOST_INSTANCE;
-using swp        = hal::swp<G, 250'000>; // the host setups' PCLK1 (4 MHz L4, 64 MHz H7) divide it exactly
+using swp = hal::swp<G, 250'000>; // the host setups' PCLK1 (4 MHz L4, 64 MHz
+                                  // H7) divide it exactly
 static_assert(hal::swp_link<swp>);
 
 template <stdx::ct_string R>
@@ -33,16 +34,17 @@ auto addr() -> std::uintptr_t {
 
 struct model {
   std::vector<std::uint8_t> sent, rx;
-  std::size_t               want = 0, at = 0; // bytes of the frame going out; rx words read
-  bool tcf = false, ready = false, crc = false, deaf = false;
+  std::size_t want = 0, at = 0; // bytes of the frame going out; rx words read
+  bool        tcf = false, ready = false, crc = false, deaf = false;
 
   auto isr() const -> std::uint32_t {
     bool const words = at * 4 < rx.size();
     bool const end   = not rx.empty() and not words;
-    return (words ? 1U << 5 : 0U) | (end ? 1U : 0U) | (crc ? 1U << 2 : 0U) | 1U << 6 | (tcf ? 1U << 7 : 0U) |
-           (ready ? 1U << 11 : 0U);
+    return (words ? 1U << 5 : 0U) | (end ? 1U : 0U) | (crc ? 1U << 2 : 0U) |
+           1U << 6 | (tcf ? 1U << 7 : 0U) | (ready ? 1U << 11 : 0U);
   }
 };
+
 model sim;
 
 void sync_regs() {
@@ -57,7 +59,7 @@ void sync_regs() {
 
 void attach() {
   mock::reset();
-  sim = model{};
+  sim                          = model{};
   mock::on_store[addr<"cr">()] = [](std::uint32_t &v) {
     sim.ready = (v & 1U << 11) != 0;
     sync_regs();
@@ -116,7 +118,8 @@ auto main() -> int {
     if constexpr (d::has_reg<"swpmi", "or", G>) {
       expect(mock::regs[addr<"or">()] == 2U);
     }
-    expect(mock::regs[addr<"cr">()] == (swp::ten ? 1U << 11 | 1U << 5 : 1U << 5));
+    expect(mock::regs[addr<"cr">()] ==
+           (swp::ten ? 1U << 11 | 1U << 5 : 1U << 5));
   };
 
   "send: the count and five bytes in two words, TCF"_test = [] {
@@ -160,7 +163,7 @@ auto main() -> int {
     sim.crc = true;
     sync_regs();
     std::array<std::byte, 4> b{};
-    auto r = swp::receive(b, 10 * ms);
+    auto                     r = swp::receive(b, 10 * ms);
     expect(not r and r.error() == hal::Error::crc);
     attach();
     r = swp::receive(b, 5 * ms);

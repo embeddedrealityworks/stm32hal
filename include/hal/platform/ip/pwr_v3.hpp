@@ -39,9 +39,11 @@ struct pwr_v3 {
       return stdx::ct_string{"csr3"}; // H7R/S
     }
   }();
-  static constexpr auto sts = pick<"pmsr", ctl>;      ///< SBF.
-  static constexpr auto wup = pick<"wucr", "wkupepr">; ///< WUPEN1/WKUPEN1: bit 0.
-  static constexpr auto wcl = pick<"wuscr", "wkupcr">; ///< Clears the wake-up flags.
+  static constexpr auto sts = pick<"pmsr", ctl>; ///< SBF.
+  static constexpr auto wup =
+    pick<"wucr", "wkupepr">; ///< WUPEN1/WKUPEN1: bit 0.
+  static constexpr auto wcl =
+    pick<"wuscr", "wkupcr">; ///< Clears the wake-up flags.
 
   template <stdx::ct_string R, stdx::ct_string F>
   static constexpr std::uint32_t mask = [] {
@@ -52,17 +54,23 @@ struct pwr_v3 {
     }
   }();
   /// Set for standby, clear for stop.
-  static constexpr std::uint32_t down = mask<ctl, "lpms"> | mask<ctl, "pdds"> | mask<ctl, "pdds_d1"> |
-                                        mask<ctl, "pdds_d2"> | mask<ctl, "pdds_d3"> | mask<ctl, "pdds_srd">;
-  static constexpr std::uint32_t sbf = mask<sts, "sbf">, cssf = mask<ctl, "cssf">, ewup1 = 1U << 0,
+  static constexpr std::uint32_t down =
+    mask<ctl, "lpms"> | mask<ctl, "pdds"> | mask<ctl, "pdds_d1"> |
+    mask<ctl, "pdds_d2"> | mask<ctl, "pdds_d3"> | mask<ctl, "pdds_srd">;
+  static constexpr std::uint32_t sbf  = mask<sts, "sbf">,
+                                 cssf = mask<ctl, "cssf">, ewup1 = 1U << 0,
                                  wuf = h5 ? 0xFFU : 0x3FU;
-  static_assert(down != 0U and sbf != 0U and cssf != 0U, "hal: unexpected PWR layout");
+  static_assert(down != 0U and sbf != 0U and cssf != 0U,
+                "hal: unexpected PWR layout");
   /// EXTI lines: 0-15 pins, 17 the RTC alarm where it has a pending bit (H7).
   static constexpr std::uint32_t pin_lines = 0xFFFFU, rtc_line = 1U << 17;
-  static constexpr bool          split_pending = detail::has_reg<"exti", "rpr1", mcu::exti>; // H5, N6
+  static constexpr bool          split_pending =
+    detail::has_reg<"exti", "rpr1", mcu::exti>; // H5, N6
 
   /// WFI: the core stops until an interrupt; peripherals run on.
-  static void sleep() { pwr_v1<G, Clocks>::sleep(); }
+  static void sleep() {
+    pwr_v1<G, Clocks>::sleep();
+  }
 
   /// Stop mode, as pwr_v1::stop.
   /// @return rtc (the alarm's EXTI line), pin, or none; lines stay pending.
@@ -112,7 +120,8 @@ struct pwr_v3 {
 private:
   static auto pending() -> std::uint32_t {
     if constexpr (split_pending) {
-      return detail::get_reg<"exti", "rpr1">(mcu::exti) | detail::get_reg<"exti", "fpr1">(mcu::exti);
+      return detail::get_reg<"exti", "rpr1">(mcu::exti) |
+             detail::get_reg<"exti", "fpr1">(mcu::exti);
     } else {
       return detail::get_reg<"exti", detail::exti_reg<"pr">>(mcu::exti);
     }

@@ -8,7 +8,7 @@
 #include <cstdint>
 
 void probe_tim() {
-  using tim = hal::periodic<mcu::PROBE_TIM, 1'000 * Hz>;
+  using tim = hal::periodic<mcu::PROBE_TIM, 1000 * Hz>;
   static_assert(hal::periodic_timer<tim>);
   tim::start();
   sink = tim::wait(1 * ms).has_value();

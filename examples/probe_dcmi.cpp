@@ -1,4 +1,5 @@
-// M27 probe, DCMI camera port into circular DMA (built when PROBE_DCMI and PROBE_DMA are set).
+// M27 probe, DCMI camera port into circular DMA (built when PROBE_DCMI and
+// PROBE_DMA are set).
 #include "probe.hpp"
 
 #include <hal/platform/camera.hpp>
@@ -9,13 +10,16 @@
 
 namespace {
 struct view {
-  static void consume(std::span<hal::frame<std::uint16_t, 160> const> rows) { sink = not rows.empty(); }
+  static void consume(std::span<hal::frame<std::uint16_t, 160> const> rows) {
+    sink = not rows.empty();
+  }
 };
 } // namespace
 
 void probe_dcmi() {
 #ifdef PROBE_DMA
-  using cam = hal::camera<mcu::PROBE_DCMI, {.width = 160, .height = 120}, view, hal::dma<mcu::PROBE_DMA, 1>>;
+  using cam = hal::camera<mcu::PROBE_DCMI, {.width = 160, .height = 120}, view,
+                          hal::dma<mcu::PROBE_DMA, 1>>;
   static_assert(hal::camera_port<cam> and sizeof(cam::irq) > 0);
   cam::start();
   cam::on_half();

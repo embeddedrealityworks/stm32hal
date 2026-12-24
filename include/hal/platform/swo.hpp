@@ -93,7 +93,8 @@ struct swo {
     }
   }
 
-  /// An output iterator writing to SWO, for fmt::format_to and hal::log::config.
+  /// An output iterator writing to SWO, for fmt::format_to and
+  /// hal::log::config.
   struct iterator {
     /// @cond INTERNAL
     using iterator_category = std::output_iterator_tag;
@@ -102,9 +103,18 @@ struct swo {
     using pointer           = void;
     using reference         = void;
 
-    auto operator*() -> iterator & { return *this; }
-    auto operator++() -> iterator & { return *this; }
-    auto operator++(int) -> iterator { return *this; }
+    auto operator*() -> iterator & {
+      return *this;
+    }
+
+    auto operator++() -> iterator & {
+      return *this;
+    }
+
+    auto operator++(int) -> iterator {
+      return *this;
+    }
+
     /// @endcond
     /// Writes c to SWO (put()).
     auto operator=(char c) -> iterator & {
@@ -123,7 +133,8 @@ struct swo {
     detail::set<"dbgmcu", "cr">(mcu::debug, detail::value<"trace_ioen">{1},
                                 detail::value<"trace_mode">{0});
     groov::sync_write(mcu::tpiu("sppr.txmode"_f = std::uint8_t{2})); // NRZ
-    groov::sync_write(mcu::tpiu("acpr.prescaler"_f = static_cast<std::uint16_t>(prescaler)));
+    groov::sync_write(
+      mcu::tpiu("acpr.prescaler"_f = static_cast<std::uint16_t>(prescaler)));
     // Formatter off: ITM bytes go out as they are.
     groov::sync_write(mcu::tpiu("ffcr.trigin"_f  = bit_enable::ENABLE,
                                 "ffcr.enfcont"_f = bit_enable::DISABLE));
@@ -134,8 +145,8 @@ struct swo {
   });
 
   /// After the clock tree: the baud divides its HCLK.
-  constexpr static auto config =
-    cib::config(cib::extend<cib::EarlyRuntimeInit>(system::clock_tree >> *start));
+  constexpr static auto config = cib::config(
+    cib::extend<cib::EarlyRuntimeInit>(system::clock_tree >> *start));
 };
 
 /// @}

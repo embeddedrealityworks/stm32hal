@@ -7,12 +7,15 @@
 /// with its ev_irq and er_irq in hal::interrupts.
 /// @code
 /// constexpr hal::i2c_controller<mcu::i2c1, {.max_speed = 400 * kHz}> bus{};
-/// auto id = bus.read_register(0x68, std::byte{0x75}) | async::then([](std::byte b) { ... });
+/// auto id =
+///   bus.read_register(0x68, std::byte{0x75}) | async::then([](std::byte b) {
+///     ...
+///   });
 /// @endcode
 #include <hal/i2c.hpp>
+#include <hal/platform/ip/i2c_target.hpp>
 #include <hal/platform/ip/i2c_v1.hpp>
 #include <hal/platform/ip/i2c_v2.hpp>
-#include <hal/platform/ip/i2c_target.hpp>
 
 namespace erworks::hal {
 /// @addtogroup i2c
@@ -23,7 +26,8 @@ namespace detail {
   auto select_i2c() {
     if constexpr (has_reg<"i2c", "sr1", G>) {
       return ip::i2c_v1<G, C>{};
-    } else if constexpr ((has_reg<"i2c", "timingr", G> or has_reg<"i2c", "timing", G>)) {
+    } else if constexpr ((has_reg<"i2c", "timingr", G> or
+                          has_reg<"i2c", "timing", G>) ) {
       return ip::i2c_v2<G, C>{};
     } else {
       static_assert(group<G>, "hal: I2C not on this part");
@@ -43,7 +47,8 @@ namespace detail {
   auto select_i2c_target() {
     if constexpr (has_reg<"i2c", "sr1", G>) {
       return ip::i2c_target_v1<G, Address, Handler, N>{};
-    } else if constexpr ((has_reg<"i2c", "timingr", G> or has_reg<"i2c", "timing", G>)) {
+    } else if constexpr ((has_reg<"i2c", "timingr", G> or
+                          has_reg<"i2c", "timing", G>) ) {
       return ip::i2c_target_v2<G, Address, Handler, N>{};
     } else {
       static_assert(group<G>, "hal: I2C not on this part");
@@ -58,8 +63,12 @@ namespace detail {
 /// @tparam Address 7-bit own address.
 /// @tparam Handler a hal::i2c_target_handler.
 /// @tparam N the longest write kept.
-template <auto G, std::uint8_t Address, i2c_target_handler Handler, std::size_t N = 32>
-struct i2c_target : decltype(detail::select_i2c_target<G, Address, Handler, N>()) {};
+template <auto               G,
+          std::uint8_t       Address,
+          i2c_target_handler Handler,
+          std::size_t        N = 32>
+struct i2c_target :
+  decltype(detail::select_i2c_target<G, Address, Handler, N>()) {};
 
 /// @}
 } // namespace erworks::hal

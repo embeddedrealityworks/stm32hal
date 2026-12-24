@@ -29,15 +29,21 @@ template <stdx::ct_string Trigger>
 [[nodiscard]] auto finish_on(auto begin, auto abort) -> async::sender auto {
   return async::just([begin] {
            // incite_on calls this even if the wait was stopped before it began.
-           if (not async::triggers<async::trigger_name<Trigger>, result<>>.empty()) {
+           if (
+             not async::triggers<async::trigger_name<Trigger>, result<>>.empty()) {
              begin();
            }
          }) |
          async::incite_on(async::trigger_scheduler<Trigger, result<>>{}) |
          async::let_value([](result<> outcome) {
            return async::make_variant_sender(
-             outcome.has_value(), [] { return async::just(); },
-             [=] { return async::just_error(outcome.error()); });
+             outcome.has_value(),
+             [] {
+               return async::just();
+             },
+             [=] {
+               return async::just_error(outcome.error());
+             });
          }) |
          async::let_stopped([abort] {
            abort();

@@ -16,7 +16,8 @@ namespace detail {
   auto select_dac() {
     if constexpr (has_reg<"dac", "dhr12r1", G>) {
       return ip::dac_v1<G, C>{};
-    } else if constexpr (has_reg<"dac", "dhr", G> and has_reg<"dac", "dor", G>) { // WL3x
+    } else if constexpr (has_reg<"dac", "dhr", G> and
+                         has_reg<"dac", "dor", G>) { // WL3x
       return ip::dac_v2<G, C>{};
     } else {
       static_assert(group<G>, "hal: DAC not on this part");

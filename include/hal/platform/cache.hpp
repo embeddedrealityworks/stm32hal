@@ -4,9 +4,11 @@
 /// Caches (ip::cache_v1), each a hal::cache:
 ///
 /// @code
-/// hal::art<mcu::flash>::enable();         // flash prefetch and caches (F2/F4/F7/G4/L4...)
-/// hal::icache<mcu::icache>::enable();     // H5, L5, U5...
-/// hal::dcache<mcu::dcache1>::flush();     // before DMA reads what the CPU wrote
+/// // flash prefetch and caches (F2/F4/F7/G4/L4...)
+/// hal::art<mcu::flash>::enable();
+/// hal::icache<mcu::icache>::enable(); // H5, L5, U5...
+/// // before DMA reads what the CPU wrote
+/// hal::dcache<mcu::dcache1>::flush();
 /// @endcode
 #include <hal/platform/ip/cache_v1.hpp>
 #include <hal/system.hpp>

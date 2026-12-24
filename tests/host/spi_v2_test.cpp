@@ -21,7 +21,9 @@ namespace d   = erworks::hal::detail;
 using namespace hal::units;
 
 namespace {
-using bus = hal::spi_controller<mcu::spi1, {.max_speed = 1'000'000 * Hz, .mode = hal::SpiMode::mode3}>;
+using bus = hal::spi_controller<mcu::spi1,
+                                {.max_speed = 1'000'000 * Hz,
+                                 .mode      = hal::SpiMode::mode3}>;
 
 template <stdx::ct_string R>
 auto addr() {
@@ -29,17 +31,17 @@ auto addr() {
 }
 
 struct model {
-  std::uint32_t sent = 0, starts = 0;
-  bool          eot_cleared = false;
+  std::uint32_t             sent = 0, starts = 0;
+  bool                      eot_cleared = false;
   std::vector<std::uint8_t> out;
 } chip;
 
 void install() {
-  chip = {};
+  chip                          = {};
   mock::on_store[addr<"cr1">()] = [](std::uint32_t &v) {
     if ((v & bus::cstart) != 0) {
       ++chip.starts;
-      chip.sent = 0;
+      chip.sent                = 0;
       mock::regs[addr<"sr">()] = bus::txp;
     }
   };
@@ -60,8 +62,17 @@ void install() {
     }
   };
 }
-auto raised() -> bool { return (mock::regs[addr<"sr">()] & mock::regs[addr<"ier">()]) != 0; }
-auto finish(auto t) -> outcome { return run(std::move(t), raised, [] { bus::on_irq(); }); }
+
+auto raised() -> bool {
+  return (mock::regs[addr<"sr">()] & mock::regs[addr<"ier">()]) != 0;
+}
+
+auto finish(auto t) -> outcome {
+  return run(std::move(t), raised, [] {
+    bus::on_irq();
+  });
+}
+
 constexpr bus port{};
 } // namespace
 
@@ -71,25 +82,30 @@ auto main() -> int {
     bus::init();
     auto const cfg2 = mock::regs[addr<"cfg2">()];
     expect((cfg2 >> 22 & 1U) == 1U and (cfg2 >> 26 & 1U) == 1U); // MASTER, SSM
-    expect((cfg2 >> 24 & 3U) == 3U);                            // CPHA, CPOL
+    expect((cfg2 >> 24 & 3U) == 3U);                             // CPHA, CPOL
     auto const cfg1 = mock::regs[addr<"cfg1">()];
     expect((cfg1 & 0x1FU) == 7U);
     expect((hal::bus_hz<mcu::spi1> >> ((cfg1 >> 28) + 1)) <= 1'000'000U);
-    expect((mock::regs[addr<"cr1">()] & bus::spe) == 0U and (mock::regs[addr<"cr1">()] & bus::ssi) != 0U);
+    expect((mock::regs[addr<"cr1">()] & bus::spe) == 0U and
+           (mock::regs[addr<"cr1">()] & bus::ssi) != 0U);
   };
 
-  "transfer: TSIZE, bytes out and in, padding, EOT cleared, SPE off after"_test = [] {
-    mock::reset();
-    install();
-    bus::init();
-    std::array const         tx{std::byte{0x12}, std::byte{0x34}};
-    std::array<std::byte, 3> rx{};
-    expect(finish(port.transfer(tx, rx)).ok());
-    expect(chip.starts == 1U and mock::regs[addr<"cr2">()] == 3U);
-    expect(chip.out == std::vector<std::uint8_t>{0x12, 0x34, 0xFF});
-    expect(rx == std::array{std::byte{0xED}, std::byte{0xCB}, std::byte{0x00}});
-    expect(chip.eot_cleared and (mock::regs[addr<"cr1">()] & bus::spe) == 0U and mock::regs[addr<"ier">()] == 0U);
-  };
+  "transfer: TSIZE, bytes out and in, padding, EOT cleared, SPE off after"_test =
+    [] {
+      mock::reset();
+      install();
+      bus::init();
+      std::array const         tx{std::byte{0x12}, std::byte{0x34}};
+      std::array<std::byte, 3> rx{};
+      expect(finish(port.transfer(tx, rx)).ok());
+      expect(chip.starts == 1U and mock::regs[addr<"cr2">()] == 3U);
+      expect(chip.out == std::vector<std::uint8_t>{0x12, 0x34, 0xFF});
+      expect(rx ==
+             std::array{std::byte{0xED}, std::byte{0xCB}, std::byte{0x00}});
+      expect(chip.eot_cleared and
+             (mock::regs[addr<"cr1">()] & bus::spe) == 0U and
+             mock::regs[addr<"ier">()] == 0U);
+    };
 
   "nothing to move completes at once"_test = [] {
     mock::reset();
@@ -105,8 +121,9 @@ auto main() -> int {
     bus::init();
     std::array<std::byte, 2> rx{};
     outcome                  out;
-    stoppable op{port.read(rx), out};
+    stoppable                op{port.read(rx), out};
     op.stop();
-    expect(out.stopped and mock::regs[addr<"ier">()] == 0U and (mock::regs[addr<"cr1">()] & bus::spe) == 0U);
+    expect(out.stopped and mock::regs[addr<"ier">()] == 0U and
+           (mock::regs[addr<"cr1">()] & bus::spe) == 0U);
   };
 }

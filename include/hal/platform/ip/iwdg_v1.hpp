@@ -23,7 +23,7 @@ namespace erworks::hal::ip {
 /// when a tighter timeout matters.
 inline constexpr std::uint32_t lsi_hz = [] {
   constexpr std::string_view f = mcu::config::mcu_family;
-  return f == "f0" or f == "f1" or f == "f3" ? 40'000U : 32'000U;
+  return f == "f0" or f == "f1" or f == "f3" ? 40000U : 32000U;
 }();
 
 /// IWDG: a hal::watchdog on the LSI; prescaler and reload at compile time.
@@ -45,15 +45,18 @@ struct iwdg_v1 {
     }
     return p;
   }();
-  static_assert(ticks <= (4096U << 8), "hal: IWDG timeout too long (max 26 s at 40 kHz, 32 s at 32 kHz)");
-  static constexpr std::uint32_t div = 4U << pr;                              ///< The prescaler.
-  static constexpr std::uint32_t rl  = ticks / div > 0 ? ticks / div - 1 : 0; ///< RLR: the reload.
+  static_assert(
+    ticks <= (4096U << 8),
+    "hal: IWDG timeout too long (max 26 s at 40 kHz, 32 s at 32 kHz)");
+  static constexpr std::uint32_t div = 4U << pr; ///< The prescaler.
+  static constexpr std::uint32_t rl =
+    ticks / div > 0 ? ticks / div - 1 : 0; ///< RLR: the reload.
 
   /// The window in counter steps.
-  static constexpr std::uint32_t win_ticks = static_cast<std::uint32_t>(
-    std::uint64_t{C.window.numerical_value_in(
-      mp_units::si::milli<mp_units::si::second>)} *
-    Lsi / 1000U / div);
+  static constexpr std::uint32_t win_ticks =
+    static_cast<std::uint32_t>(std::uint64_t{C.window.numerical_value_in(
+                                 mp_units::si::milli<mp_units::si::second>)} *
+                               Lsi / 1000U / div);
   /// The part has WINR.
   static constexpr bool windowed = detail::has_reg<"iwdg", "winr", G>;
   static_assert(windowed or win_ticks == 0, "hal: this IWDG has no window");
@@ -78,7 +81,9 @@ struct iwdg_v1 {
   }
 
   /// Reloads the counter (KR 0xAAAA).
-  static void kick() { detail::set_reg<"iwdg", "kr">(G, 0xAAAAU); }
+  static void kick() {
+    detail::set_reg<"iwdg", "kr">(G, 0xAAAAU);
+  }
 };
 
 /// @}

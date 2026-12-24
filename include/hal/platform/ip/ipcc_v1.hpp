@@ -27,8 +27,9 @@ struct ipcc_v1 {
   static_assert(detail::has_reg<"ipcc", "c1scr", G>, "hal: not an IPCC");
 
   static constexpr unsigned channels = 6;
-  /// CPU1 to CPU2 status: spelt C1TOC2SR, C1TO2SR (WB) or IC1TOC2SR (WL) by part.
-  static constexpr auto to_c2 = [] {
+  /// CPU1 to CPU2 status: spelt C1TOC2SR, C1TO2SR (WB) or IC1TOC2SR (WL) by
+  /// part.
+  static constexpr auto     to_c2    = [] {
     if constexpr (detail::has_reg<"ipcc", "c1toc2sr", G>) {
       return stdx::ct_string{"c1toc2sr"};
     } else if constexpr (detail::has_reg<"ipcc", "c1to2sr", G>) {
@@ -39,12 +40,15 @@ struct ipcc_v1 {
   }();
 
   /// Clock on.
-  static void init() { enable_clock<G>(); }
+  static void init() {
+    enable_clock<G>();
+  }
 
   /// Channel ch (1 to 6) flagged to CPU2.
   /// @return false when CPU2 hasn't taken the last one, or ch out of range.
   static auto send(unsigned ch) -> bool {
-    if (ch < 1 or ch > channels or (detail::get_reg<"ipcc", to_c2>(G) & bit(ch)) != 0) {
+    if (ch < 1 or ch > channels or
+        (detail::get_reg<"ipcc", to_c2>(G) & bit(ch)) != 0) {
       return false;
     }
     detail::set_reg<"ipcc", "c1scr">(G, bit(ch) << 16); // CHxS
@@ -53,7 +57,8 @@ struct ipcc_v1 {
 
   /// Whether CPU2 flagged channel ch.
   static auto pending(unsigned ch) -> bool {
-    return ch >= 1 and ch <= channels and (detail::get_reg<"ipcc", "c2toc1sr">(G) & bit(ch)) != 0;
+    return ch >= 1 and ch <= channels and
+           (detail::get_reg<"ipcc", "c2toc1sr">(G) & bit(ch)) != 0;
   }
 
   /// Channel ch taken: CPU2 may send again.
@@ -64,7 +69,9 @@ struct ipcc_v1 {
   }
 
 private:
-  static constexpr auto bit(unsigned ch) -> std::uint32_t { return 1U << (ch - 1); }
+  static constexpr auto bit(unsigned ch) -> std::uint32_t {
+    return 1U << (ch - 1);
+  }
 };
 
 /// @}

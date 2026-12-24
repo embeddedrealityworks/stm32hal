@@ -31,19 +31,22 @@ namespace erworks::hal::ip {
 /// @cond INTERNAL
 namespace cec_f1_detail {
   /// CSR bits.
-  constexpr std::uint32_t tsom = 1U << 0, teom = 1U << 1, terr = 1U << 2, tbtrf = 1U << 3, rsom = 1U << 4,
-                          reom = 1U << 5, rerr = 1U << 6, rbtf = 1U << 7;
+  constexpr std::uint32_t tsom = 1U << 0, teom = 1U << 1, terr = 1U << 2,
+                          tbtrf = 1U << 3, rsom = 1U << 4, reom = 1U << 5,
+                          rerr = 1U << 6, rbtf = 1U << 7;
   /// ESR: ACKE.
   constexpr std::uint32_t acke = 1U << 4;
 } // namespace cec_f1_detail
+
 /// @endcond
 
 /// F100's HDMI-CEC.
 /// @tparam G the instance (`mcu::cec`).
 template <auto G>
 struct cec_f1 {
-  static_assert(detail::has_reg<"cec", "csr", G>, "hal: not an F1 CEC instance");
-  static constexpr std::uint32_t pres = bus_hz<G> / 20'000U - 1U; ///< 50 us.
+  static_assert(detail::has_reg<"cec", "csr", G>,
+                "hal: not an F1 CEC instance");
+  static constexpr std::uint32_t pres = bus_hz<G> / 20000U - 1U; ///< 50 us.
   static_assert(pres <= 0x3FFFU, "hal: PCLK1 too fast for CEC_PRES");
 
   /// Clock on, time quantum, own logical address (0 to 14), on.
@@ -59,7 +62,9 @@ struct cec_f1 {
 
   /// A frame to `to` (15: broadcast), data with the opcode first.
   /// @return Error::nack (not acknowledged), Error::bus, Error::timeout.
-  static auto send(std::uint8_t to, std::span<std::byte const> data, milliseconds t) -> result<> {
+  static auto send(std::uint8_t               to,
+                   std::span<std::byte const> data,
+                   milliseconds               t) -> result<> {
     using namespace cec_f1_detail;
     set<"txd">(std::uint32_t{own} << 4 | (to & 0xFU));
     set<"csr">(tsom | (data.empty() ? teom : 0U));
@@ -94,7 +99,8 @@ struct cec_f1 {
   /// The next frame to us (or broadcast), data into buffer (opcode first,
   /// bytes past its end dropped).
   /// @return the header and the bytes kept, Error::bus, Error::timeout.
-  static auto receive(std::span<std::byte> buffer, milliseconds t) -> result<cec_frame> {
+  static auto receive(std::span<std::byte> buffer, milliseconds t)
+    -> result<cec_frame> {
     using namespace cec_f1_detail;
     auto const expired = clock{}.deadline(t);
     cec_frame  f{};
@@ -107,7 +113,8 @@ struct cec_f1 {
       if ((csr & rbtf) != 0) {
         auto const b = static_cast<std::uint8_t>(get<"rxd">());
         if ((csr & rsom) != 0) {
-          f = {static_cast<std::uint8_t>(b >> 4), static_cast<std::uint8_t>(b & 0xFU), 0};
+          f = {static_cast<std::uint8_t>(b >> 4),
+               static_cast<std::uint8_t>(b & 0xFU), 0};
         } else if (f.length < buffer.size()) {
           buffer[f.length++] = static_cast<std::byte>(b);
         }
@@ -127,6 +134,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"cec", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"cec", R>(G);

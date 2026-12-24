@@ -20,4 +20,6 @@ void ram_ecc() {
   }
 }
 
-void probe_ram_ecc() { ram_ecc<mcu::PROBE_RAM_ECC>(); }
+void probe_ram_ecc() {
+  ram_ecc<mcu::PROBE_RAM_ECC>();
+}

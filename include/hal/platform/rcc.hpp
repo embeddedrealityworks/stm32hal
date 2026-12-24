@@ -34,20 +34,22 @@ namespace detail {
   /// (APB1ENR1/2, AHB2/3), C0/G0/U0 (APBENR1/2, IOPENR: one APB), WBA
   /// (AHB4ENR: PWR). Add a
   /// family's names here.
-  /// H5/H7/N6 (APB1LENR/HENR, APB3-5, APB4LENR/HENR, AHB5), U3/U5 (AHB1ENR1/2, AHB2ENR1/2,
-  /// APB3), WBA (AHB5, APB7).
-  /// shortcut: APB4, APB5, APB7 are clocked as APB3 here (pclk3); true on
-  /// reset dividers, wrong once H7's D3PPRE or WBA's PPRE7 differ from PPRE3.
+  /// H5/H7/N6 (APB1LENR/HENR, APB3-5, APB4LENR/HENR, AHB5), U3/U5 (AHB1ENR1/2,
+  /// AHB2ENR1/2, APB3), WBA (AHB5, APB7). shortcut: APB4, APB5, APB7 are
+  /// clocked as APB3 here (pclk3); true on reset dividers, wrong once H7's
+  /// D3PPRE or WBA's PPRE7 differ from PPRE3.
   inline constexpr std::string_view enable_regs[] = {
-    "apb1enr",  "apb2enr",  "ahb1enr",  "ahbenr",   "ahb2enr", "apb1enr1", "apb1enr2", "ahb3enr",
-    "apbenr1",  "apbenr2",  "iopenr",   "ahb4enr",  "ahb5enr", "apb1lenr", "apb1henr", "apb3enr",
-    "apb4enr",  "apb5enr",  "apb7enr",  "ahb1enr1", "ahb1enr2", "ahb2enr1", "ahb2enr2", "apb4lenr",
+    "apb1enr",  "apb2enr",  "ahb1enr",  "ahbenr",   "ahb2enr",  "apb1enr1",
+    "apb1enr2", "ahb3enr",  "apbenr1",  "apbenr2",  "iopenr",   "ahb4enr",
+    "ahb5enr",  "apb1lenr", "apb1henr", "apb3enr",  "apb4enr",  "apb5enr",
+    "apb7enr",  "ahb1enr1", "ahb1enr2", "ahb2enr1", "ahb2enr2", "apb4lenr",
     "apb4henr", "apb0enr"};
-  inline constexpr Bus enable_buses[] = {
-    Bus::apb1, Bus::apb2, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb1, Bus::apb1, Bus::ahb,
-    Bus::apb1, Bus::apb1, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb1, Bus::apb1, Bus::apb3,
-    Bus::apb3, Bus::apb3, Bus::apb3, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb3,
-    Bus::apb3, Bus::ahb}; // WB0x/WL3x APB0 runs at HCLK
+  inline constexpr Bus enable_buses[] =
+    {Bus::apb1, Bus::apb2, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb1,
+     Bus::apb1, Bus::ahb,  Bus::apb1, Bus::apb1, Bus::ahb,  Bus::ahb,
+     Bus::ahb,  Bus::apb1, Bus::apb1, Bus::apb3, Bus::apb3, Bus::apb3,
+     Bus::apb3, Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::ahb,  Bus::apb3,
+     Bus::apb3, Bus::ahb}; // WB0x/WL3x APB0 runs at HCLK
   static_assert(std::size(enable_regs) == std::size(enable_buses));
 
   template <int I>
@@ -61,23 +63,23 @@ namespace detail {
   template <stdx::ct_string Name>
   constexpr auto stem_name = [] {
     constexpr std::string_view s{Name};
-    constexpr auto             v = s.substr(0, s.find_last_not_of("0123456789") + 1);
+    constexpr auto v = s.substr(0, s.find_last_not_of("0123456789") + 1);
     return stdx::ct_string<v.size() + 1>{v.data(), v.size()};
   }();
 
   /// The enable bit's candidate names, tried in order K = 0 to 3: <name>en;
   /// a family's spelling (F1: GPIO ports iop<x>en, the single CAN canen; F3:
-  /// ADC pairs adc12en/adc34en, usb_fs usben, quadspi qspien, octospi1 ospi1en, otg_hs otghsen, H7's otg1_hs usb1otghsen,
-  /// syscfg_comp_opamp syscfgen; hdmi_cec cecen (F446: cec);
-  /// spdif_rx spdifrxen (F446: spdifen); dcmi, pssi dcmi_pssien (N6's dcmi: pssien); WL's spi3 subghzspien; H7 swpmi swpen; comp comp12en (H7),
-  /// else syscfgen; opamp compen (L1), else syscfgen (G4); vrefbuf vrefen,
-  /// else syscfgen; sdadcN sdadNen (F37x); hrtim_* hrtim1en, H7 hrtimen;
-  /// tamp rtcapben; aes, L0/F423 crypen; cryp, H7 crypten;
-  /// dac1en for dac; H5: fdcan12en, usbfsen; F7: lptmi1en); a second one
-  /// (L1: gpiop<x>en; H503: dac12en; an unnumbered name numbered 1: C0's dma
-  /// is dma1en, U3's usb usb1en; H5/U5 otg_fs otgen,
-  /// H72x otg1_hs usb1otgen); the name without its number (L4's adc1 is
-  /// adcen). A K with no spelling repeats <name>en.
+  /// ADC pairs adc12en/adc34en, usb_fs usben, quadspi qspien, octospi1 ospi1en,
+  /// otg_hs otghsen, H7's otg1_hs usb1otghsen, syscfg_comp_opamp syscfgen;
+  /// hdmi_cec cecen (F446: cec); spdif_rx spdifrxen (F446: spdifen); dcmi, pssi
+  /// dcmi_pssien (N6's dcmi: pssien); WL's spi3 subghzspien; H7 swpmi swpen;
+  /// comp comp12en (H7), else syscfgen; opamp compen (L1), else syscfgen (G4);
+  /// vrefbuf vrefen, else syscfgen; sdadcN sdadNen (F37x); hrtim_* hrtim1en, H7
+  /// hrtimen; tamp rtcapben; aes, L0/F423 crypen; cryp, H7 crypten; dac1en for
+  /// dac; H5: fdcan12en, usbfsen; F7: lptmi1en); a second one (L1: gpiop<x>en;
+  /// H503: dac12en; an unnumbered name numbered 1: C0's dma is dma1en, U3's usb
+  /// usb1en; H5/U5 otg_fs otgen, H72x otg1_hs usb1otgen); the name without its
+  /// number (L4's adc1 is adcen). A K with no spelling repeats <name>en.
   template <stdx::ct_string Name, int K>
   constexpr auto enable_name = [] {
     constexpr std::string_view n{Name};
@@ -105,10 +107,13 @@ namespace detail {
       return stdx::ct_string{"otgen"}; // H5, U5
     } else if constexpr (K == 1 and n.starts_with("otg_hs")) {
       return stdx::ct_string{"otghsen"};
-    } else if constexpr (K == 1 and (n.starts_with("otg1_hs") or n.starts_with("otg2_hs"))) {
-      char const s[] = {'u', 's', 'b', n[3], 'o', 't', 'g', 'h', 's', 'e', 'n', 0};
+    } else if constexpr (K == 1 and (n.starts_with("otg1_hs") or
+                                     n.starts_with("otg2_hs"))) {
+      char const s[] = {'u', 's', 'b', n[3], 'o', 't',
+                        'g', 'h', 's', 'e',  'n', 0};
       return stdx::ct_string<12>{s, 11}; // H7 usb1otghsen, usb2otghsen
-    } else if constexpr (K == 2 and (n.starts_with("otg1_hs") or n.starts_with("otg2_hs"))) {
+    } else if constexpr (K == 2 and (n.starts_with("otg1_hs") or
+                                     n.starts_with("otg2_hs"))) {
       char const s[] = {'u', 's', 'b', n[3], 'o', 't', 'g', 'e', 'n', 0};
       return stdx::ct_string<10>{s, 9}; // H72x/H73x usb1otgen
     } else if constexpr (K == 1 and n.starts_with("syscfg_")) {
@@ -147,15 +152,18 @@ namespace detail {
     } else if constexpr (K == 1 and n == "spi3") {
       return stdx::ct_string{"subghzspien"}; // WL: spi3 is SUBGHZSPI
     } else if constexpr (K == 1 and (n == "dcmi" or n == "pssi")) {
-      return stdx::ct_string{"dcmi_pssien"}; // H5, H7A/B, H72x/73x, U5: one clock for both
+      return stdx::ct_string{
+        "dcmi_pssien"}; // H5, H7A/B, H72x/73x, U5: one clock for both
     } else if constexpr (K == 2 and n == "dcmi") {
-      return stdx::ct_string{"pssien"}; // N6: DCMI on the PSSI clock (ST's __HAL_RCC_DCMI_PSSI_CLK_ENABLE)
+      return stdx::ct_string{"pssien"}; // N6: DCMI on the PSSI clock (ST's
+                                        // __HAL_RCC_DCMI_PSSI_CLK_ENABLE)
     } else if constexpr (K == 1 and n == "swpmi") {
       return stdx::ct_string{"swpen"}; // H742/H743/H75x
     } else if constexpr (K == 1 and (n == "comp" or n == "comp1")) {
       return stdx::ct_string{"comp12en"}; // H7
     } else if constexpr (K == 2 and n == "comp") {
-      return stdx::ct_string{"syscfgen"}; // G0, G4, L4, L5, WB, WL: COMP on the SYSCFG clock
+      return stdx::ct_string{
+        "syscfgen"}; // G0, G4, L4, L5, WB, WL: COMP on the SYSCFG clock
     } else if constexpr (K == 1 and n == "opamp") {
       return stdx::ct_string{"compen"}; // L1: OPAMP on the COMP clock
     } else if constexpr (K == 2 and n == "opamp") {
@@ -168,7 +176,8 @@ namespace detail {
       char const s[] = {'s', 'd', 'a', 'd', n[5], 'e', 'n', 0};
       return stdx::ct_string<8>{s, 7}; // F37x's SVD spelling sdad1en
     } else if constexpr (K == 1 and n.starts_with("hrtim_")) {
-      return stdx::ct_string{"hrtim1en"}; // F334, G4: one clock for every HRTIM part
+      return stdx::ct_string{
+        "hrtim1en"}; // F334, G4: one clock for every HRTIM part
     } else if constexpr (K == 2 and n.starts_with("hrtim_")) {
       return stdx::ct_string{"hrtimen"}; // H7
     } else if constexpr (K == 2 and n == "aes") {
@@ -179,8 +188,11 @@ namespace detail {
       return stdx::ct_string{"rtcapben"}; // TAMP on the RTC's APB clock
     } else if constexpr (K == 1 and n == "lptim1") {
       return stdx::ct_string{"lptmi1en"}; // F7's SVD spelling
-    } else if constexpr (K == 2 and n.find_last_not_of("0123456789") == n.size() - 1) {
-      return Name + stdx::ct_string{"1en"}; // C0 dma, WBA i2c, gpdma, L0 lptim, L1 adc, U3 usb
+    } else if constexpr (K == 2 and
+                         n.find_last_not_of("0123456789") == n.size() - 1) {
+      return Name +
+             stdx::ct_string{
+               "1en"}; // C0 dma, WBA i2c, gpdma, L0 lptim, L1 adc, U3 usb
     } else {
       return en;
     }
@@ -192,14 +204,16 @@ namespace detail {
       return {Bus::none, -1, -1};
     } else if constexpr (K == 4) {
       return find_enable<Name, Reg + 1, 0>();
-    } else if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>, enable_name<Name, K>>) {
+    } else if constexpr (clk::has_field<rcc_t, "rcc", enable_reg<Reg>,
+                                        enable_name<Name, K>>) {
       return {enable_buses[Reg], Reg, K};
     } else {
       return find_enable<Name, Reg, K + 1>();
     }
   }
 
-  /// G has a clock enable bit (WB's SYSCFG and a few others are always clocked).
+  /// G has a clock enable bit (WB's SYSCFG and a few others are always
+  /// clocked).
   template <auto G>
   constexpr bool has_enable = [] {
     if constexpr (group<G>) {
@@ -262,9 +276,9 @@ namespace erworks::hal {
 /// @tparam G the timer instance.
 template <auto G>
 constexpr std::uint32_t timer_hz = [] {
-  using clocks  = mcu::config::clocks;
+  using clocks   = mcu::config::clocks;
   auto const bus = detail::enable_of<G>.bus;
-  auto const div = bus == detail::Bus::apb1 ? clocks::apb1_div
+  auto const div = bus == detail::Bus::apb1   ? clocks::apb1_div
                    : bus == detail::Bus::apb2 ? clocks::apb2_div
                    : bus == detail::Bus::apb3 ? clocks::apb3_div
                                               : 1U;

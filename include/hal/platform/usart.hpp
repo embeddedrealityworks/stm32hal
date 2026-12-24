@@ -10,7 +10,10 @@
 /// constexpr vcp port{};
 /// static_cast<void>(port.write("hello") | async::start_detached());
 /// // in a component's config:
-/// cib::extend<hal::serial_received<vcp>>([](hal::result<std::span<std::byte const>> r) { ... })
+/// cib::extend<hal::serial_received<vcp>>(
+///   [](hal::result<std::span<std::byte const>> r) {
+///     ...
+///   })
 /// @endcode
 #include <hal/platform/ip/usart_v1.hpp>
 #include <hal/serial.hpp>
@@ -35,8 +38,12 @@ namespace detail {
 /// @tparam G the instance (`mcu::usart2`...).
 /// @tparam C baud rate, data bits, parity, stop bits.
 /// @tparam Mode plain, RS-485 or half-duplex.
-template <auto G, serial_config C = serial_config{}, serial_mode Mode = serial_mode::uart>
-using usart = decltype(detail::select_usart<G, C, Mode>()); // an alias: serial_received names the port's own type
+template <auto          G,
+          serial_config C    = serial_config{},
+          serial_mode   Mode = serial_mode::uart>
+using usart =
+  decltype(detail::select_usart<G, C, Mode>()); // an alias: serial_received
+                                                // names the port's own type
 
 /// @}
 } // namespace erworks::hal

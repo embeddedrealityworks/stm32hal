@@ -19,15 +19,20 @@ namespace pd  = erworks::hal::ip::pwr_detail;
 
 namespace {
 int applied = 0;
+
 struct clocks {
-  static void apply() { ++applied; }
+  static void apply() {
+    ++applied;
+  }
 };
+
 using power = hal::ip::pwr_v1<mcu::pwr, clocks>;
 
 template <auto G, stdx::ct_string P, stdx::ct_string R>
 auto reg() -> std::uint32_t & {
   return mock::regs[d::clk::reg_address<decltype(G), P, R>];
 }
+
 template <auto G, stdx::ct_string P, stdx::ct_string R>
 auto stores() {
   std::vector<std::uint32_t> v;
@@ -38,7 +43,10 @@ auto stores() {
   }
   return v;
 }
-auto& pr() { return reg<mcu::exti, "exti", d::exti_reg<"pr">>(); }
+
+auto &pr() {
+  return reg<mcu::exti, "exti", d::exti_reg<"pr">>();
+}
 
 void fresh() {
   mock::reset();
@@ -53,16 +61,18 @@ auto main() -> int {
   "stop: low-power regulator, deep sleep, then everything put back"_test = [] {
     fresh();
     reg<mcu::pwr, "pwr", power::cr>() = 1U << 8U; // DBP, kept
-    pd::core_regs[pd::scr]       = 0x1;      // SLEEPONEXIT, kept
-    pd::core_regs[pd::iser]      = 0x0000'0101U;
-    pr()                         = 1U << 17U;
+    pd::core_regs[pd::scr]            = 0x1;      // SLEEPONEXIT, kept
+    pd::core_regs[pd::iser]           = 0x0000'0101U;
+    pr()                              = 1U << 17U;
     expect(power::stop(hal::wake_source::rtc) == hal::wake_source::rtc);
     auto const cr = stores<mcu::pwr, "pwr", power::cr>();
     expect(cr.size() == 2U);
-    expect(cr[0] == (1U << 8U | power::lpds | power::cwuf)); // PDDS clear: stop, not standby
+    expect(cr[0] == (1U << 8U | power::lpds |
+                     power::cwuf)); // PDDS clear: stop, not standby
     expect(cr[1] == 1U << 8U);
     expect(pd::core_regs[pd::scr] == 0x1U);
-    expect(pd::core_regs[pd::icpr] == 0xFFFF'FEFEU); // disabled IRQs unpended, enabled ones kept
+    expect(pd::core_regs[pd::icpr] ==
+           0xFFFF'FEFEU); // disabled IRQs unpended, enabled ones kept
     expect(applied == 1);
   };
 

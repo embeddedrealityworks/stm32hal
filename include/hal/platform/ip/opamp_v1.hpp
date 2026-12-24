@@ -31,7 +31,8 @@ namespace erworks::hal::ip {
 /// @{
 
 /// Op-amp N of instance G.
-/// @tparam G the instance (`mcu::opamp`, `mcu::opamp1` on H5, `mcu::syscfg_comp_opamp` on F3).
+/// @tparam G the instance (`mcu::opamp`, `mcu::opamp1` on H5,
+/// `mcu::syscfg_comp_opamp` on F3).
 /// @tparam N the op-amp, from 1.
 /// @tparam C its settings.
 template <auto G, unsigned N, opamp_config C = {}>
@@ -44,7 +45,8 @@ struct opamp_v1 {
   // L1's shared CSR: OPAxPD per op-amp.
   static constexpr auto pd = stdx::ct_string{"opa"} + n + stdx::ct_string{"pd"};
 
-  /// The op-amp's register: opamp<n>_csr, U3/U5's opamp2_crs, or one CSR (U0, L1).
+  /// The op-amp's register: opamp<n>_csr, U3/U5's opamp2_crs, or one CSR (U0,
+  /// L1).
   static constexpr auto reg = [] {
     constexpr auto csr = stdx::ct_string{"opamp"} + n + stdx::ct_string{"_csr"};
     constexpr auto crs = stdx::ct_string{"opamp"} + n + stdx::ct_string{"_crs"};
@@ -78,30 +80,40 @@ struct opamp_v1 {
   }
 
   static constexpr bool l1 = has<pd>;
-  static constexpr auto en = first<stdx::ct_string{"opaen"}, stdx::ct_string{"opamp"} + n + stdx::ct_string{"en"},
-                                   stdx::ct_string{"opamp"} + n + stdx::ct_string{"_en"}>();
+  static constexpr auto en =
+    first<stdx::ct_string{"opaen"},
+          stdx::ct_string{"opamp"} + n + stdx::ct_string{"en"},
+          stdx::ct_string{"opamp"} + n + stdx::ct_string{"_en"}>();
   static constexpr bool opamode = has<"opamode">;
 
   /// The part has op-amp N (U0's single CSR is op-amp 1's).
-  static constexpr bool exists = l1 or (not none(en) and (std::string_view{reg} != "csr" or N == 1));
+  static constexpr bool exists =
+    l1 or (not none(en) and (std::string_view{reg} != "csr" or N == 1));
 
   template <stdx::ct_string F>
   static constexpr auto mask = detail::field_mask<"opamp", reg, F, G>;
   template <stdx::ct_string F>
   static constexpr auto width = std::popcount(mask<F>);
 
-  static constexpr std::uint32_t gain_code = C.gain == 2 ? 0 : C.gain == 4 ? 1 : C.gain == 8 ? 2 : C.gain == 16 ? 3 : 99;
-  static constexpr std::uint32_t mode_code = C.mode == OpampMode::follower ? 3 : C.mode == OpampMode::pga ? 2 : 0;
+  static constexpr std::uint32_t gain_code = C.gain == 2    ? 0
+                                             : C.gain == 4  ? 1
+                                             : C.gain == 8  ? 2
+                                             : C.gain == 16 ? 3
+                                                            : 99;
+  static constexpr std::uint32_t mode_code = C.mode == OpampMode::follower ? 3
+                                             : C.mode == OpampMode::pga    ? 2
+                                                                           : 0;
 
   struct bits {
     std::uint32_t mask;
     std::uint32_t value;
   };
+
   /// The fields init() writes, and their values.
   static constexpr auto settings = [] {
     bits b{0, 0};
     auto add = [&]<stdx::ct_string F>(std::uint32_t v) {
-      b.mask |= mask<F>;
+      b.mask  |= mask<F>;
       b.value |= v << std::countr_zero(mask<F>);
     };
     if constexpr (not exists) {
@@ -113,12 +125,14 @@ struct opamp_v1 {
       if constexpr (opamode) {
         add.template operator()<"opamode">(mode_code);
         if constexpr (has<"vm_sel"> and width<"vm_sel"> >= 2) {
-          add.template operator()<"vm_sel">(C.mode == OpampMode::external ? 0 : 2);
+          add.template operator()<"vm_sel">(C.mode == OpampMode::external ? 0
+                                                                          : 2);
         }
       } else {
         add.template operator()<"vm_sel">(mode_code);
       }
-      add.template operator()<"pga_gain">(C.mode == OpampMode::pga ? gain_code : 0);
+      add.template operator()<"pga_gain">(C.mode == OpampMode::pga ? gain_code
+                                                                   : 0);
       if constexpr (has<"vp_sel">) {
         add.template operator()<"vp_sel">(C.plus);
       }
@@ -138,12 +152,15 @@ struct opamp_v1 {
   static void init() {
     static_assert(exists, "hal: the part has no op-amp N");
     static_assert(plus_fits, "hal: plus selection out of this op-amp's range");
-    static_assert(C.mode != OpampMode::pga or gain_code != 99, "hal: PGA gain is 2, 4, 8 or 16");
-    static_assert(not l1 or C.mode == OpampMode::external, "hal: L1's op-amps have fixed pins: external mode only");
+    static_assert(C.mode != OpampMode::pga or gain_code != 99,
+                  "hal: PGA gain is 2, 4, 8 or 16");
+    static_assert(not l1 or C.mode == OpampMode::external,
+                  "hal: L1's op-amps have fixed pins: external mode only");
     if constexpr (detail::has_enable<G>) {
       enable_clock<G>();
     }
-    detail::set_reg<"opamp", reg>(G, (detail::get_reg<"opamp", reg>(G) & ~settings.mask) | settings.value);
+    detail::set_reg<"opamp", reg>(
+      G, (detail::get_reg<"opamp", reg>(G) & ~settings.mask) | settings.value);
   }
 };
 

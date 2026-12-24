@@ -9,7 +9,8 @@
 /// - DCACHE (H5, U5): write-back, so flush() is clean-and-invalidate over the
 ///   whole address range (CACHECMD 3, STARTCMD, CMDENDF), and disable()
 ///   flushes first: clearing EN alone drops dirty lines.
-/// - ART, the flash accelerator: FLASH ACR's PRFTEN (PRFTBE on F0, F1), ICEN, DCEN, ARTEN
+/// - ART, the flash accelerator: FLASH ACR's PRFTEN (PRFTBE on F0, F1), ICEN,
+/// DCEN, ARTEN
 ///   (whichever the part has; flush pulses ICRST, DCRST, ARTRST with the
 ///   caches off), or H7's ART block for the CM4 (CTR.EN, PCACHEADDR at reset).
 ///
@@ -31,19 +32,27 @@ namespace erworks::hal::ip {
 /// @tparam G the instance (`mcu::icache`).
 template <auto G>
 struct icache_v1 {
-  static_assert(detail::has_field<"icache", "cr", "cacheinv", G>, "hal: not an ICACHE");
-  static constexpr std::uint32_t en = 1U, inv = 1U << 1, busy = 1U, busyend = 1U << 1;
+  static_assert(detail::has_field<"icache", "cr", "cacheinv", G>,
+                "hal: not an ICACHE");
+  static constexpr std::uint32_t en = 1U, inv = 1U << 1, busy = 1U,
+                                 busyend = 1U << 1;
 
-  static void enable() { set<"cr">(get<"cr">() | en); }
+  static void enable() {
+    set<"cr">(get<"cr">() | en);
+  }
 
   static void disable() {
     set<"cr">(get<"cr">() & ~en);
-    static_cast<void>(detail::poll([] -> result<bool> { return (get<"sr">() & busy) == 0; }));
+    static_cast<void>(detail::poll([] -> result<bool> {
+      return (get<"sr">() & busy) == 0;
+    }));
   }
 
   static void flush() {
     set<"cr">(get<"cr">() | inv);
-    static_cast<void>(detail::poll([] -> result<bool> { return (get<"sr">() & busyend) != 0; }));
+    static_cast<void>(detail::poll([] -> result<bool> {
+      return (get<"sr">() & busyend) != 0;
+    }));
     set<"fcr">(busyend);
   }
 
@@ -52,6 +61,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"icache", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"icache", R>(G);
@@ -62,7 +72,8 @@ private:
 /// @tparam G the instance (`mcu::dcache`, `dcache1`, `dcache2`).
 template <auto G>
 struct dcache_v1 {
-  static_assert(detail::has_field<"dcache", "cr", "cachecmd", G>, "hal: not a DCACHE");
+  static_assert(detail::has_field<"dcache", "cr", "cachecmd", G>,
+                "hal: not a DCACHE");
   static constexpr std::uint32_t en = 1U, busy = 1U, cmdend = 1U << 4;
   /// CR: CACHECMD 3 (clean and invalidate), STARTCMD.
   static constexpr std::uint32_t clean_inv = 3U << 8 | 1U << 11;
@@ -79,7 +90,9 @@ struct dcache_v1 {
   static void disable() {
     flush();
     set<"cr">(get<"cr">() & ~en);
-    static_cast<void>(detail::poll([] -> result<bool> { return (get<"sr">() & busy) == 0; }));
+    static_cast<void>(detail::poll([] -> result<bool> {
+      return (get<"sr">() & busy) == 0;
+    }));
   }
 
   /// Dirty lines written back and all dropped (nothing while disabled).
@@ -90,7 +103,9 @@ struct dcache_v1 {
     set<"cmdrsaddrr">(0);
     set<"cmdreaddrr">(0xFFFF'FFF0);
     set<"cr">((get<"cr">() & ~(7U << 8)) | clean_inv);
-    static_cast<void>(detail::poll([] -> result<bool> { return (get<"sr">() & cmdend) != 0; }));
+    static_cast<void>(detail::poll([] -> result<bool> {
+      return (get<"sr">() & cmdend) != 0;
+    }));
     set<"fcr">(cmdend);
   }
 
@@ -99,6 +114,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"dcache", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"dcache", R>(G);
@@ -121,13 +137,18 @@ struct art_v1 {
       return 0U;
     }
   }();
-  static constexpr std::uint32_t on  = acr_bit<"prften"> | acr_bit<"prftbe"> | acr_bit<"icen"> | acr_bit<"dcen"> | acr_bit<"arten">;
-  static constexpr std::uint32_t rst = acr_bit<"icrst"> | acr_bit<"dcrst"> | acr_bit<"artrst">;
+  static constexpr std::uint32_t on = acr_bit<"prften"> | acr_bit<"prftbe"> |
+                                      acr_bit<"icen"> | acr_bit<"dcen"> |
+                                      acr_bit<"arten">;
+  static constexpr std::uint32_t rst =
+    acr_bit<"icrst"> | acr_bit<"dcrst"> | acr_bit<"artrst">;
   /// Whether there is one (L5, H7 without an ART block and N6 have none).
   static constexpr bool exists = block or on != 0;
 
   static void enable() {
-    static_assert(exists, "hal: no flash accelerator (ACR PRFTEN/ICEN/ARTEN or an ART block)");
+    static_assert(
+      exists,
+      "hal: no flash accelerator (ACR PRFTEN/ICEN/ARTEN or an ART block)");
     if constexpr (block) {
       detail::set_reg<"art", "ctr">(G, detail::get_reg<"art", "ctr">(G) | 1U);
     } else {
@@ -136,7 +157,9 @@ struct art_v1 {
   }
 
   static void disable() {
-    static_assert(exists, "hal: no flash accelerator (ACR PRFTEN/ICEN/ARTEN or an ART block)");
+    static_assert(
+      exists,
+      "hal: no flash accelerator (ACR PRFTEN/ICEN/ARTEN or an ART block)");
     if constexpr (block) {
       detail::set_reg<"art", "ctr">(G, detail::get_reg<"art", "ctr">(G) & ~1U);
     } else {
@@ -146,7 +169,9 @@ struct art_v1 {
 
   /// Emptied: off, reset (ICRST, DCRST, ARTRST), back as it was.
   static void flush() {
-    static_assert(exists, "hal: no flash accelerator (ACR PRFTEN/ICEN/ARTEN or an ART block)");
+    static_assert(
+      exists,
+      "hal: no flash accelerator (ACR PRFTEN/ICEN/ARTEN or an ART block)");
     if constexpr (block) {
       auto const ctr = detail::get_reg<"art", "ctr">(G);
       detail::set_reg<"art", "ctr">(G, ctr & ~1U);
@@ -163,8 +188,13 @@ struct art_v1 {
   }
 
 private:
-  static auto acr() -> std::uint32_t { return detail::get_reg<"flash", "acr">(G); }
-  static void acr(std::uint32_t v) { detail::set_reg<"flash", "acr">(G, v); }
+  static auto acr() -> std::uint32_t {
+    return detail::get_reg<"flash", "acr">(G);
+  }
+
+  static void acr(std::uint32_t v) {
+    detail::set_reg<"flash", "acr">(G, v);
+  }
 };
 
 /// @}

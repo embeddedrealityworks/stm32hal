@@ -33,7 +33,8 @@ auto run() -> std::uint32_t {
   mock::regs[addr<amp::reg>()] = keep;
   amp::init();
   auto const v = mock::regs[addr<amp::reg>()];
-  expect((v & ~amp::settings.mask) == (keep & ~amp::settings.mask)) << "other bits kept, op-amp" << N;
+  expect((v & ~amp::settings.mask) == (keep & ~amp::settings.mask))
+    << "other bits kept, op-amp" << N;
   return v & amp::settings.mask;
 }
 
@@ -41,25 +42,35 @@ template <unsigned N>
 void check_one() {
   using p = hal::ip::opamp_v1<G, N>;
   if constexpr (p::l1) {
-    constexpr auto pd = 1U << (8 * (N - 1)); // OPA1PD bit 0, OPA2PD 8, OPA3PD 16
-    using amp         = hal::opamp<G, N, {.mode = Mode::external}>;
+    constexpr auto pd =
+      1U << (8 * (N - 1)); // OPA1PD bit 0, OPA2PD 8, OPA3PD 16
+    using amp = hal::opamp<G, N, {.mode = Mode::external}>;
     mock::reset();
     mock::regs[addr<amp::reg>()] = ~0U;
     amp::init();
-    expect(mock::regs[addr<amp::reg>()] == ~pd) << "L1: only OPAxPD cleared, op-amp" << N;
+    expect(mock::regs[addr<amp::reg>()] == ~pd)
+      << "L1: only OPAxPD cleared, op-amp" << N;
   } else if constexpr (p::opamode) {
-    constexpr bool vm2  = p::template width<"vm_sel"> >= 2;
+    constexpr bool vm2   = p::template width<"vm_sel"> >= 2;
     constexpr auto vm_nc = vm2 ? 2U << 8 : 0U; // VM_SEL[9:8] not connected
-    expect(run<N, {.mode = Mode::follower}>() == (1U | 3U << 2 | vm_nc)) << "follower" << N;
-    expect(run<N, {.mode = Mode::pga, .gain = 8}>() == (1U | 2U << 2 | 2U << 4 | vm_nc)) << "PGA x8" << N;
+    expect(run<N, {.mode = Mode::follower}>() == (1U | 3U << 2 | vm_nc))
+      << "follower" << N;
+    expect(run<N, {.mode = Mode::pga, .gain = 8}>() ==
+           (1U | 2U << 2 | 2U << 4 | vm_nc))
+      << "PGA x8" << N;
     if constexpr (p::template has<"vp_sel">) {
-      expect(run<N, {.mode = Mode::external, .plus = 1}>() == (1U | 1U << 10)) << "external, plus 1" << N;
+      expect(run<N, {.mode = Mode::external, .plus = 1}>() == (1U | 1U << 10))
+        << "external, plus 1" << N;
     }
   } else {
-    expect(run<N, {.mode = Mode::follower}>() == (1U | 3U << 5)) << "follower" << N;
-    expect(run<N, {.mode = Mode::pga, .gain = 8}>() == (1U | 2U << 5 | 2U << 14)) << "PGA x8" << N;
+    expect(run<N, {.mode = Mode::follower}>() == (1U | 3U << 5))
+      << "follower" << N;
+    expect(run<N, {.mode = Mode::pga, .gain = 8}>() ==
+           (1U | 2U << 5 | 2U << 14))
+      << "PGA x8" << N;
     if constexpr (p::template has<"vp_sel">) {
-      expect(run<N, {.mode = Mode::external, .plus = 1}>() == (1U | 1U << 2)) << "external, plus 1" << N;
+      expect(run<N, {.mode = Mode::external, .plus = 1}>() == (1U | 1U << 2))
+        << "external, plus 1" << N;
     }
   }
 }
@@ -73,6 +84,10 @@ void check() {
 } // namespace
 
 auto main() -> int {
-  "op-amp 1"_test = [] { check<1>(); };
-  "op-amp 2"_test = [] { check<2>(); }; // where the part has one
+  "op-amp 1"_test = [] {
+    check<1>();
+  };
+  "op-amp 2"_test = [] {
+    check<2>();
+  }; // where the part has one
 }

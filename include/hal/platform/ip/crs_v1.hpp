@@ -25,20 +25,26 @@ namespace erworks::hal::ip {
 /// @tparam G the instance (`mcu::crs`).
 template <auto G>
 struct crs_v1 {
-  static_assert(detail::has_field<"crs", "cr", "autotrimen", G>, "hal: not a CRS instance");
+  static_assert(detail::has_field<"crs", "cr", "autotrimen", G>,
+                "hal: not a CRS instance");
 
-  /// CFGR: SYNCPOL 0, SYNCSRC 10 (USB SOF), SYNCDIV 0, FELIM 0x22, RELOAD 0xBB7F.
+  /// CFGR: SYNCPOL 0, SYNCSRC 10 (USB SOF), SYNCDIV 0, FELIM 0x22, RELOAD
+  /// 0xBB7F.
   static constexpr std::uint32_t cfgr = 2U << 28 | 0x22U << 16 | 0xBB7FU;
 
   /// Clock, sync on USB SOF, automatic trimming on.
   static void init() {
     enable_clock<G>();
-    detail::set_reg<"crs", "cr">(G, detail::get_reg<"crs", "cr">(G) & ~(1U << 5 | 1U << 6)); // CEN off to configure
+    detail::set_reg<"crs", "cr">(
+      G, detail::get_reg<"crs", "cr">(G) &
+           ~(1U << 5 | 1U << 6)); // CEN off to configure
     detail::set_reg<"crs", "cfgr">(G, cfgr);
-    detail::set_reg<"crs", "cr">(G, detail::get_reg<"crs", "cr">(G) | 1U << 6 | 1U << 5); // AUTOTRIMEN, CEN
+    detail::set_reg<"crs", "cr">(G, detail::get_reg<"crs", "cr">(G) | 1U << 6 |
+                                      1U << 5); // AUTOTRIMEN, CEN
   }
 
-  /// Whether a sync came within the tolerance since the last call (SYNCOKF, cleared).
+  /// Whether a sync came within the tolerance since the last call (SYNCOKF,
+  /// cleared).
   static auto synced() -> bool {
     bool const ok = (detail::get_reg<"crs", "isr">(G) & 1U) != 0;
     if (ok) {

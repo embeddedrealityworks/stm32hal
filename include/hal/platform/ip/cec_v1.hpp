@@ -41,14 +41,19 @@ namespace cec_detail {
       return stdx::ct_string{""};
     }
   }
+
   /// CR: CECEN, TXSOM, TXEOM.
   constexpr std::uint32_t cecen = 1U << 0, txsom = 1U << 1, txeom = 1U << 2;
   /// ISR flags.
-  constexpr std::uint32_t rxbr = 1U << 0, rxend = 1U << 1, rxovr = 1U << 2, bre = 1U << 3, sbpe = 1U << 4,
-                          lbpe = 1U << 5, rxacke = 1U << 6, arblst = 1U << 7, txbr = 1U << 8, txend = 1U << 9,
-                          txudr = 1U << 10, txerr = 1U << 11, txacke = 1U << 12;
-  constexpr std::uint32_t rx_errors = rxovr | bre | sbpe | lbpe, tx_flags = 0x1F80U;
+  constexpr std::uint32_t rxbr = 1U << 0, rxend = 1U << 1, rxovr = 1U << 2,
+                          bre = 1U << 3, sbpe = 1U << 4, lbpe = 1U << 5,
+                          rxacke = 1U << 6, arblst = 1U << 7, txbr = 1U << 8,
+                          txend = 1U << 9, txudr = 1U << 10, txerr = 1U << 11,
+                          txacke    = 1U << 12;
+  constexpr std::uint32_t rx_errors = rxovr | bre | sbpe | lbpe,
+                          tx_flags  = 0x1F80U;
 } // namespace cec_detail
+
 /// @endcond
 
 /// HDMI-CEC.
@@ -56,7 +61,8 @@ namespace cec_detail {
 template <auto G>
 struct cec_v1 {
   static constexpr auto pre = cec_detail::prefix<G>();
-  static_assert(detail::has_reg<"cec", pre + stdx::ct_string{"isr"}, G>, "hal: not a CEC instance");
+  static_assert(detail::has_reg<"cec", pre + stdx::ct_string{"isr"}, G>,
+                "hal: not a CEC instance");
 
   /// Clock on, own logical address (0 to 14), on.
   static void init(std::uint8_t own_address) {
@@ -71,7 +77,9 @@ struct cec_v1 {
   /// A frame to `to` (15: broadcast), data with the opcode first.
   /// @return Error::nack (not acknowledged, or a broadcast refused),
   /// Error::bus (underrun, bit errors), Error::timeout.
-  static auto send(std::uint8_t to, std::span<std::byte const> data, milliseconds t) -> result<> {
+  static auto send(std::uint8_t               to,
+                   std::span<std::byte const> data,
+                   milliseconds               t) -> result<> {
     using namespace cec_detail;
     set<"isr">(tx_flags);
     set<"txdr">(std::uint32_t{own} << 4 | (to & 0xFU));
@@ -93,7 +101,8 @@ struct cec_v1 {
         return {};
       }
       if ((isr & arblst) != 0) {
-        set<"isr">(arblst); // TXSOM stays: the hardware sends again when the bus is free
+        set<"isr">(
+          arblst); // TXSOM stays: the hardware sends again when the bus is free
       }
       if ((isr & txbr) != 0 and i < data.size()) {
         set<"isr">(txbr);
@@ -114,11 +123,12 @@ struct cec_v1 {
   /// bytes past its end dropped).
   /// @return the header and the bytes kept, Error::bus (bit errors,
   /// overrun), Error::timeout.
-  static auto receive(std::span<std::byte> buffer, milliseconds t) -> result<cec_frame> {
+  static auto receive(std::span<std::byte> buffer, milliseconds t)
+    -> result<cec_frame> {
     using namespace cec_detail;
-    auto const    expired = clock{}.deadline(t);
-    cec_frame     f{};
-    bool          header = true;
+    auto const expired = clock{}.deadline(t);
+    cec_frame  f{};
+    bool       header = true;
     while (true) {
       auto const isr = get<"isr">();
       if ((isr & rx_errors) != 0) {
@@ -150,6 +160,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"cec", pre + R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"cec", pre + R>(G);

@@ -23,7 +23,8 @@ auto addr() -> std::uintptr_t {
   return d::clk::reg_address<decltype(G), "comp", R>;
 }
 
-/// What the layout gives comparator N: a plus and a minus selection of 1, inverted, where it has them.
+/// What the layout gives comparator N: a plus and a minus selection of 1,
+/// inverted, where it has them.
 template <unsigned N>
 constexpr auto config = [] {
   using p = hal::ip::comp_v1<G, N>;
@@ -48,6 +49,7 @@ constexpr auto en_bit() -> std::uint32_t {
     return 1U;
   }
 }
+
 template <class C>
 constexpr auto pol_bit() -> std::uint32_t {
   constexpr std::string_view pre{C::pre};
@@ -74,7 +76,8 @@ void check_one() {
   mock::regs[addr<R>()] = keep;
   cmp::init();
   auto const v = mock::regs[addr<R>()];
-  expect((v & ~cmp::settings.mask) == (keep & ~cmp::settings.mask)) << "other bits kept, comparator" << N;
+  expect((v & ~cmp::settings.mask) == (keep & ~cmp::settings.mask))
+    << "other bits kept, comparator" << N;
   expect((v & en_bit<cmp>()) == en_bit<cmp>()) << "EN, comparator" << N;
   expect((v & pol_bit<cmp>()) == pol_bit<cmp>()) << "polarity, comparator" << N;
   if constexpr (not cmp::none(cmp::minus)) {
@@ -83,7 +86,8 @@ void check_one() {
   if constexpr (not cmp::none(cmp::plus)) {
     expect(d::get<"comp", R, cmp::plus>(G) == 1U) << "plus, comparator" << N;
   }
-  if constexpr (cmp::none(cmp::plus) and cmp::plus_reach != 0) { // H5: INPSEL split into bits
+  if constexpr (cmp::none(cmp::plus) and
+                cmp::plus_reach != 0) { // H5: INPSEL split into bits
     constexpr auto bit0 = cmp::template f<"inpsel0">;
     if constexpr (cmp::plus_in_cfgr2) {
       expect(d::get<"comp", "cfgr2", bit0>(G) == 1U) << "plus bit 0 in CFGR2";
@@ -93,13 +97,13 @@ void check_one() {
   }
 
   if constexpr (not cmp::none(cmp::out)) {
-    constexpr auto m      = d::field_mask<"comp", R, cmp::out, G>;
+    constexpr auto m       = d::field_mask<"comp", R, cmp::out, G>;
     mock::regs[addr<R>()] |= m;
     expect(cmp::output());
     mock::regs[addr<R>()] &= ~m;
     expect(not cmp::output());
   } else {
-    constexpr auto m        = d::field_mask<"comp", "sr", cmp::val, G>;
+    constexpr auto m         = d::field_mask<"comp", "sr", cmp::val, G>;
     mock::regs[addr<"sr">()] = m;
     expect(cmp::output());
     mock::regs[addr<"sr">()] = ~m;
@@ -116,6 +120,10 @@ void check() {
 } // namespace
 
 auto main() -> int {
-  "comparator 1"_test = [] { check<1>(); };
-  "comparator 2"_test = [] { check<2>(); }; // where the part has one
+  "comparator 1"_test = [] {
+    check<1>();
+  };
+  "comparator 2"_test = [] {
+    check<2>();
+  }; // where the part has one
 }

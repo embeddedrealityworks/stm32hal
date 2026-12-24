@@ -2,9 +2,9 @@
 
 /// @defgroup can CAN
 /// stm32 implementation of <hal/can.hpp>, picked by the registers the
-/// instance has: hal::can (classic) and hal::canfd. The application sets the pins (TX alternate(), RX
-/// alternate_input(); F1 PA11/PA12 without a remap) and calls init() once
-/// hal::clock runs.
+/// instance has: hal::can (classic) and hal::canfd. The application sets the
+/// pins (TX alternate(), RX alternate_input(); F1 PA11/PA12 without a remap)
+/// and calls init() once hal::clock runs.
 #include <hal/can.hpp>
 #include <hal/platform/ip/bxcan.hpp>
 #include <hal/platform/ip/fdcan_v1.hpp>
@@ -18,8 +18,10 @@ namespace detail {
   auto select_can() {
     if constexpr (has_reg<"can", "btr", G>) {
       return ip::bxcan<G, C>{};
-    } else if constexpr (has_reg<"fdcan", "rxgfc", G> or has_reg<"fdcan", "sidfc", G>) {
-      return ip::fdcan_v1<G, canfd_config{.bitrate = C.bitrate, .mode = C.mode}, false>{};
+    } else if constexpr (has_reg<"fdcan", "rxgfc", G> or
+                         has_reg<"fdcan", "sidfc", G>) {
+      return ip::fdcan_v1<G, canfd_config{.bitrate = C.bitrate, .mode = C.mode},
+                          false>{};
     } else {
       static_assert(group<G>, "hal: CAN not on this part");
       static_assert(!group<G>, "hal: CAN IP not implemented yet");
@@ -28,7 +30,8 @@ namespace detail {
 
   template <auto G, canfd_config C>
   auto select_canfd() {
-    if constexpr (has_reg<"fdcan", "rxgfc", G> or has_reg<"fdcan", "sidfc", G>) {
+    if constexpr (has_reg<"fdcan", "rxgfc", G> or
+                  has_reg<"fdcan", "sidfc", G>) {
       return ip::fdcan_v1<G, C, true>{};
     } else {
       static_assert(group<G>, "hal: FDCAN not on this part");

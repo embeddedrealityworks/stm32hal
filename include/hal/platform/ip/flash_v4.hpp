@@ -41,7 +41,8 @@ struct flash_words {
       } else {
         return R + stdx::ct_string{"2"};
       }
-    } else if constexpr (detail::has_reg<"flash", stdx::ct_string{"ns"} + R, G>) {
+    } else if constexpr (detail::has_reg<"flash", stdx::ct_string{"ns"} + R,
+                                         G>) {
       return stdx::ct_string{"ns"} + R;
     } else {
       return R;
@@ -49,14 +50,18 @@ struct flash_words {
   }();
 
   /// Two register sets (H743, H7A3); H5 picks bank 2 with BKSEL.
-  static constexpr bool per_bank = detail::has_reg<"flash", "cr1", G> or detail::has_reg<"flash", "cr2", G>;
-  static constexpr bool bksel    = detail::has_field<"flash", name<"cr", 0>, "bksel", G>;
+  static constexpr bool per_bank =
+    detail::has_reg<"flash", "cr1", G> or detail::has_reg<"flash", "cr2", G>;
+  static constexpr bool bksel =
+    detail::has_field<"flash", name<"cr", 0>, "bksel", G>;
   /// SNB at 8 with START 7 and PSIZE (H743, H723), else at 6 with START 5.
-  static constexpr bool snb8 = detail::has_field<"flash", name<"cr", 0>, "psize", G> or
-                               detail::has_field<"flash", name<"cr", 0>, "psize1", G>;
+  static constexpr bool snb8 =
+    detail::has_field<"flash", name<"cr", 0>, "psize", G> or
+    detail::has_field<"flash", name<"cr", 0>, "psize1", G>;
 
   /// H7R/S: error flags in ISR, cleared through ICR; SR has only BSY/QW.
-  static constexpr bool isr = detail::has_reg<"flash", "icr", G> and detail::has_reg<"flash", "isr", G>;
+  static constexpr bool isr =
+    detail::has_reg<"flash", "icr", G> and detail::has_reg<"flash", "isr", G>;
   template <int B>
   static constexpr auto flags_reg = [] {
     if constexpr (isr) {
@@ -74,28 +79,34 @@ struct flash_words {
     }
   }();
 
-  static constexpr std::uint32_t size         = Kb * 1024U;     ///< Bytes.
-  static constexpr std::uint32_t program_size = snb8 ? 32 : 16; ///< One flash word.
-  static constexpr std::uint32_t sector       = snb8  ? 128U * 1024U
-                                                : isr ? size / 4 // SSN: two bits
-                                                      : 8192U;
-  static constexpr bool          two_banks    = (per_bank or bksel) and Kb > 128;
+  static constexpr std::uint32_t size = Kb * 1024U; ///< Bytes.
+  static constexpr std::uint32_t program_size =
+    snb8 ? 32 : 16; ///< One flash word.
+  static constexpr std::uint32_t sector    = snb8  ? 128U * 1024U
+                                             : isr ? size / 4 // SSN: two bits
+                                                   : 8192U;
+  static constexpr bool          two_banks = (per_bank or bksel) and Kb > 128;
 
   // CR, SR (and CCR, same positions) bits.
   static constexpr std::uint32_t lock = 1U << 0, pg = 1U << 1, ser = 1U << 2,
-                                 start = snb8 ? 1U << 7 : 1U << 5, psize32 = snb8 ? 2U << 4 : 0U,
-                                 bank2 = 1U << 31;
+                                 start     = snb8 ? 1U << 7 : 1U << 5,
+                                 psize32   = snb8 ? 2U << 4 : 0U,
+                                 bank2     = 1U << 31;
   static constexpr unsigned      snb_shift = snb8 ? 8 : 6;
-  static constexpr std::uint32_t bsy = 1U << 0, qw = 1U << 2, wrperr = 1U << 17,
-                                 bad = 0x7CU << 16, // PGSERR, STRBERR, INCERR (20 or 21), OPERR
-                                 clear = 0x1FFFU << 16;
+  static constexpr std::uint32_t
+    bsy = 1U << 0,
+    qw = 1U << 2, wrperr = 1U << 17,
+    bad   = 0x7CU << 16, // PGSERR, STRBERR, INCERR (20 or 21), OPERR
+    clear = 0x1FFFU << 16;
 
   /// The sector holding addr.
-  static auto block_at(std::uint32_t addr) -> flash_block { return {addr / sector * sector, sector}; }
+  static auto block_at(std::uint32_t addr) -> flash_block {
+    return {addr / sector * sector, sector};
+  }
 
   /// Erases the sector holding addr.
-  /// @return a sender; fails with Error::denied (write-protected, or past the end),
-  /// Error::bus, Error::timeout.
+  /// @return a sender; fails with Error::denied (write-protected, or past the
+  /// end), Error::bus, Error::timeout.
   static auto erase(std::uint32_t addr) -> async::sender auto {
     return result_of([addr]() -> result<> {
       if (addr >= size) {
@@ -103,32 +114,37 @@ struct flash_words {
       }
       bool const upper = two_banks and addr >= size / 2;
       auto const n     = (upper ? addr - size / 2 : addr) / sector;
-      auto const cr    = ser | psize32 | n << snb_shift | (upper and bksel ? bank2 : 0U);
-      return upper and per_bank ? erase_in<1>(cr, flash_detail::erase_limit) : erase_in<0>(cr, flash_detail::erase_limit);
+      auto const cr =
+        ser | psize32 | n << snb_shift | (upper and bksel ? bank2 : 0U);
+      return upper and per_bank ? erase_in<1>(cr, flash_detail::erase_limit)
+                                : erase_in<0>(cr, flash_detail::erase_limit);
     });
   }
 
   /// Programs flash words into erased flash.
-  /// @return a sender; fails with Error::denied (protected, misaligned, past the end),
-  /// Error::bus, Error::timeout.
-  static auto program(std::uint32_t addr, std::span<std::byte const> in) -> async::sender auto {
+  /// @return a sender; fails with Error::denied (protected, misaligned, past
+  /// the end), Error::bus, Error::timeout.
+  static auto program(std::uint32_t addr, std::span<std::byte const> in)
+    -> async::sender auto {
     return result_of([addr, in]() -> result<> {
-      if (addr % program_size != 0 or in.size() % program_size != 0 or addr > size or
-          in.size() > size - addr) {
+      if (addr % program_size != 0 or in.size() % program_size != 0 or
+          addr > size or in.size() > size - addr) {
         return std::unexpected(Error::denied);
       }
       result<> r{};
       for (std::size_t i = 0; i < in.size() and r; i += program_size) {
         auto const a = addr + static_cast<std::uint32_t>(i);
-        r = two_banks and per_bank and a >= size / 2 ? program_in<1>(a, in.data() + i, flash_detail::program_limit)
-                                                     : program_in<0>(a, in.data() + i, flash_detail::program_limit);
+        r = two_banks and per_bank and a >= size / 2
+              ? program_in<1>(a, in.data() + i, flash_detail::program_limit)
+              : program_in<0>(a, in.data() + i, flash_detail::program_limit);
       }
       return r;
     });
   }
 
   /// Reads flash as memory.
-  static auto read(std::uint32_t addr, std::span<std::byte> out) -> async::sender auto {
+  static auto read(std::uint32_t addr, std::span<std::byte> out)
+    -> async::sender auto {
     return result_of([addr, out]() -> result<> {
       return flash_detail::read<Mem>(size, addr, out);
     });
@@ -148,14 +164,17 @@ private:
   }
 
   template <int B>
-  static auto program_in(std::uint32_t addr, std::byte const *in, milliseconds timeout) -> result<> {
+  static auto program_in(std::uint32_t    addr,
+                         std::byte const *in,
+                         milliseconds     timeout) -> result<> {
     if (auto r = ready<B>(timeout); not r) {
       return r;
     }
     detail::set_reg<"flash", name<"cr", B>>(G, pg | psize32);
     std::array<std::uint32_t, program_size / 4> v{};
     std::memcpy(v.data(), in, program_size);
-    auto *const p = reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr);
+    auto *const p =
+      reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr);
     for (std::size_t k = 0; k < v.size(); ++k) {
       p[k] = v[k]; // the word's last write starts programming
     }

@@ -23,11 +23,13 @@ std::uint32_t volatile ms_ticks{};
 
 namespace {
 using i2c_t = hal::i2c_controller<mcu::i2c1>;
-using fast_t = hal::i2c_controller<mcu::i2c1, hal::i2c_config{.max_speed = 1 * MHz}>;
+using fast_t =
+  hal::i2c_controller<mcu::i2c1, hal::i2c_config{.max_speed = 1 * MHz}>;
 constexpr i2c_t bus{};
 static_assert(hal::i2c_driver<i2c_t>);
 static_assert(fast_t::speed == 400'000); // the fastest it does under 1 MHz
-static_assert(std::derived_from<i2c_t, hal::ip::i2c_v2<mcu::i2c1, hal::i2c_config{}>>);
+static_assert(
+  std::derived_from<i2c_t, hal::ip::i2c_v2<mcu::i2c1, hal::i2c_config{}>>);
 
 // TIMINGR from the kernel clock: the reference manuals' tables (RM0316, RM0351)
 // where they give one, and no value below the minimum clock for the speed.
@@ -35,7 +37,8 @@ static_assert(hal::ip::i2c_v2_timing(8'000'000, 100'000) == 0x1042'0F13U);
 static_assert(hal::ip::i2c_v2_timing(8'000'000, 400'000) == 0x0031'0309U);
 static_assert(hal::ip::i2c_v2_timing(16'000'000, 100'000) == 0x3042'0F13U);
 static_assert(hal::ip::i2c_v2_timing(48'000'000, 100'000) == 0xB042'0F13U);
-static_assert(hal::ip::i2c_v2_timing(48'000'000, 400'000) >> 28U == 5); // RM0351: PRESC 5
+static_assert(hal::ip::i2c_v2_timing(48'000'000, 400'000) >> 28U ==
+              5); // RM0351: PRESC 5
 static_assert(hal::ip::i2c_v2_timing(4'000'000, 400'000) == 0);
 static_assert(hal::ip::i2c_v2_timing(170'000'000, 400'000) != 0);
 
@@ -43,42 +46,46 @@ static_assert(hal::ip::i2c_v2_timing(170'000'000, 400'000) != 0);
 // takes the repeated IRQ once.
 #ifdef HOST_FAMILY_F0
 static_assert(not i2c_t::split and std::same_as<i2c_t::ev_irq, i2c_t::er_irq>);
-static_assert(std::same_as<hal::interrupts<i2c_t::ev_irq, i2c_t::er_irq>, hal::interrupts_of<i2c_t::ev_irq>>);
+static_assert(std::same_as<hal::interrupts<i2c_t::ev_irq, i2c_t::er_irq>,
+                           hal::interrupts_of<i2c_t::ev_irq>>);
 #else
-static_assert(i2c_t::split and hal::device_irq<"i2c1_er"> != hal::device_irq<"i2c1_ev">);
+static_assert(i2c_t::split and
+              hal::device_irq<"i2c1_er"> != hal::device_irq<"i2c1_ev">);
 #endif
 
-auto addr(auto reg) { return mock::address(mcu::i2c1, reg); }
+auto addr(auto reg) {
+  return mock::address(mcu::i2c1, reg);
+}
 
 constexpr std::uint32_t txis = 1U << 1U, rxne = 1U << 2U, nackf = 1U << 4U,
                         stopf = 1U << 5U, tc = 1U << 6U;
 constexpr std::uint32_t start_bit = 1U << 13U;
-constexpr std::uint8_t  device = 0x19;
+constexpr std::uint8_t  device    = 0x19;
 
-std::vector<std::uint8_t> sent;
-std::uint32_t             left    = 0;
-bool                      autoend = false;
+std::vector<std::uint8_t>  sent;
+std::uint32_t              left    = 0;
+bool                       autoend = false;
 std::vector<std::uint32_t> starts; // CR2 at each START
 
 void hardware() {
   mock::reset();
   sent.clear();
   starts.clear();
-  auto &isr = mock::regs[addr("isr"_r)];
+  auto &isr                     = mock::regs[addr("isr"_r)];
   mock::on_store[addr("cr2"_r)] = [&isr](std::uint32_t &cr2) {
     if ((cr2 & (1U << 13U)) == 0) {
       return;
     }
     starts.push_back(cr2);
-    cr2 &= ~(1U << 13U); // START clears once the address is out
-    left    = (cr2 >> 16U) & 0xFFU;
-    autoend = (cr2 & (1U << 25U)) != 0;
-    isr &= ~(txis | rxne | tc);
+    cr2     &= ~(1U << 13U); // START clears once the address is out
+    left     = (cr2 >> 16U) & 0xFFU;
+    autoend  = (cr2 & (1U << 25U)) != 0;
+    isr     &= ~(txis | rxne | tc);
     if (((cr2 >> 1U) & 0x7FU) != device) {
       isr |= nackf | stopf; // NACK: the hardware sends a STOP
     } else if ((cr2 & (1U << 10U)) != 0) {
-      isr |= rxne;
-      mock::regs[addr("rxdr"_r)] = 0x33;
+      isr                        |= rxne;
+      mock::regs[addr("rxdr"_r)]  = 0x33;
     } else {
       isr |= left == 0 ? (autoend ? stopf : tc) : txis;
     }
@@ -89,21 +96,36 @@ void hardware() {
       isr = (isr & ~txis) | (autoend ? stopf : tc);
     }
   };
-  mock::on_load[addr("rxdr"_r)] = [&isr, next = std::uint32_t{0x34}](std::uint32_t &b) mutable {  // runs after the value is read: sets the next one
-    b = next++;
-    if (--left == 0) {
-      isr = (isr & ~rxne) | (autoend ? stopf : tc);
-    }
+  mock::on_load[addr("rxdr"_r)] =
+    [&isr, next = std::uint32_t{0x34}](
+      std::uint32_t
+        &b) mutable { // runs after the value is read: sets the next one
+      b = next++;
+      if (--left == 0) {
+        isr = (isr & ~rxne) | (autoend ? stopf : tc);
+      }
+    };
+  mock::on_store[addr("icr"_r)] = [&isr](std::uint32_t &icr) {
+    isr &= ~icr;
   };
-  mock::on_store[addr("icr"_r)] = [&isr](std::uint32_t &icr) { isr &= ~icr; };
 }
 
-// Events with CR1's enables at the flags' own bits, except TCIE (6), STOPIE (5), NACKIE (4).
+// Events with CR1's enables at the flags' own bits, except TCIE (6), STOPIE
+// (5), NACKIE (4).
 auto raised() -> bool {
-  return (mock::regs[addr("cr1"_r)] & mock::regs[addr("isr"_r)] & (txis | rxne | nackf | stopf | tc)) != 0;
+  return (mock::regs[addr("cr1"_r)] & mock::regs[addr("isr"_r)] &
+          (txis | rxne | nackf | stopf | tc)) != 0;
 }
-auto finish(auto s) -> outcome { return run(std::move(s), raised, [] { i2c_t::on_ev_irq(); }); }
-auto irqs_off() -> bool { return mock::regs[addr("cr1"_r)] == 1U; } // PE alone
+
+auto finish(auto s) -> outcome {
+  return run(std::move(s), raised, [] {
+    i2c_t::on_ev_irq();
+  });
+}
+
+auto irqs_off() -> bool {
+  return mock::regs[addr("cr1"_r)] == 1U;
+} // PE alone
 } // namespace
 
 auto main() -> int {
@@ -120,7 +142,8 @@ auto main() -> int {
     hardware();
     std::array const tx{std::byte{0x20}, std::byte{0x57}};
     expect(finish(bus.write(device, tx)).ok());
-    expect(starts.size() == 1U and starts[0] == ((device << 1U) | start_bit | (2U << 16U) | (1U << 25U)));
+    expect(starts.size() == 1U and starts[0] == ((device << 1U) | start_bit |
+                                                 (2U << 16U) | (1U << 25U)));
     expect(sent == std::vector<std::uint8_t>{0x20, 0x57} and irqs_off());
   };
 
@@ -131,8 +154,11 @@ auto main() -> int {
     expect(finish(bus.write_read(device, tx, rx)).ok());
     expect(starts.size() == 2U);
     expect((starts[0] & (1U << 25U)) == 0U); // TC, not STOP, after the write
-    expect(starts[1] == ((device << 1U) | (1U << 10U) | start_bit | (3U << 16U) | (1U << 25U)));
-    expect(rx == std::array{std::byte{0x33}, std::byte{0x34}, std::byte{0x35}} and irqs_off());
+    expect(starts[1] == ((device << 1U) | (1U << 10U) | start_bit |
+                         (3U << 16U) | (1U << 25U)));
+    expect(rx ==
+             std::array{std::byte{0x33}, std::byte{0x34}, std::byte{0x35}} and
+           irqs_off());
   };
 
   "read alone: one START"_test = [] {
@@ -142,12 +168,14 @@ auto main() -> int {
     expect(starts.size() == 1U and rx[1] == std::byte{0x34});
   };
 
-  "probe: an empty write; a missing device NACKs and the flags clear"_test = [] {
-    hardware();
-    expect(finish(bus.probe(device)).ok());
-    expect(finish(bus.probe(0x50)).error == hal::Error::nack);
-    expect((mock::regs[addr("isr"_r)] & (nackf | stopf)) == 0U and irqs_off());
-  };
+  "probe: an empty write; a missing device NACKs and the flags clear"_test =
+    [] {
+      hardware();
+      expect(finish(bus.probe(device)).ok());
+      expect(finish(bus.probe(0x50)).error == hal::Error::nack);
+      expect((mock::regs[addr("isr"_r)] & (nackf | stopf)) == 0U and
+             irqs_off());
+    };
 
   "a bus error ends it"_test = [] {
     hardware();
@@ -175,7 +203,7 @@ auto main() -> int {
     hardware();
     std::array<std::byte, 2> rx{};
     outcome                  out;
-    stoppable op{bus.read(device, rx), out};
+    stoppable                op{bus.read(device, rx), out};
     op.stop();
     expect(out.stopped and irqs_off());
   };

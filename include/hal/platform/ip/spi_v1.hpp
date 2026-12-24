@@ -60,6 +60,7 @@ template <typename Bus>
 void on_rxne_irq_of() {
   Bus::on_rxne_irq();
 }
+
 template <typename Bus>
 void on_dma_irq_of() {
   Bus::on_dma_irq();
@@ -68,13 +69,19 @@ void on_dma_irq_of() {
 // The channel's interrupt; none without a channel.
 template <typename Dma, typename Flow, std::size_t Priority>
 struct dma_irq_of {
-  using type = interrupt::irq<Dma::irq_name, device_irq<Dma::irq_name>, Priority, interrupt::no_field_t,
-                              interrupt::policies<>, Flow>;
+  using type = interrupt::irq<Dma::irq_name,
+                              device_irq<Dma::irq_name>,
+                              Priority,
+                              interrupt::no_field_t,
+                              interrupt::policies<>,
+                              Flow>;
 };
+
 template <typename Flow, std::size_t Priority>
 struct dma_irq_of<no_dma, Flow, Priority> {
   using type = void;
 };
+
 /// @endcond
 
 /// SPI v1 (with or without the FIFO): a hal::spi_driver, 8-bit frames;
@@ -84,11 +91,14 @@ struct dma_irq_of<no_dma, Flow, Priority> {
 /// @tparam TxDma the TX DMA channel, or no_dma.
 template <auto G, spi_config C, typename TxDma = no_dma>
 struct spi_v1 : spi {
-  static constexpr bool dma = not std::is_same_v<TxDma, no_dma>;                  ///< Writes go by DMA.
-  static constexpr std::uint32_t clk  = bus_hz<G>;                                ///< The APB clock.
-  static constexpr bool          fifo = detail::has_field<"spi", ssp<G, "cr2">, "ds", G>; ///< The FIFO kind (CR2.DS).
+  static constexpr bool dma =
+    not std::is_same_v<TxDma, no_dma>;            ///< Writes go by DMA.
+  static constexpr std::uint32_t clk = bus_hz<G>; ///< The APB clock.
+  static constexpr bool          fifo =
+    detail::has_field<"spi", ssp<G, "cr2">, "ds", G>; ///< The FIFO kind
+                                                      ///< (CR2.DS).
   /// BR: SCK is clk / 2^(br + 1).
-  static constexpr std::uint32_t br  = [] {
+  static constexpr std::uint32_t br = [] {
     std::uint32_t b = 0;
     while (b < 7 and (clk >> (b + 1)) > hz<C.max_speed>) {
       ++b;
@@ -98,7 +108,8 @@ struct spi_v1 : spi {
   static_assert((clk >> (br + 1)) <= hz<C.max_speed>,
                 "hal: SPI max_speed below APB clock / 256");
 
-  /// Clock on, controller mode, BR, CPOL/CPHA, bit order, software chip select, enable.
+  /// Clock on, controller mode, BR, CPOL/CPHA, bit order, software chip select,
+  /// enable.
   static void init() {
     enable_clock<G>();
     auto const m = std::uint32_t{stdx::to_underlying(C.mode)};
@@ -110,7 +121,7 @@ struct spi_v1 : spi {
       detail::value<"lsbfirst">{C.bit_order == BitOrder::lsb_first ? 1U : 0U});
     if constexpr (fifo) {
       detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"ds">{7},
-                                detail::value<"frxth">{1});
+                                        detail::value<"frxth">{1});
     } else {
       detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"dff">{0});
     }
@@ -129,7 +140,8 @@ struct spi_v1 : spi {
   /// bits and halfword DR stores.
   /// @param next gives each frame; runs in the interrupt.
   static void start_stream(std::uint16_t (*next)()) {
-    static_assert(not fifo, "hal: SPI stream on the FIFO kind not implemented yet");
+    static_assert(not fifo,
+                  "hal: SPI stream on the FIFO kind not implemented yet");
     stream_next = next;
     detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"spe">{0});
     detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"dff">{1});
@@ -146,15 +158,24 @@ struct spi_v1 : spi {
     detail::set<"spi", ssp<G, "cr1">>(G, detail::value<"spe">{1});
   }
 
-  static constexpr auto name = decltype(G)::name; ///< The instance name, e.g. "spi1".
-  static constexpr auto trigger = name + stdx::ct_string{"_done"}; ///< The async trigger a transfer waits on.
+  static constexpr auto name =
+    decltype(G)::name; ///< The instance name, e.g. "spi1".
+  static constexpr auto trigger =
+    name + stdx::ct_string{"_done"}; ///< The async trigger a transfer waits on.
 
   /// The hal::spi_driver hook.
   /// @param tx bytes sent; a short tx is padded with defaults::spi_filler.
   /// @param rx bytes received; empty with a TxDma: tx goes by DMA.
-  [[nodiscard]] static auto transfer_impl(std::span<std::byte const> tx, std::span<std::byte> rx)
+  [[nodiscard]] static auto transfer_impl(std::span<std::byte const> tx,
+                                          std::span<std::byte>       rx)
     -> async::sender auto {
-    return detail::finish_on<trigger>([=] { begin(tx, rx); }, [] { abort(); });
+    return detail::finish_on<trigger>(
+      [=] {
+        begin(tx, rx);
+      },
+      [] {
+        abort();
+      });
   }
 
   /// Starts a transfer: the first byte now, the rest from the RXNE interrupt,
@@ -195,7 +216,7 @@ struct spi_v1 : spi {
 
   /// The DMA channel's interrupt: the next 65535 bytes, or the end.
   static void on_dma_irq()
-    requires dma
+  requires dma
   {
     auto const r = TxDma::finished();
     if (not r) {
@@ -210,26 +231,32 @@ struct spi_v1 : spi {
     detail::finish<trigger>(*r);
   }
 
-  /// The interrupt's flow. Unlogged: a named flow logs start, steps and end on every run.
-  struct irq_flow : flow::service<stdx::ct_string{"hal_"} + name,
-                                  flow::log_policies::none> {};
+  /// The interrupt's flow. Unlogged: a named flow logs start, steps and end on
+  /// every run.
+  struct irq_flow :
+    flow::service<stdx::ct_string{"hal_"} + name, flow::log_policies::none> {};
 
   static constexpr std::size_t irq_priority = 8; ///< Mid-range of 0 to 15.
 
   /// The SPI interrupt, for hal::interrupts.
-  using irq = interrupt::irq<name, device_irq<name>, irq_priority,
-                             interrupt::no_field_t, interrupt::policies<>, irq_flow>;
+  using irq = interrupt::irq<name,
+                             device_irq<name>,
+                             irq_priority,
+                             interrupt::no_field_t,
+                             interrupt::policies<>,
+                             irq_flow>;
 
   /// The DMA channel's flow.
-  struct dma_flow : flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_dma"},
-                                  flow::log_policies::none> {};
+  struct dma_flow :
+    flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_dma"},
+                  flow::log_policies::none> {};
 
   /// The TxDma channel's interrupt, for hal::interrupts; void with no_dma.
   using dma_irq = typename dma_irq_of<TxDma, dma_flow, irq_priority>::type;
 
 private:
   // Declared before on_irq: its initializer is not a complete-class context.
-  static inline std::uint16_t (*stream_next)() = nullptr;
+  static inline std::uint16_t              (*stream_next)() = nullptr;
   static inline std::span<std::byte const> pending_tx{};
   static inline std::span<std::byte>       pending_rx{};
   static inline std::size_t                left{}; ///< Bytes still to receive.
@@ -242,13 +269,17 @@ private:
     pending_tx   = pending_tx.subspan(1);
     return b;
   }
+
   static void put(std::byte b) {
     if constexpr (fifo) {
-      detail::set_reg8<"spi", ssp<G, "dr">>(G, std::to_integer<std::uint8_t>(b));
+      detail::set_reg8<"spi", ssp<G, "dr">>(G,
+                                            std::to_integer<std::uint8_t>(b));
     } else {
-      detail::set_reg<"spi", ssp<G, "dr">>(G, std::to_integer<std::uint32_t>(b));
+      detail::set_reg<"spi", ssp<G, "dr">>(G,
+                                           std::to_integer<std::uint32_t>(b));
     }
   }
+
   static auto get() -> std::byte {
     if constexpr (fifo) {
       return static_cast<std::byte>(detail::get_reg8<"spi", ssp<G, "dr">>(G));
@@ -258,10 +289,12 @@ private:
   }
 
   static void start_dma() {
-    auto const n = std::min<std::size_t>(pending_tx.size(), 0xFFFF); // NDTR is 16 bits
+    auto const n =
+      std::min<std::size_t>(pending_tx.size(), 0xFFFF); // NDTR is 16 bits
     detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"txdmaen">{1});
-    TxDma::template start<1>(DmaDir::to_peripheral, detail::reg_address<"spi", ssp<G, "dr">>(G),
-                             pending_tx.data(), static_cast<std::uint16_t>(n), TxDma::done_irq);
+    TxDma::template start<1>(
+      DmaDir::to_peripheral, detail::reg_address<"spi", ssp<G, "dr">>(G),
+      pending_tx.data(), static_cast<std::uint16_t>(n), TxDma::done_irq);
     pending_tx = pending_tx.subspan(n);
   }
 
@@ -270,7 +303,8 @@ private:
   /// DMA write reads nothing) and clears OVR: a DR read, then an SR read.
   static void drain() {
     static_cast<void>(detail::poll([] -> result<bool> {
-      return detail::get<"spi", ssp<G, "sr">, "txe">(G) != 0 and detail::get<"spi", ssp<G, "sr">, "bsy">(G) == 0;
+      return detail::get<"spi", ssp<G, "sr">, "txe">(G) != 0 and
+             detail::get<"spi", ssp<G, "sr">, "bsy">(G) == 0;
     }));
     static_cast<void>(detail::poll([] -> result<bool> {
       if (detail::get<"spi", ssp<G, "sr">, "rxne">(G) == 0) {
@@ -284,7 +318,8 @@ private:
 
   /// Leaves the caller's buffers alone from here on.
   static void abort() {
-    detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"rxneie">{0}, detail::value<"txdmaen">{0});
+    detail::set<"spi", ssp<G, "cr2">>(G, detail::value<"rxneie">{0},
+                                      detail::value<"txdmaen">{0});
     if constexpr (dma) {
       TxDma::stop();
     }
@@ -293,29 +328,33 @@ private:
 
 public:
   /// irq_flow's step: the stream's next frame, or the transfer's next byte.
-  static constexpr auto on_irq = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_txe"}>([] {
-    if (stream_next != nullptr) {
-      detail::set_reg<"spi", ssp<G, "dr">>(G, stream_next());
-    } else {
-      on_rxne_irq_of<spi_v1>();
-    }
-  });
-
-  /// dma_flow's step.
-  static constexpr auto on_dma = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_dma_step"}>(
-    [] {
-      if constexpr (dma) {
-        on_dma_irq_of<spi_v1>();
+  static constexpr auto on_irq =
+    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_txe"}>([] {
+      if (stream_next != nullptr) {
+        detail::set_reg<"spi", ssp<G, "dr">>(G, stream_next());
+      } else {
+        on_rxne_irq_of<spi_v1>();
       }
     });
+
+  /// dma_flow's step.
+  static constexpr auto on_dma =
+    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_dma_step"}>(
+      [] {
+        if constexpr (dma) {
+          on_dma_irq_of<spi_v1>();
+        }
+      });
 
   /// Its cib configuration: the flows and their steps.
   constexpr static auto config = [] {
     if constexpr (dma) {
-      return cib::config(cib::exports<irq_flow, dma_flow>, cib::extend<irq_flow>(*on_irq),
+      return cib::config(cib::exports<irq_flow, dma_flow>,
+                         cib::extend<irq_flow>(*on_irq),
                          cib::extend<dma_flow>(*on_dma));
     } else {
-      return cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
+      return cib::config(cib::exports<irq_flow>,
+                         cib::extend<irq_flow>(*on_irq));
     }
   }();
 };
@@ -332,11 +371,15 @@ public:
 /// @tparam Mode clock polarity and phase.
 template <auto G, spi_target_handler Handler, SpiMode Mode = SpiMode::mode0>
 struct spi_target_v1 {
-  static constexpr bool fifo = detail::has_field<"spi", ssp<G, "cr2">, "ds", G>; ///< The FIFO kind (CR2.DS).
+  static constexpr bool fifo =
+    detail::has_field<"spi", ssp<G, "cr2">, "ds", G>; ///< The FIFO kind
+                                                      ///< (CR2.DS).
   /// CR1: CPOL, CPHA, SPE; MSTR and SSM clear.
-  static constexpr std::uint32_t cr1 = std::uint32_t{stdx::to_underlying(Mode)} | 1U << 6;
+  static constexpr std::uint32_t cr1 =
+    std::uint32_t{stdx::to_underlying(Mode)} | 1U << 6;
   /// CR2: RXNEIE; on the FIFO kind DS 8 bits and FRXTH.
-  static constexpr std::uint32_t cr2 = 1U << 6 | (fifo ? 7U << 8 | 1U << 12 : 0U);
+  static constexpr std::uint32_t cr2 =
+    1U << 6 | (fifo ? 7U << 8 | 1U << 12 : 0U);
 
   /// Clock, target mode, the first byte out (0xFF), enable.
   static void init() {
@@ -358,18 +401,31 @@ struct spi_target_v1 {
     put(Handler::exchange(in));
   }
 
-  static constexpr auto name = decltype(G)::name; ///< The instance name, e.g. "spi1".
+  static constexpr auto name =
+    decltype(G)::name; ///< The instance name, e.g. "spi1".
+
   /// The interrupt's flow.
-  struct irq_flow : flow::service<stdx::ct_string{"hal_"} + name, flow::log_policies::none> {};
-  static constexpr std::size_t irq_priority = 4; ///< Above the default 8: a byte time to answer.
+  struct irq_flow :
+    flow::service<stdx::ct_string{"hal_"} + name, flow::log_policies::none> {};
+
+  static constexpr std::size_t irq_priority =
+    4; ///< Above the default 8: a byte time to answer.
   /// The SPI interrupt, for hal::interrupts.
-  using irq = interrupt::irq<name, device_irq<name>, irq_priority, interrupt::no_field_t,
-                             interrupt::policies<>, irq_flow>;
+  using irq = interrupt::irq<name,
+                             device_irq<name>,
+                             irq_priority,
+                             interrupt::no_field_t,
+                             interrupt::policies<>,
+                             irq_flow>;
   /// irq_flow's step.
-  static constexpr auto on_irq = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_target"}>(
-    [] { on_rxne_irq_of<spi_target_v1>(); });
+  static constexpr auto on_irq =
+    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_target"}>(
+      [] {
+        on_rxne_irq_of<spi_target_v1>();
+      });
   /// Its cib configuration.
-  constexpr static auto config = cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
+  constexpr static auto config =
+    cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
 
 private:
   static void put(std::uint8_t b) {

@@ -33,8 +33,11 @@ auto addr() -> std::uintptr_t {
 using bytes = std::vector<std::uint8_t>;
 
 // A source message: header (source, DFP, PD 3.0), data objects, a CRC.
-auto msg(std::uint8_t type, std::uint8_t id, std::vector<std::uint32_t> obj = {}) -> bytes {
-  auto const h = static_cast<std::uint16_t>(type | 1U << 5 | 2U << 6 | 1U << 8 | id << 9 | obj.size() << 12);
+auto msg(std::uint8_t               type,
+         std::uint8_t               id,
+         std::vector<std::uint32_t> obj = {}) -> bytes {
+  auto const h = static_cast<std::uint16_t>(type | 1U << 5 | 2U << 6 | 1U << 8 |
+                                            id << 9 | obj.size() << 12);
   bytes      b{static_cast<std::uint8_t>(h), static_cast<std::uint8_t>(h >> 8)};
   for (auto o : obj) {
     for (int k = 0; k < 4; ++k) {
@@ -44,20 +47,28 @@ auto msg(std::uint8_t type, std::uint8_t id, std::vector<std::uint32_t> obj = {}
   b.insert(b.end(), {0xC0, 0xC1, 0xC2, 0xC3});
   return b;
 }
-constexpr auto fixed(std::uint32_t mv, std::uint32_t ma) -> std::uint32_t { return mv / 50 << 10 | ma / 10; }
+
+constexpr auto fixed(std::uint32_t mv, std::uint32_t ma) -> std::uint32_t {
+  return mv / 50 << 10 | ma / 10;
+}
 
 struct model {
-  std::uint32_t      vstate = 1U << 16 | 0U << 18; // CC1 at default USB
-  std::deque<bytes>  rx;                           // to the sink
-  std::size_t        at = 0;
-  bool               rxon = false, rxend = false, hard_reset = false, ack = true, reject = false;
-  std::uint32_t      txsz = 0, txflags = 0;
-  bytes              tx;
-  std::vector<bytes> sent; // from the sink
-  std::uint8_t       id = 0;
-  std::vector<std::uint32_t> caps{fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 2000)};
+  std::uint32_t     vstate = 1U << 16 | 0U << 18; // CC1 at default USB
+  std::deque<bytes> rx;                           // to the sink
+  std::size_t       at   = 0;
+  bool              rxon = false, rxend = false, hard_reset = false, ack = true,
+                    reject = false;
+  std::uint32_t     txsz = 0, txflags = 0;
+  bytes             tx;
+  std::vector<bytes>         sent; // from the sink
+  std::uint8_t               id = 0;
+  std::vector<std::uint32_t> caps{fixed(5000, 3000), fixed(9000, 3000),
+                                  fixed(15000, 2000)};
 
-  void queue(bytes b) { rx.push_back(std::move(b)); }
+  void queue(bytes b) {
+    rx.push_back(std::move(b));
+  }
+
   void sent_one() {
     sent.push_back(tx);
     auto const h    = static_cast<std::uint16_t>(tx[0] | tx[1] << 8);
@@ -81,28 +92,33 @@ struct model {
       queue(msg(1, ++id, caps));
     }
   }
+
   auto sr() const -> std::uint32_t {
     bool const ne = rxon and not rx.empty() and at < rx.front().size();
-    return vstate | (ne ? 1U << 8 : 0U) | (rxend ? 1U << 12 : 0U) | (hard_reset ? 1U << 10 : 0U) |
-           (tx.size() < txsz ? 1U : 0U) | txflags;
+    return vstate | (ne ? 1U << 8 : 0U) | (rxend ? 1U << 12 : 0U) |
+           (hard_reset ? 1U << 10 : 0U) | (tx.size() < txsz ? 1U : 0U) |
+           txflags;
   }
 };
+
 model sim;
 
 // The mock reads a register before its load hook runs: keep these current.
 void sync_regs() {
-  mock::regs[addr<pd::sr_r>()]   = sim.sr();
-  mock::regs[addr<pd::rxdr_r>()] = sim.rx.empty() or sim.at >= sim.rx.front().size() ? 0U : sim.rx.front()[sim.at];
+  mock::regs[addr<pd::sr_r>()] = sim.sr();
+  mock::regs[addr<pd::rxdr_r>()] =
+    sim.rx.empty() or sim.at >= sim.rx.front().size() ? 0U
+                                                      : sim.rx.front()[sim.at];
 }
 
 void attach() {
   mock::reset();
-  sim = model{};
+  sim                              = model{};
   mock::on_store[addr<pd::cr_r>()] = [](std::uint32_t &v) {
     sim.rxon = (v & 1U << 5) != 0;
     if ((v & 1U << 2) != 0) { // TXSEND, cleared by the hardware
-      v &= ~(1U << 2);
-      sim.txsz = mock::regs[addr<pd::sz_r>()];
+      v        &= ~(1U << 2);
+      sim.txsz  = mock::regs[addr<pd::sz_r>()];
       expect(mock::regs[addr<pd::ord_r>()] == 0x8E318U);
     }
     sync_regs();
@@ -128,17 +144,21 @@ void attach() {
       sim.at    = 0;
       sim.rx.pop_front();
     }
-    sim.hard_reset = sim.hard_reset and (v & 1U << 10) == 0;
-    sim.txflags &= ~v;
+    sim.hard_reset  = sim.hard_reset and (v & 1U << 10) == 0;
+    sim.txflags    &= ~v;
     sync_regs();
   };
   sync_regs();
   pd::init();
 }
 
-auto header(bytes const &b) -> std::uint16_t { return static_cast<std::uint16_t>(b[0] | b[1] << 8); }
+auto header(bytes const &b) -> std::uint16_t {
+  return static_cast<std::uint16_t>(b[0] | b[1] << 8);
+}
+
 auto word(bytes const &b, std::size_t i) -> std::uint32_t {
-  return b[2 + 4 * i] | b[3 + 4 * i] << 8 | b[4 + 4 * i] << 16 | static_cast<std::uint32_t>(b[5 + 4 * i]) << 24;
+  return b[2 + 4 * i] | b[3 + 4 * i] << 8 | b[4 + 4 * i] << 16 |
+         static_cast<std::uint32_t>(b[5 + 4 * i]) << 24;
 }
 } // namespace
 
@@ -150,19 +170,26 @@ auto main() -> int {
     }
   });
 
-  "init: 16 MHz kernel: /2, half-bit /14, windows; sink on both CC; dead battery off"_test = [] {
-    attach();
-    expect(pd::cfg1 == (0x9U << 20 | 1U << 17 | 7U << 11 | 16U << 6 | 13U));
-    expect(mock::regs[addr<pd::cfg1_r>()] == (pd::cfg1 | 1U << 31));
-    expect(mock::regs[addr<pd::cr_r>()] == (1U << 9 | 3U << 10));
+  "init: 16 MHz kernel: /2, half-bit /14, windows; sink on both CC; dead battery off"_test =
+    [] {
+      attach();
+      expect(pd::cfg1 == (0x9U << 20 | 1U << 17 | 7U << 11 | 16U << 6 | 13U));
+      expect(mock::regs[addr<pd::cfg1_r>()] == (pd::cfg1 | 1U << 31));
+      expect(mock::regs[addr<pd::cr_r>()] == (1U << 9 | 3U << 10));
 #if defined(HOST_FAMILY_G4)
-    expect((mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr", "pwr_cr3">] & 1U << 14) != 0);
+      expect(
+        (mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr", "pwr_cr3">] &
+         1U << 14) != 0);
 #elif defined(HOST_FAMILY_U5) or defined(HOST_FAMILY_H5)
-    expect((mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr", "pwr_ucpdr">] & 1U) != 0);
+      expect((mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr",
+                                             "pwr_ucpdr">] &
+              1U) != 0);
 #elif defined(HOST_FAMILY_G0)
-    expect((mock::regs[d::clk::reg_address<decltype(mcu::exticr), "syscfg", "cfgr1">] & 1U << 9) != 0);
+      expect((mock::regs[d::clk::reg_address<decltype(mcu::exticr), "syscfg",
+                                             "cfgr1">] &
+              1U << 9) != 0);
 #endif
-  };
+    };
 
   "offer: the stronger CC line"_test = [] {
     attach();
@@ -178,22 +205,26 @@ auto main() -> int {
     expect(pd::offer() == hal::type_c_current::none);
   };
 
-  "request: 9 V 2 A from the second PDO, each source message acknowledged"_test = [] {
-    attach();
-    sim.vstate = 3U << 18; // attached on CC2
-    sync_regs();
-    sim.queue(msg(1, 0, sim.caps));
-    auto const r = pd::request(9000 * mV, 2000, 100 * ms);
-    expect(r.has_value());
-    expect((mock::regs[addr<pd::cr_r>()] & (1U << 5 | 1U << 6)) == (1U << 5 | 1U << 6)); // PHYRXEN, CC2
-    expect(sim.sent.size() == 4U);
-    // GoodCRC for the capabilities (id 0, PD 2.0 until then), the Request, GoodCRC for Accept and PS_RDY.
-    expect(header(sim.sent[0]) == (1U | 1U << 6) and sim.sent[0].size() == 2U);
-    expect(header(sim.sent[1]) == (2U | 2U << 6 | 1U << 12));
-    expect(word(sim.sent[1], 0) == (2U << 28 | 1U << 24 | 200U << 10 | 200U));
-    expect(header(sim.sent[2]) == (1U | 2U << 6 | 1U << 9));
-    expect(header(sim.sent[3]) == (1U | 2U << 6 | 2U << 9));
-  };
+  "request: 9 V 2 A from the second PDO, each source message acknowledged"_test =
+    [] {
+      attach();
+      sim.vstate = 3U << 18; // attached on CC2
+      sync_regs();
+      sim.queue(msg(1, 0, sim.caps));
+      auto const r = pd::request(9000 * mV, 2000, 100 * ms);
+      expect(r.has_value());
+      expect((mock::regs[addr<pd::cr_r>()] & (1U << 5 | 1U << 6)) ==
+             (1U << 5 | 1U << 6)); // PHYRXEN, CC2
+      expect(sim.sent.size() == 4U);
+      // GoodCRC for the capabilities (id 0, PD 2.0 until then), the Request,
+      // GoodCRC for Accept and PS_RDY.
+      expect(header(sim.sent[0]) == (1U | 1U << 6) and
+             sim.sent[0].size() == 2U);
+      expect(header(sim.sent[1]) == (2U | 2U << 6 | 1U << 12));
+      expect(word(sim.sent[1], 0) == (2U << 28 | 1U << 24 | 200U << 10 | 200U));
+      expect(header(sim.sent[2]) == (1U | 2U << 6 | 1U << 9));
+      expect(header(sim.sent[3]) == (1U | 2U << 6 | 2U << 9));
+    };
 
   "request: again, Get_Source_Cap first with the next id"_test = [] {
     attach();
@@ -232,15 +263,16 @@ auto main() -> int {
     expect(sim.sent.size() == 4U); // GoodCRC, then the Request three times
   };
 
-  "request: a hard reset, Error::bus; nothing at all, Error::timeout"_test = [] {
-    attach();
-    sim.hard_reset = true;
-    sync_regs();
-    auto r = pd::request(9000 * mV, 1000, 100 * ms);
-    expect(not r and r.error() == hal::Error::bus);
+  "request: a hard reset, Error::bus; nothing at all, Error::timeout"_test =
+    [] {
+      attach();
+      sim.hard_reset = true;
+      sync_regs();
+      auto r = pd::request(9000 * mV, 1000, 100 * ms);
+      expect(not r and r.error() == hal::Error::bus);
 
-    attach();
-    r = pd::request(9000 * mV, 1000, 5 * ms);
-    expect(not r and r.error() == hal::Error::timeout);
-  };
+      attach();
+      r = pd::request(9000 * mV, 1000, 5 * ms);
+      expect(not r and r.error() == hal::Error::timeout);
+    };
 }

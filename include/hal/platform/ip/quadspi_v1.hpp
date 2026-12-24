@@ -28,10 +28,12 @@ namespace erworks::hal::ip {
 /// @cond INTERNAL
 namespace qspi_detail {
   /// Clock / (p + 1) at or under max; 255 at most.
-  constexpr auto prescaler(std::uint32_t clk, std::uint32_t max) -> std::uint32_t {
+  constexpr auto prescaler(std::uint32_t clk, std::uint32_t max)
+    -> std::uint32_t {
     auto const p = (clk + max - 1) / max;
     return p == 0 ? 0 : (p > 256 ? 255 : p - 1);
   }
+
   /// The memory-mapped window by instance name: the first instance at
   /// 0x90000000, the second 0x70000000, XSPI3 0x80000000, HSPI1 0xA0000000.
   /// shortcut: from the reference manuals, not the part data (it has none).
@@ -47,18 +49,27 @@ namespace qspi_detail {
     }
     return 0x9000'0000U;
   }
+
   /// A phase's line count as the IPs encode it (0 none ... 4 octal).
-  constexpr auto lines(QspiLines l) -> std::uint32_t { return static_cast<std::uint32_t>(l); }
+  constexpr auto lines(QspiLines l) -> std::uint32_t {
+    return static_cast<std::uint32_t>(l);
+  }
 
   /// SR/FCR bits, the same on QUADSPI and OCTOSPI.
-  inline constexpr std::uint32_t tef = 1U << 0, tcf = 1U << 1, ftf = 1U << 2, busy = 1U << 5;
+  inline constexpr std::uint32_t tef = 1U << 0, tcf = 1U << 1, ftf = 1U << 2,
+                                 busy = 1U << 5;
 
   /// The indirect transfer both IPs share. Ip gives the offsets (sr, fcr,
   /// dlr, dr, cr), regs, and setup(cmd, fmode) / start(cmd); Mem the access.
   template <typename Ip, typename Mem>
   struct flow {
-    static auto rd(std::uintptr_t o) -> std::uint32_t { return Mem::load(Ip::regs + o); }
-    static void wr(std::uintptr_t o, std::uint32_t v) { Mem::store(Ip::regs + o, v); }
+    static auto rd(std::uintptr_t o) -> std::uint32_t {
+      return Mem::load(Ip::regs + o);
+    }
+
+    static void wr(std::uintptr_t o, std::uint32_t v) {
+      Mem::store(Ip::regs + o, v);
+    }
 
     /// Out of memory-mapped mode (ABORT) when the IP is busy.
     template <typename E>
@@ -74,8 +85,10 @@ namespace qspi_detail {
       return {};
     }
 
-    static auto transfer(qspi_command const &c, std::span<std::uint8_t const> tx, std::span<std::uint8_t> rx,
-                         milliseconds t) -> result<> {
+    static auto transfer(qspi_command const           &c,
+                         std::span<std::uint8_t const> tx,
+                         std::span<std::uint8_t>       rx,
+                         milliseconds                  t) -> result<> {
       if (not tx.empty() and not rx.empty()) {
         return std::unexpected(Error::denied); // half duplex
       }
@@ -84,7 +97,8 @@ namespace qspi_detail {
         return r;
       }
       bool const        reading = not rx.empty();
-      std::size_t const n       = c.data_lines == QspiLines::none ? 0 : (reading ? rx.size() : tx.size());
+      std::size_t const n =
+        c.data_lines == QspiLines::none ? 0 : (reading ? rx.size() : tx.size());
       wr(Ip::fcr, tef | tcf);
       if (n != 0) {
         wr(Ip::dlr, static_cast<std::uint32_t>(n - 1));
@@ -125,6 +139,7 @@ namespace qspi_detail {
     }
   };
 } // namespace qspi_detail
+
 /// @endcond
 
 /// QUADSPI.
@@ -134,21 +149,25 @@ namespace qspi_detail {
 template <auto G, qspi_config C = qspi_config{}, typename Mem = mapped_words>
 struct quadspi_v1 {
   /// Register offsets.
-  static constexpr std::uintptr_t cr = 0x00, dcr = 0x04, sr = 0x08, fcr = 0x0C, dlr = 0x10, ccr = 0x14, ar = 0x18,
-                                  dr = 0x20;
-  static constexpr std::uintptr_t regs   = [] {
+  static constexpr std::uintptr_t cr = 0x00, dcr = 0x04, sr = 0x08, fcr = 0x0C,
+                                  dlr = 0x10, ccr = 0x14, ar = 0x18, dr = 0x20;
+  static constexpr std::uintptr_t regs = [] {
     if constexpr (detail::has_reg<"quadspi", "cr", G>) {
       return detail::reg_address<"quadspi", "cr">(G);
     } else {
       return detail::reg_address<"quadspi", "quadspi_cr">(G);
     }
   }();
-  static constexpr std::uintptr_t window = qspi_detail::window(std::string_view{decltype(G)::name});
+  static constexpr std::uintptr_t window =
+    qspi_detail::window(std::string_view{decltype(G)::name});
   /// CR.PRESCALER for C.max_speed from the AHB clock.
-  static constexpr std::uint32_t prescaler =
-    qspi_detail::prescaler(bus_hz<G>, static_cast<std::uint32_t>(C.max_speed.numerical_value_in(mp_units::si::hertz)));
+  static constexpr std::uint32_t prescaler = qspi_detail::prescaler(
+    bus_hz<G>,
+    static_cast<std::uint32_t>(
+      C.max_speed.numerical_value_in(mp_units::si::hertz)));
 
-  /// Clock, flash size, 2-cycle chip select high time, half-cycle sample shift, on.
+  /// Clock, flash size, 2-cycle chip select high time, half-cycle sample shift,
+  /// on.
   static auto init() -> result<> {
     enable_clock<G>();
     wr(cr, 0);
@@ -158,47 +177,66 @@ struct quadspi_v1 {
   }
 
   /// One indirect command; tx writes, rx reads (one of them, or neither).
-  /// @return Error::denied (octal lines, both tx and rx), Error::timeout, Error::bus (TEF).
-  static auto transfer(qspi_command const &c, std::span<std::uint8_t const> tx, std::span<std::uint8_t> rx,
-                       milliseconds t) -> result<> {
+  /// @return Error::denied (octal lines, both tx and rx), Error::timeout,
+  /// Error::bus (TEF).
+  static auto transfer(qspi_command const           &c,
+                       std::span<std::uint8_t const> tx,
+                       std::span<std::uint8_t>       rx,
+                       milliseconds                  t) -> result<> {
     return flow::transfer(c, tx, rx, t);
   }
 
   /// Memory-mapped reads with the read command (its address is ignored).
   static auto map(qspi_command const &c) -> result<> {
-    if (auto r = flow::idle(clock{}.deadline(10 * mp_units::si::milli<mp_units::si::second>)); not r) {
+    if (auto r = flow::idle(
+          clock{}.deadline(10 * mp_units::si::milli<mp_units::si::second>));
+        not r) {
       return r;
     }
     return setup(c, 3U, c.data_lines != QspiLines::none);
   }
 
   /// The mapped flash.
-  static auto base() -> std::byte const * { return reinterpret_cast<std::byte const *>(window); }
+  static auto base() -> std::byte const * {
+    return reinterpret_cast<std::byte const *>(window);
+  }
 
   /// @cond INTERNAL
-  /// CCR for c in fmode (0 write, 1 read, 3 mapped): starts the command when it has neither address nor data.
-  static auto setup(qspi_command const &c, std::uint32_t fmode, bool data) -> result<> {
+  /// CCR for c in fmode (0 write, 1 read, 3 mapped): starts the command when it
+  /// has neither address nor data.
+  static auto setup(qspi_command const &c, std::uint32_t fmode, bool data)
+    -> result<> {
     using qspi_detail::lines;
-    if (c.instruction_lines == QspiLines::octal or c.address_lines == QspiLines::octal or
-        c.data_lines == QspiLines::octal or c.address_bytes == 0 or c.address_bytes > 4) {
+    if (c.instruction_lines == QspiLines::octal or
+        c.address_lines == QspiLines::octal or
+        c.data_lines == QspiLines::octal or c.address_bytes == 0 or
+        c.address_bytes > 4) {
       return std::unexpected(Error::denied);
     }
-    wr(ccr, fmode << 26 | (data ? lines(c.data_lines) : 0U) << 24 | (c.dummy_cycles & 0x1FU) << 18 |
-              (c.address_lines != QspiLines::none ? c.address_bytes - 1U : 0U) << 12 | lines(c.address_lines) << 10 | lines(c.instruction_lines) << 8 |
+    wr(ccr, fmode << 26 | (data ? lines(c.data_lines) : 0U) << 24 |
+              (c.dummy_cycles & 0x1FU) << 18 |
+              (c.address_lines != QspiLines::none ? c.address_bytes - 1U : 0U)
+                << 12 |
+              lines(c.address_lines) << 10 | lines(c.instruction_lines) << 8 |
               c.instruction);
     return {};
   }
+
   /// AR starts a command with an address.
   static void start(qspi_command const &c) {
     if (c.address_lines != QspiLines::none) {
       wr(ar, c.address);
     }
   }
+
   /// @endcond
 
 private:
   using flow = qspi_detail::flow<quadspi_v1, Mem>;
-  static void wr(std::uintptr_t o, std::uint32_t v) { Mem::store(regs + o, v); }
+
+  static void wr(std::uintptr_t o, std::uint32_t v) {
+    Mem::store(regs + o, v);
+  }
 };
 
 /// @}

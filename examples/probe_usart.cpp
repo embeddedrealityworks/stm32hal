@@ -1,5 +1,6 @@
 // M24 probe, USART: one class per file so each compile holds one
-// selector's instantiations (probe.cpp calls it; built when PROBE_USART is set).
+// selector's instantiations (probe.cpp calls it; built when PROBE_USART is
+// set).
 #include "probe.hpp"
 
 #include <hal/platform/usart.hpp>

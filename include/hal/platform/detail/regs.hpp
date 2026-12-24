@@ -55,7 +55,8 @@ void set_reg(G /*g*/, std::uint32_t v) {
   using reg = clk::reg_type<G, P, R>;
   using T   = typename reg::type_t;
   static_cast<void>(
-    stm32::group_of_t<G>::bus_t::template write<reg::name, static_cast<T>(~T{}), T{}, T{}>(
+    stm32::group_of_t<G>::bus_t::template write<reg::name, static_cast<T>(~T{}),
+                                                T{}, T{}>(
       groov::get_address<reg>(), static_cast<T>(v)) |
     async::sync_wait());
 }
@@ -64,9 +65,10 @@ template <stdx::ct_string P, stdx::ct_string R, class G>
 auto get_reg(G /*g*/) -> std::uint32_t {
   using reg = clk::reg_type<G, P, R>;
   using T   = typename reg::type_t;
-  auto r    = stm32::group_of_t<G>::bus_t::template read<reg::name, static_cast<T>(~T{})>(
-                groov::get_address<reg>()) |
-              async::sync_wait();
+  auto r =
+    stm32::group_of_t<G>::bus_t::template read<reg::name, static_cast<T>(~T{})>(
+      groov::get_address<reg>()) |
+    async::sync_wait();
   return static_cast<std::uint32_t>(stdx::get<0>(*r));
 }
 
@@ -83,17 +85,19 @@ template <stdx::ct_string P, stdx::ct_string R, class G>
 void set_reg8(G /*g*/, std::uint8_t v) {
   using reg = clk::reg_type<G, P, R>;
   static_cast<void>(
-    stm32::group_of_t<G>::bus_t::template write<reg::name, std::uint8_t{0xFF}, std::uint8_t{},
-                             std::uint8_t{}>(groov::get_address<reg>(), v) |
+    stm32::group_of_t<G>::bus_t::template write<reg::name, std::uint8_t{0xFF},
+                                                std::uint8_t{}, std::uint8_t{}>(
+      groov::get_address<reg>(), v) |
     async::sync_wait());
 }
 
 template <stdx::ct_string P, stdx::ct_string R, class G>
 auto get_reg8(G /*g*/) -> std::uint8_t {
   using reg = clk::reg_type<G, P, R>;
-  auto r    = stm32::group_of_t<G>::bus_t::template read<reg::name, std::uint8_t{0xFF}>(
-                groov::get_address<reg>()) |
-              async::sync_wait();
+  auto r =
+    stm32::group_of_t<G>::bus_t::template read<reg::name, std::uint8_t{0xFF}>(
+      groov::get_address<reg>()) |
+    async::sync_wait();
   return stdx::get<0>(*r);
 }
 
@@ -105,11 +109,12 @@ auto get(G g) -> std::uint32_t {
 /// The bits field F occupies in register R of G.
 template <stdx::ct_string P, stdx::ct_string R, stdx::ct_string F, auto G>
 constexpr std::uint32_t field_mask =
-  clk::field_type<clk::reg_type<decltype(G), P, R>, F>::template mask<std::uint32_t>;
+  clk::field_type<clk::reg_type<decltype(G), P, R>,
+                  F>::template mask<std::uint32_t>;
 
 // shortcut: a loop count, not time; at 168 MHz about 10 ms. Use a timer
 // when a peripheral needs a real deadline.
-inline constexpr std::uint32_t poll_limit = 20'0000;
+inline constexpr std::uint32_t poll_limit = 200'000;
 
 /// Calls f until it returns true, an Error, or poll_limit runs out.
 template <typename F>

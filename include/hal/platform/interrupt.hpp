@@ -100,45 +100,71 @@ namespace detail {
     }
     auto const first = n.substr(0, n.find('_'));
     auto const stem  = n.substr(0, n.find_last_not_of("0123456789") + 1);
-    auto const unnumbered = first.find_last_not_of("0123456789") == first.size() - 1;
+    auto const unnumbered =
+      first.find_last_not_of("0123456789") == first.size() - 1;
     // Exact names first, then shared IRQs, then the stem.
     auto const find = [](auto pred) -> irq_entry const * {
-      auto const it = std::ranges::find_if(device_irqs, [&](auto const &e) { return pred(e.name); });
+      auto const it = std::ranges::find_if(device_irqs, [&](auto const &e) {
+        return pred(e.name);
+      });
       return it != std::end(device_irqs) ? it : nullptr;
     };
+
     // A name joined from parts (GCC 14 cannot compare constexpr std::strings).
     struct joined {
       std::array<char, 64> buf{};
       std::size_t          size{};
+
       constexpr joined(std::initializer_list<std::string_view> parts) {
         for (auto p : parts) {
-          size = std::ranges::copy(p, buf.begin() + static_cast<std::ptrdiff_t>(size)).out - buf.begin();
+          size = std::ranges::copy(p, buf.begin() +
+                                        static_cast<std::ptrdiff_t>(size))
+                   .out -
+                 buf.begin();
         }
       }
-      constexpr operator std::string_view() const { return {buf.data(), size}; }
+
+      constexpr operator std::string_view() const {
+        return {buf.data(), size};
+      }
     };
-    for (joined const &c : {joined{n}, joined{first}, joined{first, unnumbered ? "1" : ""}}) {
+
+    for (joined const &c : {
+           joined{n},
+           joined{first},
+           joined{first, unnumbered ? "1" : ""}
+    }) {
       joined const name{c, suffix};
-      if (auto const *e = find([&](std::string_view s) { return s == std::string_view{name}; })) {
+      if (auto const *e = find([&](std::string_view s) {
+            return s == std::string_view{name};
+          })) {
         return e;
       }
       joined const prefix{name, "_"};
-      if (auto const *e = find([&](std::string_view s) { return s.starts_with(prefix); })) {
+      if (auto const *e = find([&](std::string_view s) {
+            return s.starts_with(prefix);
+          })) {
         return e;
       }
       if (suffix.empty()) {
-        if (auto const *e = find([&](std::string_view s) { return has_token(s, c); })) {
+        if (auto const *e = find([&](std::string_view s) {
+              return has_token(s, c);
+            })) {
           return e;
         }
       }
     }
-    return suffix.empty() ? find([&](std::string_view s) { return s == stem; }) : nullptr;
+    return suffix.empty() ? find([&](std::string_view s) {
+      return s == stem;
+    })
+                          : nullptr;
   }
 } // namespace detail
 
 /// The part has a device IRQ for Name (see detail::find_irq).
 template <stdx::ct_string Name>
-constexpr bool has_device_irq = detail::find_irq(std::string_view{Name}) != nullptr;
+constexpr bool has_device_irq =
+  detail::find_irq(std::string_view{Name}) != nullptr;
 
 /// The exception number of the part's device IRQ for Name ("usart2"; see
 /// detail::find_irq for shared and differently named ones).
@@ -202,24 +228,39 @@ struct nvic {
     } else {
       // Core exceptions are always enabled (SysTick by its own CTRL.TICKINT).
       // SHPR1-3: a byte each from exception 4 on; words only on Cortex-M0.
-      static_assert(n >= 4 or Priority == 0, "hal: this exception's priority is fixed");
+      static_assert(n >= 4 or Priority == 0,
+                    "hal: this exception's priority is fixed");
       if constexpr (Priority != 0) {
         constexpr unsigned shift = 8U * (n % 4);
-        auto &shpr = *reinterpret_cast<std::uint32_t volatile *>(0xE000'ED18U + (n / 4 - 1) * 4);
-        shpr = (shpr & ~(0xFFU << shift)) | Priority << (shift + 8U - prio_bits);
+        auto              &shpr  = *reinterpret_cast<std::uint32_t volatile *>(
+          0xE000'ED18U + (n / 4 - 1) * 4);
+        shpr = (shpr & ~(0xFFU << shift)) | Priority
+                                              << (shift + 8U - prio_bits);
       }
     }
   }
 
   /// @cond INTERNAL
   // Unused with no_field_t; the manager needs the names.
-  template <typename> static auto get_field() {}
-  template <typename> static auto get_register() {}
-  template <typename> using register_datatype_t = std::uint32_t;
-  template <typename, typename> static constexpr std::uint32_t mask = 0;
+  template <typename>
+  static auto get_field() {}
+
+  template <typename>
+  static auto get_register() {}
+
+  template <typename>
+  using register_datatype_t = std::uint32_t;
+  template <typename, typename>
+  static constexpr std::uint32_t mask = 0;
+
   static auto write(auto, auto) -> void {}
-  static auto read(auto) -> bool { return true; }
+
+  static auto read(auto) -> bool {
+    return true;
+  }
+
   static auto clear(auto) -> void {}
+
   /// @endcond
 };
 
@@ -230,7 +271,10 @@ namespace detail {
   template <typename Flow>
   struct top_flow {
     static constexpr bool active = true;
-    void                  operator()() const { flow::run<Flow>(); }
+
+    void operator()() const {
+      flow::run<Flow>();
+    }
   };
 
   struct top_flows {
@@ -247,7 +291,7 @@ namespace detail {
 
   template <std::size_t N>
   struct vector_table {
-    std::uint32_t const     *stack;
+    std::uint32_t const       *stack;
     std::array<handler, N - 1> vectors; ///< exception 1 (reset) on
   };
 
@@ -300,7 +344,8 @@ namespace detail {
 
 /// The cib component that owns the vector table and enables the listed IRQs.
 /// Every image lists it, with no IRQs if it uses none.
-/// @tparam Irqs each component's `irq` type (hal::clock::irq, a USART's irq...),
+/// @tparam Irqs each component's `irq` type (hal::clock::irq, a USART's
+/// irq...),
 ///   each once (see hal::interrupts).
 template <typename... Irqs>
 struct interrupts_of {
@@ -309,8 +354,9 @@ struct interrupts_of {
     interrupt::manager<interrupt::root<Irqs...>, nvic, detail::top_flows>;
 
   /// At the start of flash (linker script: .isr_vector first).
-  [[gnu::used, gnu::section(".isr_vector")]] static constexpr auto
-    vector_table = detail::make_vector_table<manager, Irqs...>();
+  [[gnu::used,
+    gnu::section(".isr_vector")]] static constexpr auto vector_table =
+    detail::make_vector_table<manager, Irqs...>();
 
   /// Instantiates the vector table and enables the IRQs.
   static constexpr auto init = flow::action<"hal_interrupts">([] {
@@ -319,15 +365,16 @@ struct interrupts_of {
   });
 
   /// After the clock tree, like the components whose IRQs it enables.
-  constexpr static auto config =
-    cib::config(cib::extend<cib::EarlyRuntimeInit>(system::clock_tree >> *init));
+  constexpr static auto config = cib::config(
+    cib::extend<cib::EarlyRuntimeInit>(system::clock_tree >> *init));
 };
 
 /// hal::interrupts_of over the listed IRQs with repeats dropped: an I2C's
 /// ev_irq and er_irq are one type on parts with one I2C interrupt.
 template <typename... Irqs>
 using interrupts =
-  boost::mp11::mp_rename<boost::mp11::mp_unique<boost::mp11::mp_list<Irqs...>>, interrupts_of>;
+  boost::mp11::mp_rename<boost::mp11::mp_unique<boost::mp11::mp_list<Irqs...>>,
+                         interrupts_of>;
 
 /// @}
 } // namespace erworks::hal

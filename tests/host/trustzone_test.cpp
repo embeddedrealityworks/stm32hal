@@ -20,6 +20,7 @@ template <stdx::ct_string R>
 auto addr() -> std::uintptr_t {
   return d::clk::reg_address<decltype(G), "tzsc", R>;
 }
+
 // A register's value, 0 where the TZSC has none (L5: no SECCFGR3).
 template <stdx::ct_string R>
 auto val() -> std::uint32_t {
@@ -29,6 +30,7 @@ auto val() -> std::uint32_t {
     return 0U;
   }
 }
+
 // TIM2 is in SECCFGR1 / PRIVCFGR1 on every TZSC.
 constexpr auto tim2 = d::field_mask<"tzsc", "seccfgr1", "tim2sec", G>;
 } // namespace
@@ -42,15 +44,19 @@ int main() {
     expect(tz::secure<"tim2">(false).has_value());
     expect(mock::regs[addr<"seccfgr1">()] == 0x8000'0000U);
     expect(tz::privileged<"tim2">(true).has_value());
-    expect(mock::regs[addr<"privcfgr1">()] == d::field_mask<"tzsc", "privcfgr1", "tim2priv", G>);
+    expect(mock::regs[addr<"privcfgr1">()] ==
+           d::field_mask<"tzsc", "privcfgr1", "tim2priv", G>);
   };
 
   "a write TrustZone ignores is Error::denied"_test = [] {
     mock::reset();
-    mock::on_store[addr<"seccfgr1">()] = [](std::uint32_t &v) { v = 0; };
+    mock::on_store[addr<"seccfgr1">()] = [](std::uint32_t &v) {
+      v = 0;
+    };
     auto const r = tz::secure<"tim2">(true);
     expect(not r.has_value() and r.error() == hal::Error::denied);
-    expect(tz::secure<"tim2">(false).has_value()); // clearing what is clear is fine
+    expect(
+      tz::secure<"tim2">(false).has_value()); // clearing what is clear is fine
   };
 
   "a peripheral in another register is found there"_test = [] {
@@ -63,12 +69,14 @@ int main() {
 
   "a register-port name (\"octospi1_regsec\") is found too"_test = [] {
     mock::reset();
-    []<int = 0> { // a template, so the branch for parts without it is not compiled
+    []<int =
+         0> { // a template, so the branch for parts without it is not compiled
       if constexpr (d::has_field<"tzsc", "seccfgr1", "octospi1_regsec", G> or
                     d::has_field<"tzsc", "seccfgr2", "octospi1_regsec", G> or
                     d::has_field<"tzsc", "seccfgr3", "octospi1_regsec", G>) {
         expect(tz::secure<"octospi1">(true).has_value());
-        auto const v = val<"seccfgr1">() | val<"seccfgr2">() | val<"seccfgr3">();
+        auto const v =
+          val<"seccfgr1">() | val<"seccfgr2">() | val<"seccfgr3">();
         expect(v != 0U and (v & (v - 1)) == 0U);
       }
     }();

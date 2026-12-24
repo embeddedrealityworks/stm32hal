@@ -30,6 +30,7 @@ constexpr auto at = d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "spi", R>;
 constexpr std::uint32_t rxneie = 1U << 6, rxne = 1, txe = 2;
 
 std::vector<std::uint8_t> out;
+
 void record() {
   mock::reset();
   out.clear();
@@ -38,9 +39,15 @@ void record() {
     out.push_back(static_cast<std::uint8_t>(v));
     mock::regs[at<"sr">] |= rxne;
   };
-  mock::on_load[at<"dr">] = [](std::uint32_t &) { mock::regs[at<"sr">] &= ~rxne; };
+  mock::on_load[at<"dr">] = [](std::uint32_t &) {
+    mock::regs[at<"sr">] &= ~rxne;
+  };
 }
-auto raised() -> bool { return (mock::regs[at<"cr2">] & rxneie) != 0 and (mock::regs[at<"sr">] & rxne) != 0; }
+
+auto raised() -> bool {
+  return (mock::regs[at<"cr2">] & rxneie) != 0 and
+         (mock::regs[at<"sr">] & rxne) != 0;
+}
 } // namespace
 
 auto main() -> int {
@@ -63,8 +70,11 @@ auto main() -> int {
   "write: what comes back is dropped"_test = [] {
     record();
     std::array const tx{std::byte{1}, std::byte{2}};
-    expect(run(bus.write(tx), raised, [] { spi_t::on_rxne_irq(); }).ok());
-    expect(out == std::vector<std::uint8_t>{1, 2} and (mock::regs[at<"sr">] & rxne) == 0U);
+    expect(run(bus.write(tx), raised, [] {
+             spi_t::on_rxne_irq();
+           }).ok());
+    expect(out == std::vector<std::uint8_t>{1, 2} and
+           (mock::regs[at<"sr">] & rxne) == 0U);
   };
 
   "nothing to move completes at once"_test = [] {
@@ -77,9 +87,10 @@ auto main() -> int {
     record();
     std::array<std::byte, 4> rx{};
     outcome                  o;
-    stoppable op{bus.read(rx), o};
+    stoppable                op{bus.read(rx), o};
     op.stop();
-    expect(o.stopped and (mock::regs[at<"cr2">] & rxneie) == 0U and (mock::regs[at<"sr">] & rxne) == 0U);
+    expect(o.stopped and (mock::regs[at<"cr2">] & rxneie) == 0U and
+           (mock::regs[at<"sr">] & rxne) == 0U);
     expect(rx == std::array<std::byte, 4>{});
   };
 }

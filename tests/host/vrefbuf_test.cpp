@@ -18,7 +18,9 @@ constexpr auto G = mcu::HOST_INSTANCE;
 using vref       = hal::vrefbuf<G, {.scale = 1}>;
 static_assert(hal::voltage_reference<vref>);
 
-auto csr() -> std::uintptr_t { return d::clk::reg_address<decltype(G), "vrefbuf", "csr">; }
+auto csr() -> std::uintptr_t {
+  return d::clk::reg_address<decltype(G), "vrefbuf", "csr">;
+}
 
 constexpr auto vrs_at = std::popcount(vref::mask<"vrs">) > 1 ? 4 : 2;
 } // namespace
@@ -26,7 +28,9 @@ constexpr auto vrs_at = std::popcount(vref::mask<"vrs">) > 1 ? 4 : 2;
 auto main() -> int {
   "init: VRS 1 and ENVR, ready on VRR"_test = [] {
     mock::reset();
-    mock::on_load[csr()] = [](std::uint32_t &v) { v |= 1U << 3; }; // VRR
+    mock::on_load[csr()] = [](std::uint32_t &v) {
+      v |= 1U << 3;
+    }; // VRR
     expect(vref::init().has_value());
     expect((mock::regs[csr()] & ~(1U << 3)) == (1U << vrs_at | 1U));
   };

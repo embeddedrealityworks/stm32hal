@@ -5,9 +5,9 @@
 
 #include <boost/ut.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
-#include <atomic>
 #include <map>
 #include <thread>
 #include <vector>
@@ -21,11 +21,11 @@ std::uint32_t volatile ms_ticks{};
 } // namespace erworks::hal::detail
 
 namespace {
-std::map<std::uintptr_t, std::uint32_t>              mem;
-std::deque<std::uint32_t>                            rx_words, rx_status;
-std::map<unsigned, std::vector<std::uint32_t>>       tx_words;
+std::map<std::uintptr_t, std::uint32_t>               mem;
+std::deque<std::uint32_t>                             rx_words, rx_status;
+std::map<unsigned, std::vector<std::uint32_t>>        tx_words;
 std::vector<std::pair<std::uintptr_t, std::uint32_t>> stores;
-std::uintptr_t                                       base = 0;
+std::uintptr_t                                        base = 0;
 
 struct model {
   static auto load(std::uintptr_t a) -> std::uint32_t {
@@ -42,6 +42,7 @@ struct model {
     }
     return mem[a];
   }
+
   static void store(std::uintptr_t a, std::uint32_t v) {
     auto const off = a - base;
     stores.emplace_back(off, v);
@@ -60,14 +61,21 @@ struct model {
     mem[a] = v;
   }
 };
+
 using usb = hal::ip::otg_fs_v1<mcu::HOST_INSTANCE, model>;
 static_assert(hal::usb_controller<usb>);
-static_assert(std::is_base_of_v<hal::ip::otg_fs_v1<mcu::HOST_INSTANCE>, hal::usb<mcu::HOST_INSTANCE>>);
+static_assert(std::is_base_of_v<hal::ip::otg_fs_v1<mcu::HOST_INSTANCE>,
+                                hal::usb<mcu::HOST_INSTANCE>>);
 static_assert(hal::ip::otg_detail::hs_phy_only("f7", "f723", "otg_hs_global"));
-static_assert(not hal::ip::otg_detail::hs_phy_only("f7", "f746", "otg_hs_global"));
+static_assert(not hal::ip::otg_detail::hs_phy_only("f7",
+                                                   "f746",
+                                                   "otg_hs_global"));
 static_assert(not hal::ip::otg_detail::hs_phy_only("u5", "u5a5", "otg_fs"));
 
-auto r(std::uintptr_t off) -> std::uint32_t & { return mem[base + off]; }
+auto r(std::uintptr_t off) -> std::uint32_t & {
+  return mem[base + off];
+}
+
 void fresh() {
   mock::reset();
   mem.clear();
@@ -75,11 +83,14 @@ void fresh() {
   rx_status.clear();
   tx_words.clear();
   stores.clear();
-  base = usb::core;
+  base     = usb::core;
   r(0x010) = 1U << 31; // AHBIDL
 }
+
 // One RX FIFO entry: endpoint, bytes, packet status.
-auto entry(unsigned ep, unsigned bytes, unsigned status) -> std::uint32_t { return ep | bytes << 4 | status << 17; }
+auto entry(unsigned ep, unsigned bytes, unsigned status) -> std::uint32_t {
+  return ep | bytes << 4 | status << 17;
+}
 } // namespace
 
 auto main() -> int {
@@ -103,7 +114,8 @@ auto main() -> int {
       expect(r(0x038) == (1U << 16 | 1U << 21));
     }
     expect(r(0x024) == 128U and r(0x028) == (16U << 16 | 128U));
-    expect(r(0x104) == (48U << 16 | 144U) and r(0x10C) == (48U << 16 | 240U)); // ends at 288 of 320 words
+    expect(r(0x104) == (48U << 16 | 144U) and
+           r(0x10C) == (48U << 16 | 240U)); // ends at 288 of 320 words
     expect(r(0x804) == 2U and r(0x800) == 3U);
     usb::connect(true);
     expect(r(0x804) == 0U);
@@ -121,10 +133,11 @@ auto main() -> int {
 
   "a SETUP: popped from the shared FIFO at once, read() later"_test = [] {
     fresh();
-    r(0x014)  = usb::rxflvl;
-    rx_status = {entry(0, 8, 6), entry(0, 0, 4)};
-    rx_words  = {0x0500'0000U | 0x0080U << 0, 0x0000'0000U}; // 80 00 00 05 ...: a GET_STATUS-like packet
-    rx_words  = {0x0005'0080U, 0x0000'0000U};
+    r(0x014)     = usb::rxflvl;
+    rx_status    = {entry(0, 8, 6), entry(0, 0, 4)};
+    rx_words     = {0x0500'0000U | 0x0080U << 0,
+                    0x0000'0000U}; // 80 00 00 05 ...: a GET_STATUS-like packet
+    rx_words     = {0x0005'0080U, 0x0000'0000U};
     auto const e = usb::poll();
     expect(e.kind == hal::usb_event::setup and e.ep == 0);
     expect(rx_words.empty());
@@ -134,24 +147,27 @@ auto main() -> int {
     expect(b[0] == 0x80 and b[1] == 0x00 and b[2] == 0x05);
   };
 
-  "write: one packet into the endpoint's FIFO; busy until sent; IN event"_test = [] {
-    fresh();
-    usb::open(0x81, hal::usb_ep_type::bulk, 64);
-    expect(r(0x920) == (usb::usbaep | usb::sd0pid | 2U << 18 | 1U << 22 | 64U));
-    r(0x938) = 16; // DTXFSTS1: room
-    std::array<std::uint8_t, 5> const p{1, 2, 3, 4, 5};
-    expect(usb::write(0x81, p));
-    expect(r(0x930) == (1U << 19 | 5U));
-    expect(tx_words[1] == std::vector<std::uint32_t>{0x0403'0201U, 0x05U});
-    expect(not usb::write(0x81, p)); // EPENA still set
-    r(0x920) &= ~usb::epena;
-    r(0x014) = usb::iepint;
-    r(0x818) = 1U << 1;
-    r(0x928) = 1U; // XFRC
-    auto const e = usb::poll();
-    expect(e.kind == hal::usb_event::in and e.ep == 0x81);
-    expect(stores.back() == std::pair<std::uintptr_t, std::uint32_t>{0x928, 1U});
-  };
+  "write: one packet into the endpoint's FIFO; busy until sent; IN event"_test =
+    [] {
+      fresh();
+      usb::open(0x81, hal::usb_ep_type::bulk, 64);
+      expect(r(0x920) ==
+             (usb::usbaep | usb::sd0pid | 2U << 18 | 1U << 22 | 64U));
+      r(0x938) = 16; // DTXFSTS1: room
+      std::array<std::uint8_t, 5> const p{1, 2, 3, 4, 5};
+      expect(usb::write(0x81, p));
+      expect(r(0x930) == (1U << 19 | 5U));
+      expect(tx_words[1] == std::vector<std::uint32_t>{0x0403'0201U, 0x05U});
+      expect(not usb::write(0x81, p)); // EPENA still set
+      r(0x920)     &= ~usb::epena;
+      r(0x014)      = usb::iepint;
+      r(0x818)      = 1U << 1;
+      r(0x928)      = 1U; // XFRC
+      auto const e  = usb::poll();
+      expect(e.kind == hal::usb_event::in and e.ep == 0x81);
+      expect(stores.back() ==
+             std::pair<std::uintptr_t, std::uint32_t>{0x928, 1U});
+    };
 
   "an OUT packet: kept until read(), then the endpoint re-armed"_test = [] {
     fresh();
@@ -175,6 +191,7 @@ auto main() -> int {
     usb::stall(0x81, false);
     expect((r(0x920) & (usb::stall_bit | usb::sd0pid)) == usb::sd0pid);
     usb::stall(0, true);
-    expect((r(0x900) & usb::stall_bit) != 0U and (r(0xB00) & usb::stall_bit) != 0U);
+    expect((r(0x900) & usb::stall_bit) != 0U and
+           (r(0xB00) & usb::stall_bit) != 0U);
   };
 }

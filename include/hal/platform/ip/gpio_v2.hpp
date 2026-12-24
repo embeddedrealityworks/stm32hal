@@ -26,8 +26,8 @@ struct gpio_v2 {
   template <stdx::ct_string R, unsigned Width, unsigned Shift = N * Width>
   static void put(std::uint32_t v) {
     constexpr std::uint32_t mask = ((1U << Width) - 1U) << Shift;
-    detail::set_reg<"gpio", R>(Port, (detail::get_reg<"gpio", R>(Port) & ~mask) |
-                                       ((v << Shift) & mask));
+    detail::set_reg<"gpio", R>(
+      Port, (detail::get_reg<"gpio", R>(Port) & ~mask) | ((v << Shift) & mask));
   }
 
   /// Writes MODER.
@@ -36,7 +36,9 @@ struct gpio_v2 {
   }
 
   /// Writes PUPDR.
-  static void pull(Pull p) { put<"pupdr", 2>(static_cast<std::uint32_t>(p)); }
+  static void pull(Pull p) {
+    put<"pupdr", 2>(static_cast<std::uint32_t>(p));
+  }
 
   /// Writes OTYPER and OSPEEDR.
   static void drive(Drive d, Speed s) {

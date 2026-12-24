@@ -32,10 +32,12 @@ template <typename Bus>
 void on_ev_irq_of() {
   Bus::on_ev_irq();
 }
+
 template <typename Bus>
 void on_er_irq_of() {
   Bus::on_er_irq();
 }
+
 /// @endcond
 
 /// I2C v1 (F1, F2, F4, L1): a hal::i2c_driver.
@@ -43,13 +45,15 @@ void on_er_irq_of() {
 /// @tparam C bus speed.
 template <auto G, i2c_config C>
 struct i2c_v1 : i2c {
-  static constexpr std::uint32_t clk   = bus_hz<G>;      ///< APB1 clock.
-  static constexpr std::uint32_t speed = std::min(hz<C.max_speed>, 40'0000U); ///< SCL target, Hz.
-  static constexpr std::uint32_t mhz   = clk / 100'0000; ///< CR2.FREQ: APB1 in MHz.
+  static constexpr std::uint32_t clk = bus_hz<G>; ///< APB1 clock.
+  static constexpr std::uint32_t speed =
+    std::min(hz<C.max_speed>, 400'000U); ///< SCL target, Hz.
+  static constexpr std::uint32_t mhz =
+    clk / 1'000'000; ///< CR2.FREQ: APB1 in MHz.
   static_assert(mhz >= 2 and mhz <= 50, "hal: I2C needs a 2 to 50 MHz APB");
   static_assert(speed > 0, "hal: I2C max_speed is 0");
 
-  static constexpr bool          fast = speed > 10'0000; ///< Fast mode (over 100 kHz).
+  static constexpr bool fast = speed > 100'000; ///< Fast mode (over 100 kHz).
   /// Rounded up, so SCL never runs above the asked speed. Fast mode uses
   /// duty 2:1 (Tlow/Thigh), which needs no particular APB frequency.
   static constexpr std::uint32_t ccr =
@@ -81,8 +85,10 @@ struct i2c_v1 : i2c {
     detail::set<"i2c", "cr1">(G, detail::value<"pe">{1});
   }
 
-  static constexpr auto name    = decltype(G)::name; ///< The instance name, e.g. "i2c1".
-  static constexpr auto trigger = name + stdx::ct_string{"_done"}; ///< The async trigger a transfer waits on.
+  static constexpr auto name =
+    decltype(G)::name; ///< The instance name, e.g. "i2c1".
+  static constexpr auto trigger =
+    name + stdx::ct_string{"_done"}; ///< The async trigger a transfer waits on.
 
   /// The hal::i2c_driver hook.
   /// @param addr 7-bit device address.
@@ -90,33 +96,49 @@ struct i2c_v1 : i2c {
   /// @param rx bytes read after a repeated start; both empty only probes.
   /// shortcut: no timeout, a device holding SCL low stalls it; compose with
   /// async::timeout_after where that matters (a stop resets the bus).
-  [[nodiscard]] static auto transfer_impl(std::uint8_t addr, std::span<std::byte const> tx,
-                                          std::span<std::byte> rx) -> async::sender auto {
-    return detail::finish_on<trigger>([=] { begin(addr, tx, rx); }, [] { init(); });
+  [[nodiscard]] static auto transfer_impl(std::uint8_t               addr,
+                                          std::span<std::byte const> tx,
+                                          std::span<std::byte>       rx)
+    -> async::sender auto {
+    return detail::finish_on<trigger>(
+      [=] {
+        begin(addr, tx, rx);
+      },
+      [] {
+        init();
+      });
   }
 
-  /// Starts a transfer that the interrupts below run from the START to the STOP.
-  static void begin(std::uint8_t addr, std::span<std::byte const> tx, std::span<std::byte> rx) {
+  /// Starts a transfer that the interrupts below run from the START to the
+  /// STOP.
+  static void begin(std::uint8_t               addr,
+                    std::span<std::byte const> tx,
+                    std::span<std::byte>       rx) {
     if (detail::get<"i2c", "sr2", "busy">(G) != 0) {
-      detail::finish<trigger>(std::unexpected(Error::bus)); // held low by a device
+      detail::finish<trigger>(
+        std::unexpected(Error::bus)); // held low by a device
       return;
     }
     address    = addr;
     pending_tx = tx;
     pending_rx = rx;
-    detail::set<"i2c", "cr2">(G, detail::value<"itevten">{1}, detail::value<"iterren">{1});
+    detail::set<"i2c", "cr2">(G, detail::value<"itevten">{1},
+                              detail::value<"iterren">{1});
     start(tx.empty() and not rx.empty());
   }
 
-  /// SB: send the address; ADDR: the data follows; then a step of the write or read.
+  /// SB: send the address; ADDR: the data follows; then a step of the write or
+  /// read.
   static void on_ev_irq() {
     auto const sr1 = detail::get_reg<"i2c", "sr1">(G);
     if ((sr1 & sb) != 0) {
-      detail::set_reg<"i2c", "dr">(G, std::uint32_t{address} << 1U | (reading ? 1U : 0U));
+      detail::set_reg<"i2c", "dr">(G, std::uint32_t{address} << 1U |
+                                        (reading ? 1U : 0U));
     } else if ((sr1 & addr_f) != 0) {
       addressing = false;
       reading ? begin_read() : begin_write();
-    } else if (not addressing) { // else BTF, still set from before a repeated START
+    } else if (not addressing) { // else BTF, still set from before a repeated
+                                 // START
       reading ? read_step(sr1) : write_step(sr1);
     }
   }
@@ -135,71 +157,96 @@ struct i2c_v1 : i2c {
     finish(std::unexpected((sr1 & af) != 0 ? Error::nack : Error::bus));
   }
 
-  /// The event interrupt's flow. Unlogged: a named flow logs start, steps and end on every run.
-  struct ev_flow : flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_ev"},
-                                 flow::log_policies::none> {};
+  /// The event interrupt's flow. Unlogged: a named flow logs start, steps and
+  /// end on every run.
+  struct ev_flow :
+    flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_ev"},
+                  flow::log_policies::none> {};
+
   /// The error interrupt's flow.
-  struct er_flow : flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_er"},
-                                 flow::log_policies::none> {};
+  struct er_flow :
+    flow::service<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_er"},
+                  flow::log_policies::none> {};
 
   static constexpr std::size_t irq_priority = 8; ///< Mid-range of 0 to 15.
 
   /// The event interrupt, for hal::interrupts.
-  using ev_irq =
-    interrupt::irq<name + stdx::ct_string{"_ev"},
-                   device_irq<name + stdx::ct_string{"_ev"}>, irq_priority,
-                   interrupt::no_field_t, interrupt::policies<>, ev_flow>;
+  using ev_irq = interrupt::irq<name + stdx::ct_string{"_ev"},
+                                device_irq<name + stdx::ct_string{"_ev"}>,
+                                irq_priority,
+                                interrupt::no_field_t,
+                                interrupt::policies<>,
+                                ev_flow>;
   /// The error interrupt, for hal::interrupts.
-  using er_irq =
-    interrupt::irq<name + stdx::ct_string{"_er"},
-                   device_irq<name + stdx::ct_string{"_er"}>, irq_priority,
-                   interrupt::no_field_t, interrupt::policies<>, er_flow>;
+  using er_irq = interrupt::irq<name + stdx::ct_string{"_er"},
+                                device_irq<name + stdx::ct_string{"_er"}>,
+                                irq_priority,
+                                interrupt::no_field_t,
+                                interrupt::policies<>,
+                                er_flow>;
 
   /// ev_flow's step.
-  static constexpr auto on_ev = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_ev_step"}>(
-    [] { on_ev_irq_of<i2c_v1>(); });
+  static constexpr auto on_ev =
+    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_ev_step"}>(
+      [] {
+        on_ev_irq_of<i2c_v1>();
+      });
   /// er_flow's step.
-  static constexpr auto on_er = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_er_step"}>(
-    [] { on_er_irq_of<i2c_v1>(); });
+  static constexpr auto on_er =
+    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_er_step"}>(
+      [] {
+        on_er_irq_of<i2c_v1>();
+      });
 
   /// Its cib configuration: the flows and their steps.
-  constexpr static auto config =
-    cib::config(cib::exports<ev_flow, er_flow>, cib::extend<ev_flow>(*on_ev),
-                cib::extend<er_flow>(*on_er));
+  constexpr static auto config = cib::config(cib::exports<ev_flow, er_flow>,
+                                             cib::extend<ev_flow>(*on_ev),
+                                             cib::extend<er_flow>(*on_er));
 
 private:
   static inline std::uint8_t               address{};
   static inline std::span<std::byte const> pending_tx{};
   static inline std::span<std::byte>       pending_rx{};
   static inline bool                       reading{};
-  static inline bool                       addressing{}; ///< START asked for, ADDR not seen yet.
+  static inline bool addressing{}; ///< START asked for, ADDR not seen yet.
 
-  static void stop() { detail::set<"i2c", "cr1">(G, detail::value<"stop">{1}); }
+  static void stop() {
+    detail::set<"i2c", "cr1">(G, detail::value<"stop">{1});
+  }
 
   /// TXE and RXNE as events, besides BTF.
-  static void buffer_irq(bool on) { detail::set<"i2c", "cr2">(G, detail::value<"itbufen">{on ? 1U : 0U}); }
+  static void buffer_irq(bool on) {
+    detail::set<"i2c", "cr2">(G, detail::value<"itbufen">{on ? 1U : 0U});
+  }
 
   static void start(bool read) {
     reading    = read;
     addressing = true;
     if (read) {
       auto const n = pending_rx.size();
-      detail::set<"i2c", "cr1">(G, detail::value<"ack">{n > 2 ? 1U : 0U}, detail::value<"pos">{n == 2 ? 1U : 0U});
+      detail::set<"i2c", "cr1">(G, detail::value<"ack">{n > 2 ? 1U : 0U},
+                                detail::value<"pos">{n == 2 ? 1U : 0U});
     }
     detail::set<"i2c", "cr1">(G, detail::value<"start">{1});
   }
 
   /// Interrupts off; completes once the STOP is out.
   static void finish(result<> outcome) {
-    detail::set<"i2c", "cr2">(G, detail::value<"itevten">{0}, detail::value<"itbufen">{0}, detail::value<"iterren">{0});
+    detail::set<"i2c", "cr2">(G, detail::value<"itevten">{0},
+                              detail::value<"itbufen">{0},
+                              detail::value<"iterren">{0});
     // No interrupt says the STOP is out, and the next START must not come
     // before it: at most a byte time.
-    static_cast<void>(detail::poll([] -> result<bool> { return detail::get<"i2c", "cr1", "stop">(G) == 0; }));
+    static_cast<void>(detail::poll([] -> result<bool> {
+      return detail::get<"i2c", "cr1", "stop">(G) == 0;
+    }));
     detail::finish<trigger>(outcome);
   }
 
   /// Reading SR1 (done by the ISR) then SR2 clears ADDR.
-  static void clear_addr() { static_cast<void>(detail::get_reg<"i2c", "sr2">(G)); }
+  static void clear_addr() {
+    static_cast<void>(detail::get_reg<"i2c", "sr2">(G));
+  }
 
   static void begin_write() {
     clear_addr();
@@ -213,9 +260,12 @@ private:
   static void write_step(std::uint32_t sr1) {
     if (not pending_tx.empty()) {
       if ((sr1 & txe) != 0) {
-        detail::set_reg<"i2c", "dr">(G, std::to_integer<std::uint32_t>(pending_tx.front()));
+        detail::set_reg<"i2c", "dr">(
+          G, std::to_integer<std::uint32_t>(pending_tx.front()));
         pending_tx = pending_tx.subspan(1);
-        buffer_irq(not pending_tx.empty()); // TXE stays set: after the last byte wait for BTF
+        buffer_irq(
+          not pending_tx
+                .empty()); // TXE stays set: after the last byte wait for BTF
       }
     } else if ((sr1 & btf) != 0) {
       end_write();
@@ -246,8 +296,9 @@ private:
   }
 
   static void take() {
-    pending_rx.front() = static_cast<std::byte>(detail::get_reg<"i2c", "dr">(G));
-    pending_rx         = pending_rx.subspan(1);
+    pending_rx.front() =
+      static_cast<std::byte>(detail::get_reg<"i2c", "dr">(G));
+    pending_rx = pending_rx.subspan(1);
   }
 
   static void read_step(std::uint32_t sr1) {
@@ -262,7 +313,8 @@ private:
         take();
         buffer_irq(left - 1 > 3);
       }
-    } else if ((sr1 & btf) != 0) { // the last three (or two): one byte in DR, one in the shift register
+    } else if ((sr1 & btf) != 0) { // the last three (or two): one byte in DR,
+                                   // one in the shift register
       if (left == 3) {
         detail::set<"i2c", "cr1">(G, detail::value<"ack">{0});
         take();

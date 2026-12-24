@@ -22,18 +22,22 @@ using namespace hal::units;
 
 namespace {
 alignas(4) std::array<std::byte, 64 * 1024> buf{};
+
 struct ram {
-  static auto base() -> std::uintptr_t { return reinterpret_cast<std::uintptr_t>(buf.data()); }
+  static auto base() -> std::uintptr_t {
+    return reinterpret_cast<std::uintptr_t>(buf.data());
+  }
 };
 
-constexpr auto fl = mcu::flash;
-using flash       = hal::flash<fl, 64, ram>;
+constexpr auto fl      = mcu::flash;
+using flash            = hal::flash<fl, 64, ram>;
 constexpr bool sectors = d::has_reg<"flash", "optcr", fl>;
 
 template <stdx::ct_string R>
 auto addr() {
   return d::clk::reg_address<decltype(fl), "flash", R>;
 }
+
 template <stdx::ct_string R, typename = void>
 auto stores() {
   std::vector<std::uint32_t> v;
@@ -44,6 +48,7 @@ auto stores() {
   }
   return v;
 }
+
 void locked() {
   mock::reset();
   mock::regs[addr<"cr">()] = flash::lock;
@@ -52,26 +57,27 @@ void locked() {
 // Templates, so the other IP's branch is never compiled.
 template <typename F>
 void erase_regs() {
-    if constexpr (requires { F::sector(0); }) {
-      auto const cr = 0x2U | (1U << 3U) | (2U << 8U); // SER, sector 1, x32
-      expect(stores<"cr">() == std::vector<std::uint32_t>{cr, cr | (1U << 16U), 1U << 31U});
-    } else {
-      expect(stores<"cr">() == std::vector<std::uint32_t>{0x2, 0x42, 0x80});
-      expect(stores<"ar", F>() == std::vector<std::uint32_t>{0x0800'4100});
-    }
+  if constexpr (requires { F::sector(0); }) {
+    auto const cr = 0x2U | (1U << 3U) | (2U << 8U); // SER, sector 1, x32
+    expect(stores<"cr">() ==
+           std::vector<std::uint32_t>{cr, cr | (1U << 16U), 1U << 31U});
+  } else {
+    expect(stores<"cr">() == std::vector<std::uint32_t>{0x2, 0x42, 0x80});
+    expect(stores<"ar", F>() == std::vector<std::uint32_t>{0x0800'4100});
+  }
 }
 
 template <typename F>
 void blocks() {
-    if constexpr (requires { F::sector(0); }) {
-      static_assert(F::sector(0x0000) == 0 and F::sector(0x7FFF) == 1);
-      static_assert(F::sector(0x1'0000) == 4 and F::sector(0x2'0000) == 5);
-      static_assert(F::sector(0x6'0000) == 7);
-      expect(F::block_at(0x1'2345) == hal::flash_block{0x1'0000, 0x1'0000});
-      expect(F::block_at(0x4'0001) == hal::flash_block{0x4'0000, 0x2'0000});
-    } else {
-      expect(F::block_at(F::page + 3) == hal::flash_block{F::page, F::page});
-    }
+  if constexpr (requires { F::sector(0); }) {
+    static_assert(F::sector(0x0000) == 0 and F::sector(0x7FFF) == 1);
+    static_assert(F::sector(0x10000) == 4 and F::sector(0x20000) == 5);
+    static_assert(F::sector(0x60000) == 7);
+    expect(F::block_at(0x12345) == hal::flash_block{0x10000, 0x10000});
+    expect(F::block_at(0x40001) == hal::flash_block{0x40000, 0x20000});
+  } else {
+    expect(F::block_at(F::page + 3) == hal::flash_block{F::page, F::page});
+  }
 }
 } // namespace
 
@@ -81,7 +87,8 @@ auto main() -> int {
   "erase: unlock, start, lock again"_test = [] {
     locked();
     expect(wait_for(flash::erase(0x4100), 100 * ms).has_value());
-    expect(stores<"keyr">() == std::vector<std::uint32_t>{0x4567'0123, 0xCDEF'89AB});
+    expect(stores<"keyr">() ==
+           std::vector<std::uint32_t>{0x4567'0123, 0xCDEF'89AB});
     erase_regs<flash>();
   };
 
@@ -107,14 +114,18 @@ auto main() -> int {
     std::array<std::byte, 8> out{};
     expect(wait_for(flash::read(8, out), 10 * ms).has_value());
     expect(out == in);
-    expect(wait_for(flash::program(1, std::span{in}.first(4)), 10 * ms).error() == hal::Error::denied);
-    expect(wait_for(flash::program(flash::size, std::span{in}.first(4)), 10 * ms).error() == hal::Error::denied);
+    expect(
+      wait_for(flash::program(1, std::span{in}.first(4)), 10 * ms).error() ==
+      hal::Error::denied);
+    expect(
+      wait_for(flash::program(flash::size, std::span{in}.first(4)), 10 * ms)
+        .error() == hal::Error::denied);
   };
 
   "write protection: denied, flag cleared"_test = [] {
     locked();
     constexpr std::uint32_t wrp = 1U << 4; // WRPERR (F4), WRPRTERR (F1/F3)
-    mock::regs[addr<"sr">()] = wrp;
+    mock::regs[addr<"sr">()]    = wrp;
     expect(wait_for(flash::erase(0), 100 * ms).error() == hal::Error::denied);
     expect(not stores<"sr">().empty() and (stores<"sr">().back() & wrp) != 0U);
     expect(stores<"cr">().back() == flash::lock);

@@ -5,8 +5,9 @@
 /// hal::analog_opamp:
 ///
 /// @code
-/// using amp = hal::opamp<mcu::opamp, 1, {.mode = hal::OpampMode::pga, .gain = 8}>;
-/// amp::init();                    // pins in analog mode, set by the app
+/// using amp =
+///   hal::opamp<mcu::opamp, 1, {.mode = hal::OpampMode::pga, .gain = 8}>;
+/// amp::init(); // pins in analog mode, set by the app
 /// @endcode
 ///
 /// The instance holds the op-amps: `mcu::opamp`, `mcu::opamp1` on H5,

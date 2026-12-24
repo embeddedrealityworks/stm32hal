@@ -24,9 +24,12 @@ std::uint32_t volatile ms_ticks{};
 namespace {
 template <stdx::ct_string R>
 auto reg() -> std::uint32_t & {
-  return mock::regs[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart", R>];
+  return mock::regs[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart",
+                                        R>];
 }
-constexpr std::uint32_t ue = 1, re = 1U << 2, te = 1U << 3, pce = 1U << 10, ps = 1U << 9, m = 1U << 12, rxneie = 1U << 5;
+
+constexpr std::uint32_t ue = 1, re = 1U << 2, te = 1U << 3, pce = 1U << 10,
+                        ps = 1U << 9, m = 1U << 12, rxneie = 1U << 5;
 
 template <hal::serial_config C, hal::serial_mode Mode = hal::serial_mode::uart>
 void line(std::uint32_t cr1, std::uint32_t cr2, std::uint32_t cr3) {
@@ -37,7 +40,8 @@ void line(std::uint32_t cr1, std::uint32_t cr2, std::uint32_t cr3) {
   expect(reg<"cr3">() == cr3);
 }
 
-// The status register by layout, dependent so the other name is never looked up.
+// The status register by layout, dependent so the other name is never looked
+// up.
 template <typename U>
 auto status() -> std::uint32_t & {
   if constexpr (U::isr) {
@@ -46,6 +50,7 @@ auto status() -> std::uint32_t & {
     return reg<"sr">();
   }
 }
+
 template <typename U>
 auto data() -> std::uint32_t & {
   if constexpr (U::isr) {
@@ -54,6 +59,7 @@ auto data() -> std::uint32_t & {
     return reg<"dr">();
   }
 }
+
 // Only where the USART has DEM: elsewhere RS-485 is a compile error.
 template <auto G>
 void rs485() {
@@ -68,24 +74,29 @@ static_assert(hal::serial_driver<port_t>);
 
 std::vector<std::byte>  heard;
 std::vector<hal::Error> errors;
+
 struct app {
-  constexpr static auto config = cib::config(
-    cib::extend<hal::serial_received<port_t>>([](hal::result<std::span<std::byte const>> r) {
-      if (r) {
-        heard.insert(heard.end(), r->begin(), r->end());
-      } else {
-        errors.push_back(r.error());
-      }
-    }));
+  constexpr static auto config =
+    cib::config(cib::extend<hal::serial_received<port_t>>(
+      [](hal::result<std::span<std::byte const>> r) {
+        if (r) {
+          heard.insert(heard.end(), r->begin(), r->end());
+        } else {
+          errors.push_back(r.error());
+        }
+      }));
 };
+
 struct project {
   constexpr static auto config = cib::components<port_t, app>;
 };
 
 constexpr std::uint32_t rxne = 1U << 5, tc = 1U << 6, txe = 1U << 7;
 
-// The data register writes go to sent, which sets TXE; TC follows once nothing more comes.
+// The data register writes go to sent, which sets TXE; TC follows once nothing
+// more comes.
 std::vector<std::uint8_t> sent;
+
 template <typename U, auto G = mcu::HOST_INSTANCE>
 void transmitter() {
   auto on_send = [](std::uint32_t &v) {
@@ -101,15 +112,24 @@ void transmitter() {
 } // namespace
 
 auto main() -> int {
-  "8N1"_test = [] { line<{}>(0, 0, 0); };
-  "8E1: a 9-bit frame with even parity"_test = [] { line<{.parity = hal::Parity::even}>(m | pce, 0, 0); };
-  "7O2: an 8-bit frame, odd parity, two stop bits"_test = [] {
-    line<{.data_bits = 7, .parity = hal::Parity::odd, .stop_bits = hal::StopBits::two}>(pce | ps, 2U << 12U, 0);
+  "8N1"_test = [] {
+    line<{}>(0, 0, 0);
   };
-  "half-duplex: HDSEL"_test = [] { line<{}, hal::serial_mode::half_duplex>(0, 0, 1U << 3U); };
+  "8E1: a 9-bit frame with even parity"_test = [] {
+    line<{.parity = hal::Parity::even}>(m | pce, 0, 0);
+  };
+  "7O2: an 8-bit frame, odd parity, two stop bits"_test = [] {
+    line<{.data_bits = 7,
+          .parity    = hal::Parity::odd,
+          .stop_bits = hal::StopBits::two}>(pce | ps, 2U << 12U, 0);
+  };
+  "half-duplex: HDSEL"_test = [] {
+    line<{}, hal::serial_mode::half_duplex>(0, 0, 1U << 3U);
+  };
 
   "7 data bits: the parity bit masked off; a parity error"_test = [] {
-    using u = hal::usart<mcu::HOST_INSTANCE, {.data_bits = 7, .parity = hal::Parity::even}>;
+    using u = hal::usart<mcu::HOST_INSTANCE,
+                         {.data_bits = 7, .parity = hal::Parity::even}>;
     mock::reset();
     status<u>() = 1U << 5U; // RXNE
     data<u>()   = 0xC1;     // parity bit 7 set
@@ -126,17 +146,22 @@ auto main() -> int {
     u::set_brr(0x1234);
     expect(reg<"brr">() == 0x1234U);
     expect(reg<"cr1">() == (rxneie | te | re | ue));
-    auto const cr1_at = d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart", "cr1">;
+    auto const cr1_at =
+      d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart", "cr1">;
     std::vector<std::uint32_t> cr1;
     for (auto const &a : mock::log) {
       if (a.store and a.address == cr1_at) {
         cr1.push_back(a.value);
       }
     }
-    expect(cr1 == std::vector<std::uint32_t>{rxneie | te | re, rxneie | te | re | ue}); // off around BRR, then back
+    expect(cr1 == std::vector<std::uint32_t>{
+                    rxneie | te | re,
+                    rxneie | te | re | ue}); // off around BRR, then back
   };
 
-  "RS-485: DEM, DE times one bit (parts with DEM)"_test = [] { rs485<mcu::HOST_INSTANCE>(); };
+  "RS-485: DEM, DE times one bit (parts with DEM)"_test = [] {
+    rs485<mcu::HOST_INSTANCE>();
+  };
 
   "write: a byte per TXE, done at TC, not before"_test = [] {
     mock::reset();
@@ -160,7 +185,7 @@ auto main() -> int {
   "write: stopped, the transmit interrupts are off"_test = [] {
     mock::reset();
     port_t::init();
-    outcome    out;
+    outcome   out;
     stoppable op{port.write("hey"), out};
     op.stop();
     expect(out.stopped and reg<"cr1">() == (rxneie | te | re | ue));

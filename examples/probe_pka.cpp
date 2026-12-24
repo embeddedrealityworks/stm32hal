@@ -11,7 +11,8 @@ void probe_pka() {
   static_assert(hal::ecdsa_verifier<ecdsa>);
   std::array<std::byte, 32> const hash{};
   if (ecdsa::init(1 * ms)) {
-    auto const r = ecdsa::verify(hash, hal::p256_public_key{}, hal::p256_signature{}, 10 * ms);
+    auto const r = ecdsa::verify(hash, hal::p256_public_key{},
+                                 hal::p256_signature{}, 10 * ms);
     sink         = r.has_value() and *r;
   }
 }

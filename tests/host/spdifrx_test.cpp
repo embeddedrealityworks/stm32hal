@@ -26,24 +26,40 @@ auto addr() -> std::uintptr_t {
   return d::clk::reg_address<decltype(G), P, R>;
 }
 
-// The DMA SPDIFRX uses here, the half flags it raises, its peripheral address register.
-#if defined(HOST_FAMILY_F4) || defined(HOST_FAMILY_F7) || defined(HOST_FAMILY_H7) && !defined(HOST_HEADER_STM32H7S)
+// The DMA SPDIFRX uses here, the half flags it raises, its peripheral address
+// register.
+#if defined(HOST_FAMILY_F4) || defined(HOST_FAMILY_F7) ||                      \
+  defined(HOST_FAMILY_H7) && !defined(HOST_HEADER_STM32H7S)
 using dma_t          = hal::dma<mcu::dma1, 1, 0>;
 constexpr auto dma_g = mcu::dma1;
-void raise(bool tc) { mock::regs[addr<dma_g, "dma", "lisr">()] = (tc ? 0x20U : 0x10U) << dma_t::shift; }
-auto periph() { return mock::regs[addr<dma_g, "dma", dma_t::par>()]; }
+
+void raise(bool tc) {
+  mock::regs[addr<dma_g, "dma", "lisr">()] = (tc ? 0x20U : 0x10U)
+                                             << dma_t::shift;
+}
+
+auto periph() {
+  return mock::regs[addr<dma_g, "dma", dma_t::par>()];
+}
 #else // H7R/S, N6
 using dma_t          = hal::dma<mcu::gpdma, 0, 0>;
 constexpr auto dma_g = mcu::gpdma;
-void raise(bool tc) { mock::regs[addr<dma_g, "gpdma", dma_t::sr>()] = tc ? dma_t::tcf : dma_t::htf; }
-auto periph() { return mock::regs[addr<dma_g, "gpdma", dma_t::sar>()]; }
+
+void raise(bool tc) {
+  mock::regs[addr<dma_g, "gpdma", dma_t::sr>()] = tc ? dma_t::tcf : dma_t::htf;
+}
+
+auto periph() {
+  return mock::regs[addr<dma_g, "gpdma", dma_t::sar>()];
+}
 #endif
 
 constexpr auto G = mcu::HOST_INSTANCE;
 
 struct taker {
-  static inline int                          calls = 0;
+  static inline int                                calls = 0;
   static inline hal::frame<std::int32_t, 2> const *first = nullptr;
+
   static void consume(std::span<hal::frame<std::int32_t, 2> const> half) {
     ++calls;
     first = half.data();
@@ -51,7 +67,8 @@ struct taker {
   }
 };
 
-using in = hal::audio_in<G, {.rate = 48'000 * Hz, .bits = 24, .frames = 4}, taker, dma_t>;
+using in =
+  hal::audio_in<G, {.rate = 48000 * Hz, .bits = 24, .frames = 4}, taker, dma_t>;
 static_assert(hal::audio_port<in>);
 
 template <stdx::ct_string R>
@@ -67,11 +84,13 @@ void start() {
 } // namespace
 
 auto main() -> int {
-  "start: receive, DMA, stereo, left aligned, flags masked, retries, wait for activity"_test = [] {
-    start();
-    expect(mock::regs[reg<"cr">()] == (3U | 1U << 2 | 1U << 3 | 1U << 4 | 0xFU << 6 | 2U << 12 | 1U << 14));
-    expect(mock::regs[reg<"ifcr">()] == 0x3CU);
-  };
+  "start: receive, DMA, stereo, left aligned, flags masked, retries, wait for activity"_test =
+    [] {
+      start();
+      expect(mock::regs[reg<"cr">()] == (3U | 1U << 2 | 1U << 3 | 1U << 4 |
+                                         0xFU << 6 | 2U << 12 | 1U << 14));
+      expect(mock::regs[reg<"ifcr">()] == 0x3CU);
+    };
 
   "start: circular DMA from DR"_test = [] {
     start();
@@ -79,15 +98,16 @@ auto main() -> int {
     expect(in::running());
   };
 
-  "interrupt: half flag hands over the first half, complete the second"_test = [] {
-    start();
-    raise(false);
-    in::on_half();
-    expect(taker::calls == 1 and taker::first == in::buffer.data());
-    raise(true);
-    in::on_half();
-    expect(taker::calls == 2 and taker::first == in::buffer.data() + 4);
-  };
+  "interrupt: half flag hands over the first half, complete the second"_test =
+    [] {
+      start();
+      raise(false);
+      in::on_half();
+      expect(taker::calls == 1 and taker::first == in::buffer.data());
+      raise(true);
+      in::on_half();
+      expect(taker::calls == 2 and taker::first == in::buffer.data() + 4);
+    };
 
   "running: false once sync is lost; stop: receiver and DMA off"_test = [] {
     start();

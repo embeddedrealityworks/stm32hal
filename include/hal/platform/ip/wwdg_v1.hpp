@@ -37,10 +37,12 @@ struct wwdg_v1 {
     }
     return t;
   }();
-  static constexpr std::uint64_t per_count = 1000U * (4096U << tb); ///< One count, in ms * PCLK1 units.
+  static constexpr std::uint64_t per_count =
+    1000U * (4096U << tb); ///< One count, in ms * PCLK1 units.
   /// The timeout in counts, rounded down.
-  static constexpr std::uint64_t counts    = ms(C.timeout) * pclk / per_count;
-  static_assert(counts <= 64, "hal: WWDG timeout too long (64 counts of PCLK1/32768)");
+  static constexpr std::uint64_t counts = ms(C.timeout) * pclk / per_count;
+  static_assert(counts <= 64,
+                "hal: WWDG timeout too long (64 counts of PCLK1/32768)");
   static_assert(counts >= 1, "hal: WWDG timeout shorter than one count");
   /// T: the counter's start, 0x3F + counts.
   static constexpr std::uint32_t t = 0x3FU + static_cast<std::uint32_t>(counts);
@@ -50,7 +52,8 @@ struct wwdg_v1 {
   /// W: kicks are allowed once the counter is at or below it.
   static constexpr std::uint32_t w = t - static_cast<std::uint32_t>(win);
 
-  /// Clock on, CFR (window, prescaler), then WDGA with the counter at T. Cannot be undone short of a reset.
+  /// Clock on, CFR (window, prescaler), then WDGA with the counter at T. Cannot
+  /// be undone short of a reset.
   static void start() {
     enable_clock<G>();
     if constexpr (detail::has_field<"wwdg", "cfr", "wdgtb0", G>) { // F4
@@ -65,7 +68,9 @@ struct wwdg_v1 {
   }
 
   /// Reloads the counter to T (WDGA stays set).
-  static void kick() { detail::set_reg<"wwdg", "cr">(G, 0x80U | t); }
+  static void kick() {
+    detail::set_reg<"wwdg", "cr">(G, 0x80U | t);
+  }
 };
 
 /// @}

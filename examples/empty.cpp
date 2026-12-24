@@ -13,4 +13,6 @@ struct empty {
 };
 } // namespace
 
-auto main() -> int { cib::top<empty>{}.main(); }
+auto main() -> int {
+  cib::top<empty>{}.main();
+}

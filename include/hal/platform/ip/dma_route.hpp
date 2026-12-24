@@ -25,12 +25,16 @@ namespace dma_detail {
   constexpr bool named(std::string_view n) {
     return std::string_view{decltype(G)::name}.ends_with(n);
   }
+
   template <auto G>
-  constexpr bool bdma = std::string_view{decltype(G)::name}.find("bdma") != std::string_view::npos;
-  /// DMA1's channels (CCR1..) or streams (S0CR..): where DMA2's start on the mux.
+  constexpr bool bdma =
+    std::string_view{decltype(G)::name}.find("bdma") != std::string_view::npos;
+  /// DMA1's channels (CCR1..) or streams (S0CR..): where DMA2's start on the
+  /// mux.
   template <unsigned I = 1>
   constexpr unsigned dma1_channels = [] {
-    if constexpr (I <= 8 and detail::has_reg<"dma", detail::indexed<"ccr", I>, mcu::dma1>) {
+    if constexpr (I <= 8 and detail::has_reg<"dma", detail::indexed<"ccr", I>,
+                                             mcu::dma1>) {
       return dma1_channels<I + 1>;
     } else {
       return I - 1;
@@ -46,21 +50,29 @@ void dma_route() {
   if constexpr (bdma<G>) {
     if constexpr (detail::group<mcu::dma_mux2>) {
       enable_clock<mcu::dma_mux2>();
-      detail::set_reg<"dmamux", detail::indexed<"c", Index> + stdx::ct_string{"cr"}>(mcu::dma_mux2, Request);
+      detail::set_reg<"dmamux", detail::indexed<"c", Index> +
+                                  stdx::ct_string{"cr"}>(mcu::dma_mux2,
+                                                         Request);
     } else {
-      static_assert(Request == 0, "hal: no DMAMUX2 on this part: Request must be 0");
+      static_assert(Request == 0,
+                    "hal: no DMAMUX2 on this part: Request must be 0");
     }
   } else if constexpr (detail::group<mcu::dma_mux>) {
-    constexpr unsigned ch = Index + (named<G>("dma2") ? (streams ? 8U : dma1_channels<>) : 0U);
+    constexpr unsigned ch =
+      Index + (named<G>("dma2") ? (streams ? 8U : dma1_channels<>) : 0U);
     if constexpr (detail::has_enable<mcu::dma_mux>) {
       enable_clock<mcu::dma_mux>(); // G4, L4+: own clock bit
     }
-    detail::set_reg<"dmamux", detail::indexed<"c", ch> + stdx::ct_string{"cr"}>(mcu::dma_mux, Request);
+    detail::set_reg<"dmamux", detail::indexed<"c", ch> + stdx::ct_string{"cr"}>(
+      mcu::dma_mux, Request);
   } else if constexpr (detail::has_reg<"dma", "cselr", G>) {
     constexpr unsigned shift = 4 * Index;
-    detail::set_reg<"dma", "cselr">(G, (detail::get_reg<"dma", "cselr">(G) & ~(0xFU << shift)) | Request << shift);
+    detail::set_reg<"dma", "cselr">(
+      G, (detail::get_reg<"dma", "cselr">(G) & ~(0xFU << shift)) | Request
+                                                                     << shift);
   } else {
-    static_assert(Request == 0, "hal: this part's DMA requests are fixed: Request must be 0");
+    static_assert(Request == 0,
+                  "hal: this part's DMA requests are fixed: Request must be 0");
   }
 }
 

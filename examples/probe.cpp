@@ -2,7 +2,8 @@
 // so each selector is instantiated and linked for the cross file's family.
 // One class per probe_<class>.cpp, so no single compile holds them all;
 // examples/meson.build builds those whose instance (PROBE_*) the part has,
-// from cross/probe/<family>.ini. GPIO and the pin interrupt are here. Never run, only built.
+// from cross/probe/<family>.ini. GPIO and the pin interrupt are here. Never
+// run, only built.
 #include "probe.hpp"
 
 #include <hal/platform/exti.hpp>
@@ -198,14 +199,22 @@ void run() {
 }
 
 struct probe {
-  constexpr static auto go = flow::action<"probe">([] -> void { run(); });
-  constexpr static auto config = cib::config(cib::extend<cib::RuntimeInit>(*go));
+  constexpr static auto go = flow::action<"probe">([] -> void {
+    run();
+  });
+  constexpr static auto config =
+    cib::config(cib::extend<cib::RuntimeInit>(*go));
 };
 
 struct app {
   constexpr static auto config =
-    cib::components<hal::system, hal::clock, hal::interrupts<hal::clock::irq, hal::clock::timer_irq>, probe>;
+    cib::components<hal::system,
+                    hal::clock,
+                    hal::interrupts<hal::clock::irq, hal::clock::timer_irq>,
+                    probe>;
 };
 } // namespace
 
-auto main() -> int { cib::top<app>{}.main(); }
+auto main() -> int {
+  cib::top<app>{}.main();
+}

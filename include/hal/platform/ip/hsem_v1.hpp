@@ -27,7 +27,8 @@ namespace erworks::hal::ip {
 /// @{
 
 /// CPU1's HSEM core ID by family.
-inline constexpr std::uint32_t hsem_cpu1 = std::string_view{mcu::config::mcu_family} == "h7" ? 3U : 4U;
+inline constexpr std::uint32_t hsem_cpu1 =
+  std::string_view{mcu::config::mcu_family} == "h7" ? 3U : 4U;
 
 /// HSEM.
 /// @tparam G the instance (`mcu::hsem`).
@@ -35,7 +36,8 @@ inline constexpr std::uint32_t hsem_cpu1 = std::string_view{mcu::config::mcu_fam
 template <auto G, std::uint32_t Core = hsem_cpu1>
 struct hsem_v1 {
   static_assert(detail::has_reg<"hsem", "rlr0", G>, "hal: not an HSEM");
-  static_assert(not detail::has_field<"hsem", "r0", "lockid", G>, "hal: WBA's HSEM (LOCKID, security) is not supported");
+  static_assert(not detail::has_field<"hsem", "r0", "lockid", G>,
+                "hal: WBA's HSEM (LOCKID, security) is not supported");
 
   template <unsigned I>
   static constexpr auto r = stdx::ct_string{"r"} + detail::num<I>;
@@ -61,20 +63,25 @@ struct hsem_v1 {
   /// Semaphore i taken now, or false (taken by another, or i past count).
   static auto try_lock(unsigned i) -> bool {
     bool ok = false;
-    each(i, [&]<unsigned I> { ok = detail::get_reg<"hsem", rlr<I>>(G) == mine; });
+    each(i, [&]<unsigned I> {
+      ok = detail::get_reg<"hsem", rlr<I>>(G) == mine;
+    });
     return ok;
   }
 
   /// Semaphore i released (nothing if not ours).
   static void unlock(unsigned i) {
-    each(i, [&]<unsigned I> { detail::set_reg<"hsem", r<I>>(G, Core << 8); });
+    each(i, [&]<unsigned I> {
+      detail::set_reg<"hsem", r<I>>(G, Core << 8);
+    });
   }
 
 private:
   template <typename F>
   static void each(unsigned i, F &&f) {
     [&]<unsigned... I>(std::integer_sequence<unsigned, I...>) {
-      static_cast<void>(((i == I ? (f.template operator()<I>(), true) : false) or ...));
+      static_cast<void>(
+        ((i == I ? (f.template operator()<I>(), true) : false) or ...));
     }(std::make_integer_sequence<unsigned, count>{});
   }
 };

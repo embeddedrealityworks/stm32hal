@@ -8,7 +8,8 @@
 
 namespace {
 // H5/H7/U3 have no known kernel clock at reset: the probe names one.
-constexpr std::uint32_t kernel = hal::ip::sd_detail::kernel_hz<mcu::PROBE_SD> != 0 ? 0 : 100'000'000;
+constexpr std::uint32_t kernel =
+  hal::ip::sd_detail::kernel_hz<mcu::PROBE_SD> != 0 ? 0 : 100'000'000;
 } // namespace
 
 void probe_sd() {

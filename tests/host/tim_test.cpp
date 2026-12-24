@@ -20,17 +20,22 @@ using hal::detail::tim_dead_time;
 using hal::detail::tim_divider;
 
 // 72 MHz, 1 kHz: 72000 ticks, PSC 1 (2 x 36000).
-static_assert(tim_divider(72'000'000, 1'000).psc == 1 and tim_divider(72'000'000, 1'000).arr == 35'999);
+static_assert(tim_divider(72'000'000, 1000).psc == 1 and
+              tim_divider(72'000'000, 1000).arr == 35999);
 // 100 Hz at 100 MHz: 1e6 ticks over 16 bits: PSC 15, 62500 counts.
-static_assert(tim_divider(100'000'000, 100).psc == 15 and tim_divider(100'000'000, 100).arr == 62'499);
-static_assert(tim_divider(1'000, 2'000).arr == 0);  // faster than the clock
-static_assert(tim_divider(100'000'000, 1).psc == 1'525); // 1 Hz still fits
+static_assert(tim_divider(100'000'000, 100).psc == 15 and
+              tim_divider(100'000'000, 100).arr == 62499);
+static_assert(tim_divider(1000, 2000).arr == 0);        // faster than the clock
+static_assert(tim_divider(100'000'000, 1).psc == 1525); // 1 Hz still fits
 
 // Dead time at 72 MHz (13.9 ns a tick), each DTG range, rounded up.
-static_assert(tim_dead_time(72'000'000, 500) == 36);                   // 0xx: 36 ticks
-static_assert(tim_dead_time(72'000'000, 2'000) == (0x80 | (72 - 64))); // 10x: 144 ticks = 2 x 72
-static_assert(tim_dead_time(72'000'000, 5'000) == (0xC0 | (45 - 32))); // 110: 360 = 8 x 45
-static_assert(tim_dead_time(72'000'000, 10'000) == (0xE0 | (45 - 32))); // 111: 720 = 16 x 45
+static_assert(tim_dead_time(72'000'000, 500) == 36); // 0xx: 36 ticks
+static_assert(tim_dead_time(72'000'000, 2000) ==
+              (0x80 | (72 - 64))); // 10x: 144 ticks = 2 x 72
+static_assert(tim_dead_time(72'000'000, 5000) ==
+              (0xC0 | (45 - 32))); // 110: 360 = 8 x 45
+static_assert(tim_dead_time(72'000'000, 10000) ==
+              (0xE0 | (45 - 32))); // 111: 720 = 16 x 45
 static_assert(tim_dead_time(72'000'000, 100'000) == 0xFF);
 
 template <auto G, stdx::ct_string R>
@@ -45,7 +50,7 @@ auto main() -> int {
 
   "pwm: period, mode 1 preloaded on four channels, counting"_test = [&] {
     mock::reset();
-    using p = hal::pwm<t3, {.frequency = 1'000 * Hz}>;
+    using p = hal::pwm<t3, {.frequency = 1000 * Hz}>;
     static_assert(hal::pwm_output<p>);
     p::init();
     expect(mock::regs[addr<t3, "psc">()] == p::div.psc);
@@ -65,12 +70,15 @@ auto main() -> int {
     hal::pwm<t3, {.inverted = true}>::init();
     expect(mock::regs[addr<t3, "ccer">()] == 0x3333U);
     hal::pwm<t1>::init();
-    expect(mock::regs[addr<t1, "bdtr">()] == 0x8000U); // MOE, or the outputs stay off
+    expect(mock::regs[addr<t1, "bdtr">()] ==
+           0x8000U); // MOE, or the outputs stay off
   };
 
   "bridge: CHxN on, dead time, outputs off until asked"_test = [&] {
     mock::reset();
-    using b = hal::bridge<t1, {.frequency = 10'000 * Hz, .dead_time_ns = 500}>; // 10 kHz: fits 12 MHz reset clocks;
+    using b = hal::bridge<t1, {.frequency = 10000 * Hz,
+                               .dead_time_ns =
+                                 500}>; // 10 kHz: fits 12 MHz reset clocks;
     static_assert(hal::complementary_pwm<b>);
     b::init();
     expect(mock::regs[addr<t1, "ccer">()] == 0x1555U); // CC1E/NE..CC3E/NE, CC4E

@@ -26,11 +26,14 @@ namespace erworks::hal::ip {
 /// @tparam G the instance (`mcu::tamp`).
 template <auto G>
 struct tamp_v1 {
-  static_assert(detail::has_reg<"tamp", "bkp0r", G>, "hal: not a TAMP with backup registers");
-  static_assert(detail::group<mcu::pwr>, "hal: TAMP backup registers need PWR (DBP)");
+  static_assert(detail::has_reg<"tamp", "bkp0r", G>,
+                "hal: not a TAMP with backup registers");
+  static_assert(detail::group<mcu::pwr>,
+                "hal: TAMP backup registers need PWR (DBP)");
 
   template <unsigned I>
-  static constexpr auto bkp = stdx::ct_string{"bkp"} + detail::num<I> + stdx::ct_string{"r"};
+  static constexpr auto bkp =
+    stdx::ct_string{"bkp"} + detail::num<I> + stdx::ct_string{"r"};
 
   /// How many: BKP0R up to the last the part has (8 to 32).
   static constexpr unsigned count = [] {
@@ -66,20 +69,25 @@ struct tamp_v1 {
   /// Backup register i (0 past count).
   static auto read(unsigned i) -> std::uint32_t {
     std::uint32_t v = 0;
-    each(i, [&]<unsigned I> { v = detail::get_reg<"tamp", bkp<I>>(G); });
+    each(i, [&]<unsigned I> {
+      v = detail::get_reg<"tamp", bkp<I>>(G);
+    });
     return v;
   }
 
   /// Writes backup register i (nothing past count).
   static void write(unsigned i, std::uint32_t v) {
-    each(i, [&]<unsigned I> { detail::set_reg<"tamp", bkp<I>>(G, v); });
+    each(i, [&]<unsigned I> {
+      detail::set_reg<"tamp", bkp<I>>(G, v);
+    });
   }
 
 private:
   template <typename F>
   static void each(unsigned i, F &&f) {
     [&]<unsigned... I>(std::integer_sequence<unsigned, I...>) {
-      static_cast<void>(((i == I ? (f.template operator()<I>(), true) : false) or ...));
+      static_cast<void>(
+        ((i == I ? (f.template operator()<I>(), true) : false) or ...));
     }(std::make_integer_sequence<unsigned, count>{});
   }
 };

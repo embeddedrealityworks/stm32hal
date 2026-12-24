@@ -5,6 +5,8 @@
 
 void probe_gfxtim() {
   using tim = hal::gfxtim<mcu::PROBE_GFXTIM>;
-  sink      = tim::init({.line = hal::gfxtim_edge::hsync_falling}).has_value() and
-         tim::wait_frame(20 * mp_units::si::milli<mp_units::si::second>).has_value() and tim::lines() != 0;
+  sink = tim::init({.line = hal::gfxtim_edge::hsync_falling}).has_value() and
+         tim::wait_frame(20 * mp_units::si::milli<mp_units::si::second>)
+           .has_value() and
+         tim::lines() != 0;
 }

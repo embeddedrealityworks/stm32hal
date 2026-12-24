@@ -28,8 +28,11 @@ auto main() -> int {
   "init: DBP"_test = [] {
     mock::reset();
     bkp::init();
-    constexpr auto bit = std::string_view{bkp::dbp_reg}.starts_with("dbp") ? 1U : 1U << 8;
-    expect((mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr", bkp::dbp_reg>] & bit) != 0U);
+    constexpr auto bit =
+      std::string_view{bkp::dbp_reg}.starts_with("dbp") ? 1U : 1U << 8;
+    expect((mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr",
+                                           bkp::dbp_reg>] &
+            bit) != 0U);
   };
 
   "read and write by number"_test = [] {

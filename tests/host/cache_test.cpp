@@ -24,23 +24,26 @@ static_assert(hal::cache<art>);
 } // namespace
 
 auto main() -> int {
-  "art: the part's enable bits; flush pulses the resets with them off"_test = [] {
-    mock::reset();
-    auto const a = addr<mcu::flash, "flash", "acr">();
-    mock::regs[a] = 5U; // a latency
-    art::enable();
-    expect(mock::regs[a] == (5U | art::on));
-    std::vector<std::uint32_t> w;
-    mock::on_store[a] = [&](std::uint32_t &v) { w.push_back(v); };
-    art::flush();
-    expect(w.front() == 5U) << "off first";
-    if constexpr (art::rst != 0) {
-      expect(w[1] == (5U | art::rst)) << "reset while off";
-    }
-    expect(w.back() == (5U | art::on)) << "back on";
-    art::disable();
-    expect(mock::regs[a] == 5U);
-  };
+  "art: the part's enable bits; flush pulses the resets with them off"_test =
+    [] {
+      mock::reset();
+      auto const a  = addr<mcu::flash, "flash", "acr">();
+      mock::regs[a] = 5U; // a latency
+      art::enable();
+      expect(mock::regs[a] == (5U | art::on));
+      std::vector<std::uint32_t> w;
+      mock::on_store[a] = [&](std::uint32_t &v) {
+        w.push_back(v);
+      };
+      art::flush();
+      expect(w.front() == 5U) << "off first";
+      if constexpr (art::rst != 0) {
+        expect(w[1] == (5U | art::rst)) << "reset while off";
+      }
+      expect(w.back() == (5U | art::on)) << "back on";
+      art::disable();
+      expect(mock::regs[a] == 5U);
+    };
 
 #ifdef HOST_HAS_ICACHE
   "icache: enable, invalidate, disable"_test = [] {
@@ -50,7 +53,8 @@ auto main() -> int {
     mock::regs[addr<mcu::icache, "icache", "sr">()] = 1U << 1; // BSYENDF
     ic::enable();
     ic::flush();
-    expect(mock::regs[addr<mcu::icache, "icache", "cr">()] == 3U) << "EN, CACHEINV";
+    expect(mock::regs[addr<mcu::icache, "icache", "cr">()] == 3U)
+      << "EN, CACHEINV";
     expect(mock::regs[addr<mcu::icache, "icache", "fcr">()] == 1U << 1);
     ic::disable();
     expect((mock::regs[addr<mcu::icache, "icache", "cr">()] & 1U) == 0U);

@@ -6,8 +6,11 @@
 ///
 /// @code
 /// using cmp = hal::comparator<mcu::comp, 1, {.plus = 0, .minus = 3}>;
-/// cmp::init();                    // inputs are pins in analog mode, set by the app
-/// if (cmp::output()) { ... }
+/// // inputs are pins in analog mode, set by the app
+/// cmp::init();
+/// if (cmp::output()) {
+///   ...
+/// }
 /// @endcode
 ///
 /// The instance holds the comparators: `mcu::comp`, `mcu::comp1` on H7,

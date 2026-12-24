@@ -6,14 +6,20 @@
 /// hal::gpio_changed on each edge.
 ///
 /// @code
-/// constexpr hal::pin<mcu::gpioc, 13> button{};       // NUCLEO B1, low when pressed
+/// // NUCLEO B1, low when pressed
+/// constexpr hal::pin<mcu::gpioc, 13> button{};
 /// using press = hal::pin_irq<button, hal::Edge::falling>;
 /// button.input();
 /// press::enable();
-/// if (press::wait(0 * ms)) { ... }                   // polled: an edge since the last call
+/// // polled: an edge since the last call
+/// if (press::wait(0 * ms)) {
+///   ...
+/// }
 ///
 /// // or: list press as a component, press::irq in hal::interrupts, and extend
-/// cib::extend<hal::gpio_changed<press::pin_t>>([] { ... })
+/// cib::extend<hal::gpio_changed<press::pin_t>>([] {
+///   ...
+/// })
 /// @endcode
 ///
 /// The line's port comes from EXTICR (AFIO on F1, SYSCFG elsewhere:
@@ -49,11 +55,13 @@ namespace erworks::hal {
 namespace detail {
   template <typename>
   struct pin_parts;
+
   template <auto Port, unsigned N>
   struct pin_parts<pin<Port, N>> {
     static constexpr auto     instance = Port;
-    static constexpr unsigned port = std::string_view{decltype(Port)::name}[4] - 'a'; ///< "gpioc" -> 2.
-    static constexpr unsigned n    = N;                             ///< The pin, 0 to 15.
+    static constexpr unsigned port =
+      std::string_view{decltype(Port)::name}[4] - 'a'; ///< "gpioc" -> 2.
+    static constexpr unsigned n = N;                   ///< The pin, 0 to 15.
   };
 
   /// The vector of EXTI line n: "exti3", "exti9_5", "exti4_15", "exti2_tsc"...
@@ -94,9 +102,11 @@ namespace detail {
     constexpr auto one = R + stdx::ct_string{"1"};
     if constexpr (has_reg<"exti", one, mcu::exti>) {
       return one;
-    } else if constexpr (has_reg<"exti", stdx::ct_string{"c1"} + one, mcu::exti>) {
+    } else if constexpr (has_reg<"exti", stdx::ct_string{"c1"} + one,
+                                 mcu::exti>) {
       return stdx::ct_string{"c1"} + one;
-    } else if constexpr (has_reg<"exti", stdx::ct_string{"cpu"} + one, mcu::exti>) {
+    } else if constexpr (has_reg<"exti", stdx::ct_string{"cpu"} + one,
+                                 mcu::exti>) {
       return stdx::ct_string{"cpu"} + one;
     } else {
       return R;
@@ -106,151 +116,181 @@ namespace detail {
   /// rather than in AFIO/SYSCFG with four bits per line.
   constexpr bool exticr_in_exti = has_reg<"exti", "exticr1", mcu::exti>;
   /// Pending edges split into rising and falling registers (the same parts).
-  constexpr bool split_pending = has_reg<"exti", "rpr1", mcu::exti>;
+  constexpr bool split_pending  = has_reg<"exti", "rpr1", mcu::exti>;
 } // namespace detail
 
 namespace ip {
   /// @addtogroup exti
   /// @{
 
-/// @cond INTERNAL
-// The ISR step, out of the class: instantiated once the type is complete.
-template <typename Irq>
-void on_pin_irq_of() {
-  Irq::on_irq();
-}
-/// @endcond
+  /// @cond INTERNAL
+  // The ISR step, out of the class: instantiated once the type is complete.
+  template <typename Irq>
+  void on_pin_irq_of() {
+    Irq::on_irq();
+  }
 
-/// An edge on Pin through its EXTI line.
-template <auto Pin, Edge E>
-struct pin_irq_exti {
-  using parts = detail::pin_parts<std::remove_cv_t<decltype(Pin)>>; ///< Port and number.
-  static constexpr std::uint32_t bit = 1U << parts::n;              ///< The line's bit.
+  /// @endcond
 
-  static_assert(detail::group<mcu::exti>, "hal: no EXTI on this part");
-  static_assert(detail::exticr_in_exti or detail::group<mcu::exticr>,
-                "hal: no EXTICR block (AFIO, SBS or SYSCFG) on this part");
+  /// An edge on Pin through its EXTI line.
+  template <auto Pin, Edge E>
+  struct pin_irq_exti {
+    using parts =
+      detail::pin_parts<std::remove_cv_t<decltype(Pin)>>; ///< Port and number.
+    static constexpr std::uint32_t bit = 1U << parts::n;  ///< The line's bit.
 
-  /// The port select, the edges, a stale edge cleared, the line unmasked.
-  static void enable() {
-    constexpr auto exticr = stdx::ct_string{"exticr"} + detail::num<parts::n / 4 + 1>;
-    if constexpr (detail::exticr_in_exti) {
-      constexpr auto shift = 8U * (parts::n % 4);
-      detail::set_reg<"exti", exticr>(
-        mcu::exti, (detail::get_reg<"exti", exticr>(mcu::exti) & ~(0xFFU << shift)) | parts::port << shift);
-    } else {
-      if constexpr (detail::has_enable<mcu::exticr>) { // always clocked on WB
-        enable_clock<mcu::exticr>();
+    static_assert(detail::group<mcu::exti>, "hal: no EXTI on this part");
+    static_assert(detail::exticr_in_exti or detail::group<mcu::exticr>,
+                  "hal: no EXTICR block (AFIO, SBS or SYSCFG) on this part");
+
+    /// The port select, the edges, a stale edge cleared, the line unmasked.
+    static void enable() {
+      constexpr auto exticr =
+        stdx::ct_string{"exticr"} + detail::num<parts::n / 4 + 1>;
+      if constexpr (detail::exticr_in_exti) {
+        constexpr auto shift = 8U * (parts::n % 4);
+        detail::set_reg<"exti", exticr>(
+          mcu::exti,
+          (detail::get_reg<"exti", exticr>(mcu::exti) & ~(0xFFU << shift)) |
+            parts::port << shift);
+      } else {
+        if constexpr (detail::has_enable<mcu::exticr>) { // always clocked on WB
+          enable_clock<mcu::exticr>();
+        }
+        // H7R/S: SBS numbers them EXTICR0-3.
+        constexpr bool sbs = detail::has_reg<"sbs", "exticr0", mcu::exticr>;
+        constexpr auto p   = [] {
+          if constexpr (sbs) {
+            return stdx::ct_string{"sbs"};
+          } else {
+            return stdx::ct_string{"syscfg"};
+          }
+        }();
+        constexpr auto r = [&] {
+          if constexpr (sbs) {
+            return stdx::ct_string{"exticr"} + detail::num<parts::n / 4>;
+          } else {
+            return exticr;
+          }
+        }();
+        constexpr auto shift = 4U * (parts::n % 4);
+        detail::set_reg<p, r>(
+          mcu::exticr, (detail::get_reg<p, r>(mcu::exticr) & ~(0xFU << shift)) |
+                         parts::port << shift);
       }
-      // H7R/S: SBS numbers them EXTICR0-3.
-      constexpr bool sbs   = detail::has_reg<"sbs", "exticr0", mcu::exticr>;
-      constexpr auto p     = [] {
-        if constexpr (sbs) { return stdx::ct_string{"sbs"}; } else { return stdx::ct_string{"syscfg"}; }
-      }();
-      constexpr auto r = [&] {
-        if constexpr (sbs) { return stdx::ct_string{"exticr"} + detail::num<parts::n / 4>; } else { return exticr; }
-      }();
-      constexpr auto shift = 4U * (parts::n % 4);
-      detail::set_reg<p, r>(mcu::exticr,
-                            (detail::get_reg<p, r>(mcu::exticr) & ~(0xFU << shift)) | parts::port << shift);
+      update<detail::exti_reg<"rtsr">>(E != Edge::falling);
+      update<detail::exti_reg<"ftsr">>(E != Edge::rising);
+      clear();
+      update<detail::exti_reg<"imr">>(true);
     }
-    update<detail::exti_reg<"rtsr">>(E != Edge::falling);
-    update<detail::exti_reg<"ftsr">>(E != Edge::rising);
-    clear();
-    update<detail::exti_reg<"imr">>(true);
-  }
 
-  /// The line masked; edges no longer recorded.
-  static void disable() { update<detail::exti_reg<"imr">>(false); }
-
-  /// Whether an edge came since the last call.
-  static auto take() -> bool {
-    if ((pending() & bit) == 0) {
-      return false;
+    /// The line masked; edges no longer recorded.
+    static void disable() {
+      update<detail::exti_reg<"imr">>(false);
     }
-    clear();
-    return true;
-  }
 
-  /// The line's exception number.
-  static constexpr irq_num_t number = [] {
-    constexpr auto const *e = detail::exti_vector(parts::n);
-    static_assert(e != nullptr, "hal: no EXTI vector for this line on the part");
-    return irq_num_t{16U + e->number};
-  }();
-
-private:
-  static auto pending() -> std::uint32_t {
-    if constexpr (detail::split_pending) {
-      return detail::get_reg<"exti", "rpr1">(mcu::exti) | detail::get_reg<"exti", "fpr1">(mcu::exti);
-    } else {
-      return detail::get_reg<"exti", detail::exti_reg<"pr">>(mcu::exti);
+    /// Whether an edge came since the last call.
+    static auto take() -> bool {
+      if ((pending() & bit) == 0) {
+        return false;
+      }
+      clear();
+      return true;
     }
-  }
-  static void clear() { // write 1 to clear
-    if constexpr (detail::split_pending) {
-      detail::set_reg<"exti", "rpr1">(mcu::exti, bit);
-      detail::set_reg<"exti", "fpr1">(mcu::exti, bit);
-    } else {
-      detail::set_reg<"exti", detail::exti_reg<"pr">>(mcu::exti, bit);
+
+    /// The line's exception number.
+    static constexpr irq_num_t number = [] {
+      constexpr auto const *e = detail::exti_vector(parts::n);
+      static_assert(e != nullptr,
+                    "hal: no EXTI vector for this line on the part");
+      return irq_num_t{16U + e->number};
+    }();
+
+  private:
+    static auto pending() -> std::uint32_t {
+      if constexpr (detail::split_pending) {
+        return detail::get_reg<"exti", "rpr1">(mcu::exti) |
+               detail::get_reg<"exti", "fpr1">(mcu::exti);
+      } else {
+        return detail::get_reg<"exti", detail::exti_reg<"pr">>(mcu::exti);
+      }
     }
-  }
 
-  template <stdx::ct_string R>
-  static void update(bool on) {
-    auto const v = detail::get_reg<"exti", R>(mcu::exti);
-    detail::set_reg<"exti", R>(mcu::exti, on ? v | bit : v & ~bit);
-  }
-};
-
-/// An edge on Pin through SYSTEM_CTRL's IO registers (WB0x, WL3x: no EXTI):
-/// one bit per pin, PA at bit n, PB at 16 + n; IO_DTR edge (0) or level,
-/// IO_IBER both edges, IO_IEVR rising (1) or falling, IO_IER enable,
-/// IO_ISCR pending (write 1 to clear).
-template <auto Pin, Edge E>
-struct pin_irq_io {
-  using parts = detail::pin_parts<std::remove_cv_t<decltype(Pin)>>;
-  static_assert(parts::port <= 1, "hal: pin interrupts on PA and PB only");
-  static constexpr std::uint32_t bit = 1U << (16 * parts::port + parts::n);
-  static_assert(detail::group<mcu::system_ctrl>, "hal: no system_ctrl on this part");
-
-  static void enable() {
-    if constexpr (detail::has_enable<mcu::system_ctrl>) {
-      enable_clock<mcu::system_ctrl>();
+    static void clear() { // write 1 to clear
+      if constexpr (detail::split_pending) {
+        detail::set_reg<"exti", "rpr1">(mcu::exti, bit);
+        detail::set_reg<"exti", "fpr1">(mcu::exti, bit);
+      } else {
+        detail::set_reg<"exti", detail::exti_reg<"pr">>(mcu::exti, bit);
+      }
     }
-    update<"io_dtr">(false);
-    update<"io_iber">(E == Edge::both);
-    update<"io_ievr">(E == Edge::rising);
-    clear();
-    update<"io_ier">(true);
-  }
 
-  static void disable() { update<"io_ier">(false); }
-
-  static auto take() -> bool {
-    if ((detail::get_reg<"system_ctrl", "io_iscr">(mcu::system_ctrl) & bit) == 0) {
-      return false;
+    template <stdx::ct_string R>
+    static void update(bool on) {
+      auto const v = detail::get_reg<"exti", R>(mcu::exti);
+      detail::set_reg<"exti", R>(mcu::exti, on ? v | bit : v & ~bit);
     }
-    clear();
-    return true;
-  }
+  };
 
-  static constexpr irq_num_t number = device_irq<stdx::ct_string{decltype(parts::instance)::name}>;
+  /// An edge on Pin through SYSTEM_CTRL's IO registers (WB0x, WL3x: no EXTI):
+  /// one bit per pin, PA at bit n, PB at 16 + n; IO_DTR edge (0) or level,
+  /// IO_IBER both edges, IO_IEVR rising (1) or falling, IO_IER enable,
+  /// IO_ISCR pending (write 1 to clear).
+  template <auto Pin, Edge E>
+  struct pin_irq_io {
+    using parts = detail::pin_parts<std::remove_cv_t<decltype(Pin)>>;
+    static_assert(parts::port <= 1, "hal: pin interrupts on PA and PB only");
+    static constexpr std::uint32_t bit = 1U << (16 * parts::port + parts::n);
+    static_assert(detail::group<mcu::system_ctrl>,
+                  "hal: no system_ctrl on this part");
 
-private:
-  static void clear() { detail::set_reg<"system_ctrl", "io_iscr">(mcu::system_ctrl, bit); }
-  template <stdx::ct_string R>
-  static void update(bool on) {
-    auto const v = detail::get_reg<"system_ctrl", R>(mcu::system_ctrl);
-    detail::set_reg<"system_ctrl", R>(mcu::system_ctrl, on ? v | bit : v & ~bit);
-  }
-};
+    static void enable() {
+      if constexpr (detail::has_enable<mcu::system_ctrl>) {
+        enable_clock<mcu::system_ctrl>();
+      }
+      update<"io_dtr">(false);
+      update<"io_iber">(E == Edge::both);
+      update<"io_ievr">(E == Edge::rising);
+      clear();
+      update<"io_ier">(true);
+    }
+
+    static void disable() {
+      update<"io_ier">(false);
+    }
+
+    static auto take() -> bool {
+      if ((detail::get_reg<"system_ctrl", "io_iscr">(mcu::system_ctrl) & bit) ==
+          0) {
+        return false;
+      }
+      clear();
+      return true;
+    }
+
+    static constexpr irq_num_t number =
+      device_irq<stdx::ct_string{decltype(parts::instance)::name}>;
+
+  private:
+    static void clear() {
+      detail::set_reg<"system_ctrl", "io_iscr">(mcu::system_ctrl, bit);
+    }
+
+    template <stdx::ct_string R>
+    static void update(bool on) {
+      auto const v = detail::get_reg<"system_ctrl", R>(mcu::system_ctrl);
+      detail::set_reg<"system_ctrl", R>(mcu::system_ctrl,
+                                        on ? v | bit : v & ~bit);
+    }
+  };
+
   /// @}
 } // namespace ip
 
 namespace detail {
   /// The part has an EXTI (all but WB0x and WL3x).
-  inline constexpr bool has_exti = mcu::has(mcu::family::members, mcu::family::line, "exti");
+  inline constexpr bool has_exti =
+    mcu::has(mcu::family::members, mcu::family::line, "exti");
 } // namespace detail
 
 /// Edges on Pin: polled with wait() (a hal::pin_interrupt), or, as a cib
@@ -259,10 +299,14 @@ namespace detail {
 /// @tparam Pin a hal::pin.
 /// @tparam E rising, falling or both.
 template <auto Pin, Edge E>
-struct pin_irq : std::conditional_t<detail::has_exti, ip::pin_irq_exti<Pin, E>, ip::pin_irq_io<Pin, E>> {
+struct pin_irq :
+  std::conditional_t<detail::has_exti,
+                     ip::pin_irq_exti<Pin, E>,
+                     ip::pin_irq_io<Pin, E>> {
   static_assert(E != Edge::none, "hal: a pin interrupt needs an edge");
 
-  using pin_t = std::remove_cv_t<decltype(Pin)>; ///< The pin's type, for hal::gpio_changed.
+  using pin_t =
+    std::remove_cv_t<decltype(Pin)>; ///< The pin's type, for hal::gpio_changed.
 
   /// Until the next edge, or one since the last wait(); 0 ms only looks.
   /// @param timeout how long to wait.
@@ -284,24 +328,35 @@ struct pin_irq : std::conditional_t<detail::has_exti, ip::pin_irq_exti<Pin, E>, 
     }
   }
 
-  static constexpr auto name = stdx::ct_string{"exti"} + detail::num<detail::pin_parts<pin_t>::n>; ///< "exti13".
+  static constexpr auto name =
+    stdx::ct_string{"exti"} +
+    detail::num<detail::pin_parts<pin_t>::n>; ///< "exti13".
 
-  /// The interrupt's flow. Unlogged: a named flow logs start, steps and end on every run.
-  struct irq_flow : flow::service<stdx::ct_string{"hal_"} + name, flow::log_policies::none> {};
+  /// The interrupt's flow. Unlogged: a named flow logs start, steps and end on
+  /// every run.
+  struct irq_flow :
+    flow::service<stdx::ct_string{"hal_"} + name, flow::log_policies::none> {};
 
   static constexpr std::size_t irq_priority = 8; ///< Mid-range of 0 to 15.
 
   /// The line's interrupt, for hal::interrupts.
-  using irq = interrupt::irq<name, pin_irq::number, irq_priority, interrupt::no_field_t,
-                             interrupt::policies<>, irq_flow>;
+  using irq = interrupt::irq<name,
+                             pin_irq::number,
+                             irq_priority,
+                             interrupt::no_field_t,
+                             interrupt::policies<>,
+                             irq_flow>;
 
   /// irq_flow's step.
-  static constexpr auto irq_step = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_step"}>(
-    [] { ip::on_pin_irq_of<pin_irq>(); });
+  static constexpr auto irq_step =
+    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_step"}>([] {
+      ip::on_pin_irq_of<pin_irq>();
+    });
 
   /// Its cib configuration: the flow, its step, and the service it calls.
   constexpr static auto config =
-    cib::config(cib::exports<irq_flow, gpio_changed<pin_t>>, cib::extend<irq_flow>(*irq_step));
+    cib::config(cib::exports<irq_flow, gpio_changed<pin_t>>,
+                cib::extend<irq_flow>(*irq_step));
 };
 
 /// @}

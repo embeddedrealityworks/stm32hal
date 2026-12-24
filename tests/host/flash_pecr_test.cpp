@@ -24,9 +24,13 @@ using namespace hal::units;
 
 namespace {
 alignas(4) std::array<std::byte, 4096> buf{};
+
 struct ram {
-  static auto base() -> std::uintptr_t { return reinterpret_cast<std::uintptr_t>(buf.data()); }
+  static auto base() -> std::uintptr_t {
+    return reinterpret_cast<std::uintptr_t>(buf.data());
+  }
 };
+
 constexpr auto fl = mcu::flash;
 using flash       = hal::flash<fl, 64, ram>;
 using pe          = hal::ip::flash_pecr<fl, 64, ram>;
@@ -37,6 +41,7 @@ template <stdx::ct_string R>
 auto addr() {
   return d::clk::reg_address<decltype(fl), "flash", R>;
 }
+
 auto stores(std::uintptr_t a) {
   std::vector<std::uint32_t> v;
   for (auto const &x : mock::log) {
@@ -48,13 +53,16 @@ auto stores(std::uintptr_t a) {
 }
 
 std::uint32_t sr_now = 0;
+
 void fresh(std::uint32_t fault = 0) {
   mock::reset();
   buf.fill(std::byte{0xA5});
-  sr_now                      = fault;
-  mock::regs[addr<"pecr">()]  = pe::pelock | pe::prglock;
-  mock::regs[addr<"sr">()]    = sr_now;
-  mock::on_store[addr<"sr">()] = [](std::uint32_t &v) { v = sr_now &= ~v; };
+  sr_now                       = fault;
+  mock::regs[addr<"pecr">()]   = pe::pelock | pe::prglock;
+  mock::regs[addr<"sr">()]     = sr_now;
+  mock::on_store[addr<"sr">()] = [](std::uint32_t &v) {
+    v = sr_now &= ~v;
+  };
   mock::on_store[addr<"pekeyr">()] = [](std::uint32_t &v) {
     if (v == pe::pekey2) {
       mock::regs[addr<"pecr">()] &= ~pe::pelock;
@@ -69,19 +77,25 @@ void fresh(std::uint32_t fault = 0) {
 } // namespace
 
 auto main() -> int {
-  "page: 128 bytes on L0"_test = [] { expect(pe::page == 128U and flash::block_at(300).start == 256U); };
-
-  "erase: both unlocks in order, ERASE|PROG, a write to the page start, locked"_test = [] {
-    fresh();
-    expect(wait_for(flash::erase(130), 100 * ms).has_value());
-    expect(stores(addr<"pekeyr">()) == std::vector<std::uint32_t>{pe::pekey1, pe::pekey2});
-    expect(stores(addr<"prgkeyr">()) == std::vector<std::uint32_t>{pe::prgkey1, pe::prgkey2});
-    expect(stores(addr<"pecr">()) == std::vector<std::uint32_t>{pe::erase_bit | pe::prog, pe::pelock});
-    std::uint32_t w = 1;
-    std::memcpy(&w, buf.data() + 128, 4);
-    expect(w == 0U);                                // the page's first word written
-    expect(buf[132] == std::byte{0xA5});            // the rest left to the hardware
+  "page: 128 bytes on L0"_test = [] {
+    expect(pe::page == 128U and flash::block_at(300).start == 256U);
   };
+
+  "erase: both unlocks in order, ERASE|PROG, a write to the page start, locked"_test =
+    [] {
+      fresh();
+      expect(wait_for(flash::erase(130), 100 * ms).has_value());
+      expect(stores(addr<"pekeyr">()) ==
+             std::vector<std::uint32_t>{pe::pekey1, pe::pekey2});
+      expect(stores(addr<"prgkeyr">()) ==
+             std::vector<std::uint32_t>{pe::prgkey1, pe::prgkey2});
+      expect(stores(addr<"pecr">()) ==
+             std::vector<std::uint32_t>{pe::erase_bit | pe::prog, pe::pelock});
+      std::uint32_t w = 1;
+      std::memcpy(&w, buf.data() + 128, 4);
+      expect(w == 0U);                     // the page's first word written
+      expect(buf[132] == std::byte{0xA5}); // the rest left to the hardware
+    };
 
   "program: words in order, PECR clear, locked"_test = [] {
     fresh();
@@ -91,14 +105,17 @@ auto main() -> int {
     }
     expect(wait_for(flash::program(8, in), 100 * ms).has_value());
     expect(std::memcmp(buf.data() + 8, in.data(), 8) == 0);
-    expect(stores(addr<"pecr">()) == std::vector<std::uint32_t>{0U, pe::pelock});
+    expect(stores(addr<"pecr">()) ==
+           std::vector<std::uint32_t>{0U, pe::pelock});
   };
 
   "misaligned or past the end: denied, nothing written"_test = [] {
     fresh();
     std::array<std::byte, 4> in{};
-    expect(wait_for(flash::program(2, in), 100 * ms).error() == hal::Error::denied);
-    expect(wait_for(flash::erase(64 * 1024), 100 * ms).error() == hal::Error::denied);
+    expect(wait_for(flash::program(2, in), 100 * ms).error() ==
+           hal::Error::denied);
+    expect(wait_for(flash::erase(64 * 1024), 100 * ms).error() ==
+           hal::Error::denied);
     expect(stores(addr<"pecr">()).empty());
   };
 
@@ -119,6 +136,7 @@ auto main() -> int {
       }
     };
     std::array<std::byte, 4> in{};
-    expect(wait_for(flash::program(0, in), 100 * ms).error() == hal::Error::bus);
+    expect(wait_for(flash::program(0, in), 100 * ms).error() ==
+           hal::Error::bus);
   };
 }

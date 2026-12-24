@@ -46,20 +46,26 @@ namespace adc_v2_detail {
 /// @tparam C its configuration.
 template <auto G, adc_config C>
 struct adc_v2 : adc_base {
-  static constexpr unsigned   bits       = 12;     ///< Resolution.
-  static constexpr millivolts full_scale = C.vref; ///< The voltage of code 2^bits: VREF+.
+  static constexpr unsigned   bits = 12; ///< Resolution.
+  static constexpr millivolts full_scale =
+    C.vref; ///< The voltage of code 2^bits: VREF+.
 
   // CR, ISR, CCR, CFGR2 bits.
-  static constexpr std::uint32_t aden = 1U << 0, adstart = 1U << 2, advregen = 1U << 28, adcal = 1U << 31;
-  static constexpr std::uint32_t adrdy = 1U << 0, eoc = 1U << 2, ccrdy = 1U << 13;
+  static constexpr std::uint32_t aden = 1U << 0, adstart = 1U << 2,
+                                 advregen = 1U << 28, adcal = 1U << 31;
+  static constexpr std::uint32_t adrdy = 1U << 0, eoc = 1U << 2,
+                                 ccrdy  = 1U << 13;
   static constexpr std::uint32_t vrefen = 1U << 22, tsen = 1U << 23;
   /// PCLK / 4 (CKMODE 2): synchronous, under every family's limit (G0: 35 MHz).
   static constexpr std::uint32_t ckmode = 2U << 30;
-  static constexpr bool          regulator = detail::has_field<"adc", "cr", "advregen", G>;
+  static constexpr bool          regulator =
+    detail::has_field<"adc", "cr", "advregen", G>;
   /// CHSELR writes are acknowledged by CCRDY (G0, C0, U0, WL, WBA, U5).
-  static constexpr bool          acknowledged = detail::has_field<"adc", "isr", "ccrdy", G>;
+  static constexpr bool acknowledged =
+    detail::has_field<"adc", "isr", "ccrdy", G>;
   /// tADCVREG_STUP is 20 us: register reads take a cycle or more.
-  static constexpr std::uint32_t vreg_polls = 20 * (mcu::config::clocks::hclk_hz / 1'000'000);
+  static constexpr std::uint32_t vreg_polls =
+    20 * (mcu::config::clocks::hclk_hz / 1'000'000);
 
   /// Regulator, calibration, enable.
   /// @return nothing, or Error::timeout when calibration or enable never ends.
@@ -67,14 +73,16 @@ struct adc_v2 : adc_base {
     enable_clock<G>();
     detail::set_reg<"adc", "cfgr2">(G, ckmode);
     detail::set_reg<"adc", "smpr">(G, 7U);
-    detail::set_reg<"adc", "ccr">(G, detail::get_reg<"adc", "ccr">(G) | vrefen | tsen);
+    detail::set_reg<"adc", "ccr">(G, detail::get_reg<"adc", "ccr">(G) | vrefen |
+                                       tsen);
     if constexpr (regulator) {
       detail::set_reg<"adc", "cr">(G, advregen);
       for (std::uint32_t i = 0; i < vreg_polls; ++i) {
         static_cast<void>(detail::get_reg<"adc", "isr">(G));
       }
     }
-    auto const expired = clock{}.deadline(10 * mp_units::si::milli<mp_units::si::second>);
+    auto const expired =
+      clock{}.deadline(10 * mp_units::si::milli<mp_units::si::second>);
     detail::set_reg<"adc", "cr">(G, (regulator ? advregen : 0U) | adcal);
     while ((detail::get_reg<"adc", "cr">(G) & adcal) != 0U) {
       if (expired()) {
@@ -98,9 +106,10 @@ struct adc_v2 : adc_base {
   /// differ by family.
   /// @param timeout for the conversion.
   /// @return the 12-bit code, or Error::timeout.
-  static auto convert(unsigned channel, milliseconds timeout) -> result<std::uint16_t> {
-    auto const expired = clock{}.deadline(timeout);
-    constexpr auto chselr = adc_v2_detail::chselr<G>;
+  static auto convert(unsigned channel, milliseconds timeout)
+    -> result<std::uint16_t> {
+    auto const     expired = clock{}.deadline(timeout);
+    constexpr auto chselr  = adc_v2_detail::chselr<G>;
     detail::set_reg<"adc", chselr>(G, 1U << (channel & 0x1FU));
     if constexpr (acknowledged) {
       while ((detail::get_reg<"adc", "isr">(G) & ccrdy) == 0U) {
@@ -110,13 +119,15 @@ struct adc_v2 : adc_base {
       }
       detail::set_reg<"adc", "isr">(G, ccrdy);
     }
-    detail::set_reg<"adc", "cr">(G, (regulator ? advregen : 0U) | aden | adstart);
+    detail::set_reg<"adc", "cr">(G,
+                                 (regulator ? advregen : 0U) | aden | adstart);
     while ((detail::get_reg<"adc", "isr">(G) & eoc) == 0U) {
       if (expired()) {
         return std::unexpected(Error::timeout);
       }
     }
-    return static_cast<std::uint16_t>(detail::get_reg<"adc", "dr">(G) & 0xFFFFU); // reading DR clears EOC
+    return static_cast<std::uint16_t>(detail::get_reg<"adc", "dr">(G) &
+                                      0xFFFFU); // reading DR clears EOC
   }
 };
 

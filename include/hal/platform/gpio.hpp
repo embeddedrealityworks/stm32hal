@@ -60,7 +60,8 @@ struct pin : gpio {
   /// A peripheral output (or bidirectional) function.
   /// F4: af is the AF number from the datasheet. F1 has none (pass 0); remap
   /// through AFIO MAPR, and configure inputs such as RX or MISO with input().
-  /// shortcut: AF/remap passed by hand, generate from the machine file or part data later
+  /// shortcut: AF/remap passed by hand, generate from the machine file or part
+  /// data later
   /// @param af the alternate function number (ignored on F1).
   /// @param d push-pull or open drain.
   /// @param s slew rate.
@@ -95,17 +96,24 @@ struct pin : gpio {
   /// hal::gpio_output_driver: drives the pin, atomically through BSRR.
   /// @param level the level.
   void write_impl(Level level) const {
-    detail::set_reg<"gpio", "bsrr">(Port, 1U << (level == Level::high ? N : N + 16));
+    detail::set_reg<"gpio", "bsrr">(Port,
+                                    1U << (level == Level::high ? N : N + 16));
   }
 
   /// hal::gpio_output_driver: the level written, from ODR.
-  [[nodiscard]] auto driven_impl() const -> Level { return level(detail::get_reg<"gpio", "odr">(Port)); }
+  [[nodiscard]] auto driven_impl() const -> Level {
+    return level(detail::get_reg<"gpio", "odr">(Port));
+  }
 
   /// hal::gpio_input_driver: the level on the pin, from IDR.
-  [[nodiscard]] auto read_impl() const -> Level { return level(detail::get_reg<"gpio", "idr">(Port)); }
+  [[nodiscard]] auto read_impl() const -> Level {
+    return level(detail::get_reg<"gpio", "idr">(Port));
+  }
 
 private:
-  static auto level(std::uint32_t port) -> Level { return ((port >> N) & 1U) != 0 ? Level::high : Level::low; }
+  static auto level(std::uint32_t port) -> Level {
+    return ((port >> N) & 1U) != 0 ? Level::high : Level::low;
+  }
 };
 
 /// @}

@@ -45,15 +45,21 @@ struct gfxmmu_line {
 template <auto G, typename Mem = mapped_words>
 struct gfxmmu_v1 {
   /// The newer unit (H7R/S, N6): address translation enable, LO in blocks.
-  static constexpr bool          newer       = detail::has_field<"gfxmmu", "cr", "ate", G>;
-  static constexpr std::uint32_t block       = 16, line_bytes = 4096, lines_max = 1024;
-  static constexpr std::uintptr_t virtual_base = newer ? 0x2500'0000U : 0x2400'0000U; // CMSIS GFXMMU_VIRTUAL_BUFFER0_BASE(_NS)
+  static constexpr bool newer = detail::has_field<"gfxmmu", "cr", "ate", G>;
+  static constexpr std::uint32_t  block = 16, line_bytes = 4096,
+                                  lines_max = 1024;
+  static constexpr std::uintptr_t virtual_base =
+    newer ? 0x2500'0000U
+          : 0x2400'0000U; // CMSIS GFXMMU_VIRTUAL_BUFFER0_BASE(_NS)
 
   /// Where virtual buffer n (0-3) is read and written.
-  static constexpr auto address(unsigned n) -> std::uintptr_t { return virtual_base + n * 0x40'0000U; }
+  static constexpr auto address(unsigned n) -> std::uintptr_t {
+    return virtual_base + n * 0x40'0000U;
+  }
 
   /// Physical bytes the packed lines take.
-  static constexpr auto bytes(std::span<gfxmmu_line const> lines) -> std::size_t {
+  static constexpr auto bytes(std::span<gfxmmu_line const> lines)
+    -> std::size_t {
     std::size_t n = 0;
     for (auto const l : lines) {
       n += (l.last - l.first + 1U) * block;
@@ -64,7 +70,8 @@ struct gfxmmu_v1 {
   /// Translation for every buffer: line y shows blocks lines[y].first-last;
   /// reads outside them (and past the span) return `fill`.
   /// @return Error::denied: more than 1024 lines, or a line with first > last.
-  static auto init(std::span<gfxmmu_line const> lines, std::uint32_t fill = 0) -> result<> {
+  static auto init(std::span<gfxmmu_line const> lines, std::uint32_t fill = 0)
+    -> result<> {
     if (lines.size() > lines_max) {
       return std::unexpected(Error::denied);
     }
@@ -86,11 +93,12 @@ struct gfxmmu_v1 {
     for (std::uint32_t y = 0; y < lines_max; ++y) {
       std::uint32_t lo = 0, en = 0;
       if (y < lines.size()) {
-        auto const l = lines[y];
+        auto const l   = lines[y];
         auto const off = used - std::int32_t{l.first};
-        lo = newer ? static_cast<std::uint32_t>(off) & 0x3'FFFFU
-                   : static_cast<std::uint32_t>(off * std::int32_t{block}) & 0x3F'FFF0U;
-        en = 1U | std::uint32_t{l.first} << 8 | std::uint32_t{l.last} << 16;
+        lo    = newer ? static_cast<std::uint32_t>(off) & 0x3FFFFU
+                      : static_cast<std::uint32_t>(off * std::int32_t{block}) &
+                          0x3F'FFF0U;
+        en    = 1U | std::uint32_t{l.first} << 8 | std::uint32_t{l.last} << 16;
         used += l.last - l.first + 1;
       }
       Mem::store(lut + 8U * y, en);
@@ -108,16 +116,25 @@ struct gfxmmu_v1 {
     }
     auto const v = static_cast<std::uint32_t>(a);
     switch (n) {
-    case 0: set<"b0cr">(v); break;
-    case 1: set<"b1cr">(v); break;
-    case 2: set<"b2cr">(v); break;
-    default: set<"b3cr">(v); break;
+    case 0:
+      set<"b0cr">(v);
+      break;
+    case 1:
+      set<"b1cr">(v);
+      break;
+    case 2:
+      set<"b2cr">(v);
+      break;
+    default:
+      set<"b3cr">(v);
+      break;
     }
     return {};
   }
 
 private:
-  static constexpr std::uintptr_t lut = detail::reg_address<"gfxmmu", "cr">(G) + 0x1000U;
+  static constexpr std::uintptr_t lut =
+    detail::reg_address<"gfxmmu", "cr">(G) + 0x1000U;
 
   template <stdx::ct_string R>
   static void set(std::uint32_t v) {

@@ -2,12 +2,15 @@
 
 /// @defgroup dma DMA
 /// A DMA channel (F1/F3...; BDMA), stream (F4, H7), GPDMA/LPDMA/HPDMA
-/// channel or MDMA channel, picked by the registers the instance has; drivers take one as a parameter and use it for their bulk
-/// transfers:
+/// channel or MDMA channel, picked by the registers the instance has; drivers
+/// take one as a parameter and use it for their bulk transfers:
 ///
 /// @code
-/// using spi2_t = hal::spi_controller<mcu::spi2, {}, hal::dma<mcu::dma1, 5>>;     // F1
-/// using spi2_t = hal::spi_controller<mcu::spi2, {}, hal::dma<mcu::dma1, 4, 0>>;  // F4
+/// // F1
+/// using spi2_t = hal::spi_controller<mcu::spi2, {}, hal::dma<mcu::dma1, 5>>;
+/// // F4
+/// using spi2_t =
+///   hal::spi_controller<mcu::spi2, {}, hal::dma<mcu::dma1, 4, 0>>;
 /// @endcode
 ///
 /// N is the channel (1 to 8; BDMA, GPDMA, MDMA from 0) or the stream (0 to
@@ -26,7 +29,8 @@ namespace erworks::hal {
 namespace detail {
   template <auto G, unsigned N, unsigned Request>
   auto select_dma() {
-    if constexpr (has_reg<"dma", "ccr1", G> or has_reg<"dma", "ccr0", G>) { // and BDMA
+    if constexpr (has_reg<"dma", "ccr1", G> or
+                  has_reg<"dma", "ccr0", G>) { // and BDMA
       return ip::dma_v1<G, N, Request>{};
     } else if constexpr (has_reg<"dma", "s0cr", G>) {
       return ip::dma_v2<G, N, Request>{};

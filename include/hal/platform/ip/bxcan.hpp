@@ -47,6 +47,7 @@ namespace bxcan_detail {
     return {0, 0, 0};
   }
 } // namespace bxcan_detail
+
 /// @endcond
 
 /// bxCAN: a hal::can_bus, polled, mailbox 0 and FIFO 0, every frame accepted.
@@ -78,8 +79,8 @@ struct bxcan {
       // SILM 31, LBKM 30, SJW 25:24 (1 tq), TS2 22:20, TS1 19:16, BRP 9:0.
       auto const m = static_cast<std::uint32_t>(C.mode);
       detail::set_reg<"can", "btr">(G, (m >> 1U) << 31U | (m & 1U) << 30U |
-                                         (t.ts2 - 1) << 20U | (t.ts1 - 1) << 16U |
-                                         (t.brp - 1));
+                                         (t.ts2 - 1) << 20U |
+                                         (t.ts1 - 1) << 16U | (t.brp - 1));
       // Recover from bus-off by itself; send in request order.
       modify<"mcr">(0, abom | txfp);
       accept_all();
@@ -97,10 +98,19 @@ struct bxcan {
   /// @return a sender that completes when f is acknowledged, or fails with
   /// Error::arbitration or Error::bus for a lost or failed transmission.
   static auto send(can_frame const &f) -> async::sender auto {
-    return when([] { return detail::get<"can", "tsr", "tme0">(G) != 0; }) |
-           async::seq(async::just_result_of([f] { request(f); })) |
-           async::seq(when([] { return (detail::get_reg<"can", "tsr">(G) & rqcp0) != 0; })) |
-           async::seq(result_of([] { return finished(); })) | async::let_stopped([] {
+    return when([] {
+             return detail::get<"can", "tsr", "tme0">(G) != 0;
+           }) |
+           async::seq(async::just_result_of([f] {
+             request(f);
+           })) |
+           async::seq(when([] {
+             return (detail::get_reg<"can", "tsr">(G) & rqcp0) != 0;
+           })) |
+           async::seq(result_of([] {
+             return finished();
+           })) |
+           async::let_stopped([] {
              detail::set_reg<"can", "tsr">(G, abrq0);
              return async::just_stopped();
            });
@@ -108,14 +118,18 @@ struct bxcan {
 
   /// @return a sender that completes with the next frame from FIFO 0.
   static auto receive() -> async::sender auto {
-    return when([] { return detail::get<"can", "rf0r", "fmp0">(G) != 0; }) |
-           async::seq(async::just_result_of([] { return take(); }));
+    return when([] {
+             return detail::get<"can", "rf0r", "fmp0">(G) != 0;
+           }) |
+           async::seq(async::just_result_of([] {
+             return take();
+           }));
   }
 
 private:
   /// Completes once ready() is true.
-  /// shortcut: looks every millisecond or two, so FIFO 0 (3 frames) overflows on
-  /// a bus with more than about 1500 frames a second; use the TX and RX0
+  /// shortcut: looks every millisecond or two, so FIFO 0 (3 frames) overflows
+  /// on a bus with more than about 1500 frames a second; use the TX and RX0
   /// interrupts then.
   static auto when(auto ready) -> async::sender auto {
     return poll_until(async::just_result_of(ready), std::identity{});

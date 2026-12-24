@@ -16,30 +16,34 @@ using namespace hal::units;
 
 namespace {
 constexpr auto G = mcu::HOST_INSTANCE;
-using sd         = hal::sdadc<G, {.ref = hal::SdadcRef::vddsd, .vref = 3300 * mV}>;
+using sd = hal::sdadc<G, {.ref = hal::SdadcRef::vddsd, .vref = 3300 * mV}>;
 static_assert(hal::adc_device<sd>);
 
 template <stdx::ct_string R>
 auto addr() -> std::uintptr_t {
   return d::clk::reg_address<decltype(G), "sdadc", R>;
 }
+
 template <stdx::ct_string R>
 auto pwr() -> std::uintptr_t {
   return d::clk::reg_address<decltype(mcu::pwr), "pwr", R>;
 }
 
-// The converter: INITRDY follows INIT, JSWSTART ends a conversion of value at once.
+// The converter: INITRDY follows INIT, JSWSTART ends a conversion of value at
+// once.
 std::int16_t value = 0;
+
 void attach() {
   mock::reset();
   mock::on_store[addr<"cr1">()] = [](std::uint32_t &v) {
-    mock::regs[addr<"isr">()] = (mock::regs[addr<"isr">()] & ~(1U << 31)) | (v & 1U << 31);
+    mock::regs[addr<"isr">()] =
+      (mock::regs[addr<"isr">()] & ~(1U << 31)) | (v & 1U << 31);
   };
   mock::on_store[addr<"cr2">()] = [](std::uint32_t &v) {
     if ((v & 1U << 15) != 0) {
-      v &= ~(1U << 15);
-      mock::regs[addr<"isr">()] |= 1U << 1; // JEOCF
-      mock::regs[addr<"jdatar">()] = static_cast<std::uint16_t>(value);
+      v                            &= ~(1U << 15);
+      mock::regs[addr<"isr">()]    |= 1U << 1; // JEOCF
+      mock::regs[addr<"jdatar">()]  = static_cast<std::uint16_t>(value);
     }
   };
 }
@@ -64,7 +68,7 @@ auto main() -> int {
 
   "convert: channel 4, signed to unsigned"_test = [] {
     attach();
-    value = 0;
+    value  = 0;
     auto r = sd{}.convert(4, 1 * ms);
     expect(r.has_value() and *r == 0x8000U) << "mid scale";
     expect(mock::regs[addr<"jchgr">()] == 1U << 4);
@@ -77,7 +81,7 @@ auto main() -> int {
 
   "read_millivolts: mid scale is half the reference"_test = [] {
     attach();
-    value = 0;
+    value  = 0;
     auto r = sd{}.read_millivolts(1, 1 * ms);
     expect(r.has_value() and *r == 1650 * mV);
   };

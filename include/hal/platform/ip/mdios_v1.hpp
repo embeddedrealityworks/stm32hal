@@ -37,7 +37,8 @@ struct mdios_v1 {
       return stdx::ct_string{""};
     }
   }();
-  static_assert(detail::has_reg<"mdios", pre + stdx::ct_string{"dinr0"}, G>, "hal: not an MDIOS instance");
+  static_assert(detail::has_reg<"mdios", pre + stdx::ct_string{"dinr0"}, G>,
+                "hal: not an MDIOS instance");
 
   /// Clock, flags and errors cleared, the port address (0 to 31), on.
   static void init(std::uint8_t port_address) {
@@ -46,33 +47,48 @@ struct mdios_v1 {
     set<"cwrfr">(~0U);
     set<"crdfr">(~0U);
     set<"clrfr">(7U); // CPERF, CSERF, CTERF
-    set<"cr">(std::uint32_t{port_address & 0x1FU} << 8 | 1U); // PORT_ADDRESS, EN
+    set<"cr">(std::uint32_t{port_address & 0x1FU} << 8 |
+              1U); // PORT_ADDRESS, EN
   }
 
   /// What the master reads from register reg (0 to 31).
   static void set(std::uint8_t reg, std::uint16_t v) {
-    each([&]<unsigned I> { set<stdx::ct_string{"doutr"} + detail::num<I>>(v); }, reg);
+    each(
+      [&]<unsigned I> {
+        set<stdx::ct_string{"doutr"} + detail::num<I>>(v);
+      },
+      reg);
   }
 
   /// What the master last wrote to register reg (0 to 31).
   static auto get(std::uint8_t reg) -> std::uint16_t {
     std::uint16_t v = 0;
-    each([&]<unsigned I> { v = static_cast<std::uint16_t>(get<stdx::ct_string{"dinr"} + detail::num<I>>()); }, reg);
+    each(
+      [&]<unsigned I> {
+        v = static_cast<std::uint16_t>(
+          get<stdx::ct_string{"dinr"} + detail::num<I>>());
+      },
+      reg);
     return v;
   }
 
   /// A bit per register the master wrote since the last call.
-  static auto written() -> std::uint32_t { return take<"wrfr", "cwrfr">(); }
+  static auto written() -> std::uint32_t {
+    return take<"wrfr", "cwrfr">();
+  }
 
   /// A bit per register the master read since the last call.
-  static auto fetched() -> std::uint32_t { return take<"rdfr", "crdfr">(); }
+  static auto fetched() -> std::uint32_t {
+    return take<"rdfr", "crdfr">();
+  }
 
 private:
   /// f.template operator()<n>() for the register n (ignored past 31).
   template <typename F>
   static void each(F &&f, std::uint8_t n) {
     [&]<unsigned... I>(std::integer_sequence<unsigned, I...>) {
-      static_cast<void>(((n == I ? (f.template operator()<I>(), true) : false) or ...));
+      static_cast<void>(
+        ((n == I ? (f.template operator()<I>(), true) : false) or ...));
     }(std::make_integer_sequence<unsigned, 32>{});
   }
 
@@ -90,6 +106,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"mdios", pre + R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"mdios", pre + R>(G);

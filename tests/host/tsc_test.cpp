@@ -30,9 +30,9 @@ void hardware(std::uint32_t isr, std::uint32_t count) {
   mock::reset();
   mock::on_store[d::clk::reg_address<G, "tsc", "cr">] = [=](std::uint32_t &cr) {
     if ((cr & 2U) != 0) {
-      cr &= ~2U;
-      reg<"isr">()    = isr;
-      reg<"iog6cr">() = count;
+      cr              &= ~2U;
+      reg<"isr">()     = isr;
+      reg<"iog6cr">()  = count;
     }
   };
 }

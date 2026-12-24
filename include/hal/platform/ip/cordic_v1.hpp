@@ -33,12 +33,17 @@ struct cordic_v1 {
   static_assert(detail::has_reg<"cordic", "csr", G>, "hal: not a CORDIC");
 
   /// CSR for FUNC, SCALE, two arguments (NARGS) and nres results.
-  static constexpr auto csr(std::uint32_t func, std::uint32_t scale, bool two_args, bool two_res) -> std::uint32_t {
-    return (two_args ? 1U << 20 : 0U) | (two_res ? 1U << 19 : 0U) | scale << 8 | 6U << 4 | func;
+  static constexpr auto
+    csr(std::uint32_t func, std::uint32_t scale, bool two_args, bool two_res)
+      -> std::uint32_t {
+    return (two_args ? 1U << 20 : 0U) | (two_res ? 1U << 19 : 0U) | scale << 8 |
+           6U << 4 | func;
   }
 
   /// Clock on.
-  static void init() { enable_clock<G>(); }
+  static void init() {
+    enable_clock<G>();
+  }
 
   /// {sin, cos} of angle (q1.31 of pi), modulus 1.
   static auto sin_cos(std::int32_t angle) -> std::array<std::int32_t, 2> {
@@ -74,9 +79,17 @@ struct cordic_v1 {
   }
 
 private:
-  static void put(std::uint32_t v) { detail::set_reg<"cordic", "csr">(G, v); }
-  static void write(std::int32_t v) { detail::set_reg<"cordic", "wdata">(G, static_cast<std::uint32_t>(v)); }
-  static auto read() -> std::int32_t { return static_cast<std::int32_t>(detail::get_reg<"cordic", "rdata">(G)); }
+  static void put(std::uint32_t v) {
+    detail::set_reg<"cordic", "csr">(G, v);
+  }
+
+  static void write(std::int32_t v) {
+    detail::set_reg<"cordic", "wdata">(G, static_cast<std::uint32_t>(v));
+  }
+
+  static auto read() -> std::int32_t {
+    return static_cast<std::int32_t>(detail::get_reg<"cordic", "rdata">(G));
+  }
 };
 
 /// @}

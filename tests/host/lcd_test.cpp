@@ -14,8 +14,8 @@ namespace d   = erworks::hal::detail;
 using namespace hal::units;
 
 // 32768 / (2^4 x 17 x 4) = 30 Hz; 1/8 duty at 60 Hz still fits.
-static_assert(hal::ip::lcd_divider(32'768, 4, 30).hz == 30);
-static_assert(hal::ip::lcd_divider(32'768, 8, 60).hz >= 55);
+static_assert(hal::ip::lcd_divider(32768, 4, 30).hz == 30);
+static_assert(hal::ip::lcd_divider(32768, 8, 60).hz >= 55);
 
 namespace {
 constexpr auto G = mcu::HOST_INSTANCE;
@@ -42,7 +42,8 @@ auto main() -> int {
   "init: FCR, CR 1/4 duty 1/3 bias, LCDEN"_test = [] {
     attach();
     expect(glass::init(10 * ms).has_value());
-    expect(mock::regs[addr<"fcr">()] == (4U << 22 | 1U << 18 | 4U << 10 | 4U << 4));
+    expect(mock::regs[addr<"fcr">()] ==
+           (4U << 22 | 1U << 18 | 4U << 10 | 4U << 4));
     expect(mock::regs[addr<"cr">()] == (2U << 5 | 3U << 2 | 1U));
   };
 
@@ -64,7 +65,9 @@ auto main() -> int {
 
   "init: no step-up converter, timeout"_test = [] {
     mock::reset();
-    mock::on_load[addr<"sr">()] = [](std::uint32_t &v) { v |= 1U << 5 | 1U; }; // no RDY
+    mock::on_load[addr<"sr">()] = [](std::uint32_t &v) {
+      v |= 1U << 5 | 1U;
+    }; // no RDY
     expect(glass::init(10 * ms).error() == hal::Error::timeout);
   };
 }

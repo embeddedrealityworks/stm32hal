@@ -37,13 +37,15 @@ namespace erworks::hal::ip {
 
 /// A panel's timing, in pixel clocks and lines, as its datasheet gives it.
 struct ltdc_timing {
-  std::uint16_t width, height;             ///< Active area.
-  std::uint16_t hsync, hbp, hfp;           ///< Horizontal sync width, back and front porch.
-  std::uint16_t vsync, vbp, vfp;           ///< Vertical sync height, back and front porch.
-  bool          hs_high = false;           ///< HSYNC active high.
-  bool          vs_high = false;           ///< VSYNC active high.
-  bool          de_high = false;           ///< DE active high.
-  bool          pclk_inverted = false;     ///< Inverted pixel clock.
+  std::uint16_t width, height; ///< Active area.
+  std::uint16_t hsync, hbp,
+    hfp; ///< Horizontal sync width, back and front porch.
+  std::uint16_t vsync, vbp,
+    vfp;                      ///< Vertical sync height, back and front porch.
+  bool hs_high       = false; ///< HSYNC active high.
+  bool vs_high       = false; ///< VSYNC active high.
+  bool de_high       = false; ///< DE active high.
+  bool pclk_inverted = false; ///< Inverted pixel clock.
 };
 
 /// LTDC, layer 1.
@@ -51,12 +53,13 @@ struct ltdc_timing {
 /// @tparam T the panel timing.
 template <auto G, ltdc_timing T>
 struct ltdc_v1 {
-  using pixel                            = rgb565;
+  using pixel                           = rgb565;
   static constexpr std::uint16_t width  = T.width;
   static constexpr std::uint16_t height = T.height;
 
-  static constexpr bool n6 = detail::has_reg<"ltdc", "l1rcr", G>; ///< The newer LTDC.
-  static constexpr std::uint32_t format = n6 ? 4U : 2U;          ///< RGB565.
+  static constexpr bool n6 =
+    detail::has_reg<"ltdc", "l1rcr", G>;                ///< The newer LTDC.
+  static constexpr std::uint32_t format = n6 ? 4U : 2U; ///< RGB565.
   static constexpr std::uint32_t fetch_pad =
     std::string_view{mcu::config::mcu_family}.starts_with("h7") or n6 ? 7U : 3U;
 
@@ -65,9 +68,10 @@ struct ltdc_v1 {
   /// Timing, layer 1 set up (off until the first show), controller on.
   static void init() {
     enable_clock<G>();
-    constexpr std::uint32_t ahbp = T.hsync + T.hbp - 1U, avbp = T.vsync + T.vbp - 1U;
-    set<"gcr">((T.hs_high ? 1U << 31 : 0U) | (T.vs_high ? 1U << 30 : 0U) | (T.de_high ? 1U << 29 : 0U) |
-               (T.pclk_inverted ? 1U << 28 : 0U));
+    constexpr std::uint32_t ahbp = T.hsync + T.hbp - 1U,
+                            avbp = T.vsync + T.vbp - 1U;
+    set<"gcr">((T.hs_high ? 1U << 31 : 0U) | (T.vs_high ? 1U << 30 : 0U) |
+               (T.de_high ? 1U << 29 : 0U) | (T.pclk_inverted ? 1U << 28 : 0U));
     set<"sscr">(std::uint32_t{T.hsync - 1U} << 16 | (T.vsync - 1U));
     set<"bpcr">(ahbp << 16 | avbp);
     set<"awcr">((ahbp + T.width) << 16 | (avbp + T.height));
@@ -79,7 +83,8 @@ struct ltdc_v1 {
     set<"l1cacr">(255);
     set<"l1dccr">(0);
     set<"l1bfcr">(4U << 8 | 5U);
-    set<"l1cfblr">(std::uint32_t{T.width * 2U} << 16 | (T.width * 2U + fetch_pad));
+    set<"l1cfblr">(std::uint32_t{T.width * 2U} << 16 |
+                   (T.width * 2U + fetch_pad));
     set<"l1cfblnr">(T.height);
     set<"l1cr">(0);
     set<"srcr">(imr);
@@ -92,7 +97,8 @@ struct ltdc_v1 {
     if (fb.size() < std::size_t{width} * height) {
       return;
     }
-    set<"l1cfbar">(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(fb.data())));
+    set<"l1cfbar">(
+      static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(fb.data())));
     set<"l1cr">(len);
     set<"srcr">(vbr);
   }
@@ -100,7 +106,9 @@ struct ltdc_v1 {
   /// Waits for the reload show() asked for (at once if none is pending).
   /// @return Error::timeout: no vertical blank (pixel clock off?).
   static auto vsync(milliseconds) -> result<> {
-    return detail::poll([] -> result<bool> { return (get<"srcr">() & vbr) == 0; });
+    return detail::poll([] -> result<bool> {
+      return (get<"srcr">() & vbr) == 0;
+    });
   }
 
 private:
@@ -108,6 +116,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"ltdc", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"ltdc", R>(G);

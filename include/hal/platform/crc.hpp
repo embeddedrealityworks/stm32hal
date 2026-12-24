@@ -41,8 +41,8 @@ struct crc {
     for (std::size_t i = 0; i < data.size(); i += 4) {
       std::uint32_t w = 0;
       for (std::size_t k = 0; k < 4; ++k) {
-        auto const b = i + k < data.size() ? data[i + k] : std::byte{0xFF};
-        w |= std::to_integer<std::uint32_t>(b) << (8 * k);
+        auto const b  = i + k < data.size() ? data[i + k] : std::byte{0xFF};
+        w            |= std::to_integer<std::uint32_t>(b) << (8 * k);
       }
       detail::set_reg<"crc", "dr">(G, w);
     }

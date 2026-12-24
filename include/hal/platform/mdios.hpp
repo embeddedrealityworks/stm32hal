@@ -5,9 +5,12 @@
 ///
 /// @code
 /// using mdio = hal::mdios<mcu::mdios>;
-/// mdio::init(3);                                    // answers at port 3
-/// mdio::set(1, 0x7809);                             // what the master reads at 1
-/// if (mdio::written() & 1U << 0) { auto const v = mdio::get(0); }
+/// mdio::init(3); // answers at port 3
+/// // what the master reads at 1
+/// mdio::set(1, 0x7809);
+/// if (mdio::written() & 1U << 0) {
+///   auto const v = mdio::get(0);
+/// }
 /// @endcode
 #include <hal/ethernet.hpp>
 #include <hal/platform/ip/mdios_v1.hpp>

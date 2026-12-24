@@ -5,10 +5,11 @@
 /// internal channels: a hal::adc_internal.
 ///
 /// @code
-/// using adc  = hal::adc<mcu::adc1>;              // init() turns the sensors on
+/// // init() turns the sensors on
+/// using adc  = hal::adc<mcu::adc1>;
 /// using chip = hal::internal_sensors<adc>;
-/// auto t = chip::temperature();                   // a sender of millicelsius
-/// auto v = chip::supply();                        // a sender of millivolts
+/// auto t     = chip::temperature(); // a sender of millicelsius
+/// auto v     = chip::supply();      // a sender of millivolts
 /// @endcode
 ///
 /// F3 and F4 use ST's factory calibration in system memory (TS_CAL1 at
@@ -36,8 +37,10 @@ namespace detail {
   /// A family's internal channels and calibration (RM, datasheet).
   struct internal_channels {
     unsigned       temperature = 0, vrefint = 0;
-    std::uintptr_t vrefint_cal = 0, ts_cal1 = 0, ts_cal2 = 0; ///< 0: no calibration.
+    std::uintptr_t vrefint_cal = 0, ts_cal1 = 0,
+                   ts_cal2 = 0; ///< 0: no calibration.
   };
+
   inline constexpr internal_channels internal_at = [] {
     constexpr std::string_view f   = mcu::config::mcu_family;
     constexpr std::string_view mcu = mcu::config::stm32_mcu;
@@ -45,12 +48,15 @@ namespace detail {
       return internal_channels{16, 17};
     }
     if (f == "f3") {
-      return internal_channels{16, 18, 0x1FFF'F7BAU, 0x1FFF'F7B8U, 0x1FFF'F7C2U};
+      return internal_channels{16, 18, 0x1FFF'F7BAU, 0x1FFF'F7B8U,
+                               0x1FFF'F7C2U};
     }
-    if (f == "f4") { // the first F4s have the sensor on 16, later ones on 18 (shared with VBAT)
-      bool const early = mcu == "stm32f405" or mcu == "stm32f407" or mcu == "stm32f415" or
-                         mcu == "stm32f417";
-      return internal_channels{early ? 16U : 18U, 17, 0x1FFF'7A2AU, 0x1FFF'7A2CU, 0x1FFF'7A2EU};
+    if (f == "f4") { // the first F4s have the sensor on 16, later ones on 18
+                     // (shared with VBAT)
+      bool const early = mcu == "stm32f405" or mcu == "stm32f407" or
+                         mcu == "stm32f415" or mcu == "stm32f417";
+      return internal_channels{early ? 16U : 18U, 17, 0x1FFF'7A2AU,
+                               0x1FFF'7A2CU, 0x1FFF'7A2EU};
     }
     return internal_channels{}; // not known yet: internal_sensors refuses
   }();
@@ -62,12 +68,14 @@ namespace detail {
 template <typename Adc, typename Rom = mapped_rom>
 struct internal_sensors {
   static constexpr auto at = detail::internal_at;
-  static_assert(sizeof(Rom) > 0 and at.vrefint != 0,
-                "hal: internal channels not known for this family yet (F1, F3, F4)");
+  static_assert(
+    sizeof(Rom) > 0 and at.vrefint != 0,
+    "hal: internal channels not known for this family yet (F1, F3, F4)");
   static constexpr bool calibrated = at.vrefint_cal != 0;
 
   /// VDDA from VREFINT.
-  /// @return a sender of millivolts; fails with Error::bus for a VREFINT reading of 0; the ADC's error.
+  /// @return a sender of millivolts; fails with Error::bus for a VREFINT
+  /// reading of 0; the ADC's error.
   static auto supply() -> async::sender auto {
     return result_of([] -> result<millivolts> {
       auto const v = vdda();
@@ -79,8 +87,8 @@ struct internal_sensors {
   }
 
   /// The die temperature.
-  /// @return a sender of millicelsius; fails with Error::bus for a bad reading or calibration; the
-  /// ADC's error.
+  /// @return a sender of millicelsius; fails with Error::bus for a bad reading
+  /// or calibration; the ADC's error.
   static auto temperature() -> async::sender auto {
     return result_of([] -> result<millicelsius> {
       auto const v = vdda();
@@ -95,7 +103,8 @@ struct internal_sensors {
       if (not mc) {
         return std::unexpected(mc.error());
       }
-      return mp_units::delta<mp_units::si::milli<mp_units::si::degree_Celsius>>(*mc);
+      return mp_units::delta<mp_units::si::milli<mp_units::si::degree_Celsius>>(
+        *mc);
     });
   }
 
@@ -112,18 +121,22 @@ struct internal_sensors {
   }
 
   /// Millidegrees from a sensor code at VDDA vdda_mv.
-  static auto millicelsius_from(std::uint32_t raw, std::uint32_t vdda_mv) -> result<std::int32_t> {
+  static auto millicelsius_from(std::uint32_t raw, std::uint32_t vdda_mv)
+    -> result<std::int32_t> {
     if constexpr (calibrated) {
       auto const c1 = static_cast<std::int32_t>(rom16(at.ts_cal1));
       auto const c2 = static_cast<std::int32_t>(rom16(at.ts_cal2));
       if (c2 <= c1) {
         return std::unexpected(Error::bus);
       }
-      auto const at_3v3 = static_cast<std::int32_t>(raw * vdda_mv / 3300U); // the code at the calibration's VDDA
-      return 30'000 + (at_3v3 - c1) * 80'000 / (c2 - c1);
+      auto const at_3v3 = static_cast<std::int32_t>(
+        raw * vdda_mv / 3300U); // the code at the calibration's VDDA
+      return 30000 + (at_3v3 - c1) * 80000 / (c2 - c1);
     } else {
-      auto const sense_uv = static_cast<std::int32_t>(std::uint64_t{raw} * vdda_mv * 1000U / 4096U);
-      return 25'000 + (1'430'000 - sense_uv) * 10 / 43; // 4.3 mV/°C: uV x 1000 / 4300
+      auto const sense_uv =
+        static_cast<std::int32_t>(std::uint64_t{raw} * vdda_mv * 1000U / 4096U);
+      return 25000 +
+             (1'430'000 - sense_uv) * 10 / 43; // 4.3 mV/°C: uV x 1000 / 4300
     }
   }
 
@@ -133,8 +146,10 @@ private:
     std::memcpy(&v, Rom::at(a), sizeof(v));
     return v;
   }
+
   /// Far more than a long-sampled conversion takes.
-  static constexpr milliseconds conversion_limit = 2 * mp_units::si::milli<mp_units::si::second>;
+  static constexpr milliseconds conversion_limit =
+    2 * mp_units::si::milli<mp_units::si::second>;
 
   static auto vdda() -> result<std::uint32_t> {
     auto const raw = Adc::convert(at.vrefint, conversion_limit);

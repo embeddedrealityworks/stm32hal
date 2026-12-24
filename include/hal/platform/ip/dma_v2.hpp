@@ -2,10 +2,10 @@
 
 /// @defgroup dma_v2 dma_v2
 /// @ingroup ip
-/// DMA with streams (SxCR, F2, F4, F7, H7 through DMAMUX): as dma_v1, the stream taking one of
-/// eight request lines (CHSEL) and running in direct mode (no FIFO). The
-/// reference manual's request table gives stream and channel (F4: SPI2 TX is
-/// DMA1 stream 4 channel 0, ADC1 DMA2 stream 0 channel 0).
+/// DMA with streams (SxCR, F2, F4, F7, H7 through DMAMUX): as dma_v1, the
+/// stream taking one of eight request lines (CHSEL) and running in direct mode
+/// (no FIFO). The reference manual's request table gives stream and channel
+/// (F4: SPI2 TX is DMA1 stream 4 channel 0, ADC1 DMA2 stream 0 channel 0).
 #include <hal/platform/ip/dma_route.hpp>
 #include <hal/platform/ip/dma_v1.hpp>
 
@@ -26,15 +26,29 @@ namespace erworks::hal::ip {
 template <auto G, unsigned N, unsigned Ch>
 struct dma_v2 {
   /// H7: no CHSEL; Ch is the DMAMUX request, routed by init().
-  static constexpr bool chsel = detail::has_field<"dma", detail::indexed<"s", N> + stdx::ct_string{"cr"}, "chsel", G>;
-  static_assert(N <= 7 and (Ch <= 7 or not chsel), "hal: DMA stream and channel 0 to 7");
+  static constexpr bool chsel =
+    detail::has_field<"dma",
+                      detail::indexed<"s", N> + stdx::ct_string{"cr"},
+                      "chsel",
+                      G>;
+  static_assert(N <= 7 and (Ch <= 7 or not chsel),
+                "hal: DMA stream and channel 0 to 7");
   /// The controller instance.
   static constexpr auto instance = G;
-  static constexpr bool high     = N >= 4;                                                      ///< Flags in HISR/HIFCR (streams 4-7), else LISR/LIFCR.
-  static constexpr auto cr   = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"cr"};   ///< Stream configuration register name.
-  static constexpr auto ndtr = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"ndtr"}; ///< Item count register name.
-  static constexpr auto par  = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"par"};  ///< Peripheral address register name.
-  static constexpr auto m0ar = stdx::ct_string{"s"} + detail::num<N> + stdx::ct_string{"m0ar"}; ///< Memory address register name.
+  static constexpr bool high =
+    N >= 4; ///< Flags in HISR/HIFCR (streams 4-7), else LISR/LIFCR.
+  static constexpr auto cr =
+    stdx::ct_string{"s"} + detail::num<N> +
+    stdx::ct_string{"cr"}; ///< Stream configuration register name.
+  static constexpr auto ndtr =
+    stdx::ct_string{"s"} + detail::num<N> +
+    stdx::ct_string{"ndtr"}; ///< Item count register name.
+  static constexpr auto par =
+    stdx::ct_string{"s"} + detail::num<N> +
+    stdx::ct_string{"par"}; ///< Peripheral address register name.
+  static constexpr auto m0ar =
+    stdx::ct_string{"s"} + detail::num<N> +
+    stdx::ct_string{"m0ar"}; ///< Memory address register name.
   /// Streams 0-3 in LISR/LIFCR, 4-7 in HISR/HIFCR, six flags each:
   /// FEIF, -, DMEIF, TEIF, HTIF, TCIF.
   static constexpr unsigned shift = std::array{0U, 6U, 16U, 22U}[N % 4];
@@ -56,14 +70,18 @@ struct dma_v2 {
   /// @param n items, 1 to 65535.
   /// @param extra more CR bits (start_circular's).
   template <unsigned Size>
-  static void start(DmaDir dir, std::uint32_t periph, void const *mem,
-                    std::uint16_t n, std::uint32_t extra = 0) {
+  static void start(DmaDir        dir,
+                    std::uint32_t periph,
+                    void const   *mem,
+                    std::uint16_t n,
+                    std::uint32_t extra = 0) {
     static_assert(Size == 1 or Size == 2 or Size == 4);
     constexpr std::uint32_t size = Size / 2;
     detail::set_reg<"dma", cr>(G, 0);
     // EN reads 1 until the stream has finished its current beat.
-    static_cast<void>(detail::poll(
-      [] -> result<bool> { return detail::get<"dma", cr, "en">(G) == 0; }));
+    static_cast<void>(detail::poll([] -> result<bool> {
+      return detail::get<"dma", cr, "en">(G) == 0;
+    }));
     clear();
     detail::set_reg<"dma", par>(G, periph);
     detail::set_reg<"dma", m0ar>(
@@ -71,8 +89,9 @@ struct dma_v2 {
     detail::set_reg<"dma", ndtr>(G, n);
     std::atomic_signal_fence(std::memory_order_seq_cst);
     auto const to_p = dir == DmaDir::to_peripheral ? 1U : 0U;
-    detail::set_reg<"dma", cr>(G, (chsel ? Ch : 0U) << 25U | size << 13U | size << 11U |
-                                    1U << 10U | to_p << 6U | extra | 1U);
+    detail::set_reg<"dma", cr>(G, (chsel ? Ch : 0U) << 25U | size << 13U |
+                                    size << 11U | 1U << 10U | to_p << 6U |
+                                    extra | 1U);
   }
 
   /// Starts moving n items round and round between periph and mem until
@@ -84,7 +103,9 @@ struct dma_v2 {
   /// @param mem the buffer, two halves; it must outlive the transfer.
   /// @param n items in the whole buffer, even, 2 to 65534.
   template <unsigned Size>
-  static void start_circular(DmaDir dir, std::uint32_t periph, void const *mem,
+  static void start_circular(DmaDir        dir,
+                             std::uint32_t periph,
+                             void const   *mem,
                              std::uint16_t n) {
     // CIRC (writable only while EN is 0, so in the one write), TCIE, HTIE.
     start<Size>(dir, periph, mem, n, 1U << 8U | 1U << 4U | 1U << 3U);
@@ -113,16 +134,21 @@ struct dma_v2 {
   }
 
   /// Whether the stream is moving.
-  static auto running() -> bool { return detail::get<"dma", cr, "en">(G) != 0; }
+  static auto running() -> bool {
+    return detail::get<"dma", cr, "en">(G) != 0;
+  }
 
   /// The stream's interrupt name, as the part's vector table spells it
   /// ("dma1_stream4"; H7 "dma_str0" for DMA1, "dma2_str0").
   static constexpr auto irq_name =
-    detail::exact_irq<stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_stream"} + detail::num<N>,
-                      stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_str"} + detail::num<N>,
+    detail::exact_irq<stdx::ct_string{decltype(G)::name} +
+                        stdx::ct_string{"_stream"} + detail::num<N>,
+                      stdx::ct_string{decltype(G)::name} +
+                        stdx::ct_string{"_str"} + detail::num<N>,
                       stdx::ct_string{"dma_str"} + detail::num<N>>();
 
-  /// start()'s extra bits for an interrupt when finished() has a result: TCIE, TEIE.
+  /// start()'s extra bits for an interrupt when finished() has a result: TCIE,
+  /// TEIE.
   static constexpr std::uint32_t done_irq = 1U << 4U | 1U << 2U;
 
   /// How the transfer ended, and the stream is off; nullopt while it runs.
@@ -164,7 +190,9 @@ struct dma_v2 {
   }
 
 private:
-  static void clear() { clear_flags(0x3DU); }
+  static void clear() {
+    clear_flags(0x3DU);
+  }
 
   static void clear_flags(std::uint32_t f) {
     if constexpr (not high) {

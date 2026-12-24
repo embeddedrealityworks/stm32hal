@@ -64,8 +64,9 @@ extern "C" void _reset() {
   std::copy(&__data_start_flash, &__data_start_flash + (&_edata - &_sdata),
             &_sdata);
   std::fill(&_sbss, &_ebss, 0u);
-  std::for_each(__init_array_start, __init_array_end,
-                [](auto init_func) { init_func(); });
+  std::for_each(__init_array_start, __init_array_end, [](auto init_func) {
+    init_func();
+  });
   // Calling main: clang warns under -Wmain, GCC under -Wpedantic.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmain"
@@ -84,7 +85,6 @@ extern "C" void _default() {
   }
 }
 
-
 // No semihosting: exit() halts.
 
 extern "C" void _exit(int) {
@@ -94,22 +94,27 @@ extern "C" void _exit(int) {
   }
 }
 
-// No semihosting: abort() and libc++ assertions trap into the HardFault handler.
-// Weak, so the HAL can replace them with real debug output later.
+// No semihosting: abort() and libc++ assertions trap into the HardFault
+// handler. Weak, so the HAL can replace them with real debug output later.
 #ifdef _LIBCPP_VERSION
-[[noreturn]] void
-std::__libcpp_verbose_abort(char const *, ...) noexcept {
+[[noreturn]] void std::__libcpp_verbose_abort(char const *, ...) noexcept {
   __builtin_trap();
 }
 #endif
 #ifdef __GLIBCXX__ // libstdc++'s own pulls in fprintf, abort and malloc
-[[noreturn]] void std::__glibcxx_assert_fail(char const *, int, char const *,
+[[noreturn]] void std::__glibcxx_assert_fail(char const *,
+                                             int,
+                                             char const *,
                                              char const *) noexcept {
   __builtin_trap();
 }
-// libstdc++ calls abort() for exceptions when they are off (bad_variant_access);
-// newlib's raises a signal, which needs _kill and _getpid.
-extern "C" [[noreturn]] void abort() { __builtin_trap(); }
+
+// libstdc++ calls abort() for exceptions when they are off
+// (bad_variant_access); newlib's raises a signal, which needs _kill and
+// _getpid.
+extern "C" [[noreturn]] void abort() {
+  __builtin_trap();
+}
 #endif
 
 // fmt's assert (FMT_CUSTOM_ASSERT_FAIL, set by meson): no stderr here.

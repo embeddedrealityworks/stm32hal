@@ -34,17 +34,21 @@ auto addr() -> std::uintptr_t {
   if constexpr (f1) {
     return d::clk::reg_address<decltype(G), "cec", R>;
   } else {
-    return d::clk::reg_address<decltype(G), "cec", hal::ip::cec_detail::prefix<G>() + R>;
+    return d::clk::reg_address<decltype(G), "cec",
+                               hal::ip::cec_detail::prefix<G>() + R>;
   }
 }
 
 struct model {
   std::vector<std::uint8_t> sent, rx;
-  std::size_t               at = 0;
+  std::size_t               at      = 0;
   std::uint32_t             pending = 0, flags = 0, esr = 0;
   bool active = false, eom = false, done = false, rx_error = false;
 
-  auto dest() const { return sent.empty() ? 0U : sent.front() & 0xFU; }
+  auto dest() const {
+    return sent.empty() ? 0U : sent.front() & 0xFU;
+  }
+
   // The byte now on the bus: true if the message ends here.
   auto put(std::uint8_t b, bool last) -> bool {
     sent.push_back(b);
@@ -60,24 +64,26 @@ struct model {
     return last;
   }
 };
+
 model sim;
 
 template <bool F1 = f1>
 void sync_regs() {
   if constexpr (F1) {
-    bool const   more = sim.at < sim.rx.size();
-    std::uint32_t csr = sim.flags;
+    bool const    more = sim.at < sim.rx.size();
+    std::uint32_t csr  = sim.flags;
     if (sim.rx_error) {
       csr |= 1U << 6;
     } else if (more) {
-      csr |= 1U << 7 | (sim.at == 0 ? 1U << 4 : 0U) | (sim.at + 1 == sim.rx.size() ? 1U << 5 : 0U);
+      csr |= 1U << 7 | (sim.at == 0 ? 1U << 4 : 0U) |
+             (sim.at + 1 == sim.rx.size() ? 1U << 5 : 0U);
     }
     mock::regs[addr<"csr">()] = csr;
     mock::regs[addr<"esr">()] = sim.esr;
     mock::regs[addr<"rxd">()] = more ? sim.rx[sim.at] : 0U;
   } else {
-    bool const   more = sim.at < sim.rx.size();
-    std::uint32_t isr = sim.flags | (sim.rx_error ? 1U << 3 : 0U);
+    bool const    more = sim.at < sim.rx.size();
+    std::uint32_t isr  = sim.flags | (sim.rx_error ? 1U << 3 : 0U);
     if (more) {
       isr |= 1U | (sim.at + 1 == sim.rx.size() ? 1U << 1 : 0U);
     }
@@ -134,11 +140,12 @@ void hooks_f1() {
     sim.flags        = 0;
     if ((v & 1U) != 0) { // TSOM: the header
       sim.active = true;
-      sim.done   = sim.put(static_cast<std::uint8_t>(sim.pending), (v & 2U) != 0);
+      sim.done = sim.put(static_cast<std::uint8_t>(sim.pending), (v & 2U) != 0);
       if (sim.active and sim.dest() != 6) {
         sim.flags = 1U << 3;
       }
-    } else if (sim.active and tbtrf and not sim.done) { // TBTRF written 0: the next byte
+    } else if (sim.active and tbtrf and
+               not sim.done) { // TBTRF written 0: the next byte
       sim.done = sim.put(static_cast<std::uint8_t>(sim.pending), (v & 2U) != 0);
       sim.flags = 1U << 3;
     } else if (sim.done) {
@@ -185,7 +192,10 @@ auto main() -> int {
     attach();
     if constexpr (F1) {
       expect(mock::regs[addr<"oar">()] == 4U);
-      expect(mock::regs[addr<"pres">()] == std::conditional_t<F1, cec, cec>::pres and (std::conditional_t<F1, cec, cec>::pres + 1) * 1e6 / hal::bus_hz<G> > 49.0);
+      expect(
+        mock::regs[addr<"pres">()] == std::conditional_t<F1, cec, cec>::pres and
+        (std::conditional_t<F1, cec, cec>::pres + 1) * 1e6 / hal::bus_hz<G> >
+          49.0);
       expect(mock::regs[addr<"cfgr">()] == 1U);
     } else {
       expect(mock::regs[addr<"cfgr">()] == 1U << 20);
@@ -214,29 +224,32 @@ auto main() -> int {
     expect(not r and r.error() == hal::Error::timeout);
   };
 
-  "receive: header, opcode and operands; bytes past the buffer dropped"_test = [] {
-    attach();
-    sim.rx = {0x04, 0x82, 0x10, 0x00};
-    sync_regs();
-    std::array<std::byte, 8> b{};
-    auto const               f = cec::receive(b, 10 * ms);
-    expect(f.has_value() and f->from == 0 and f->to == 4 and f->length == 3);
-    expect(b[0] == std::byte{0x82} and b[1] == std::byte{0x10} and b[2] == std::byte{0x00});
+  "receive: header, opcode and operands; bytes past the buffer dropped"_test =
+    [] {
+      attach();
+      sim.rx = {0x04, 0x82, 0x10, 0x00};
+      sync_regs();
+      std::array<std::byte, 8> b{};
+      auto const               f = cec::receive(b, 10 * ms);
+      expect(f.has_value() and f->from == 0 and f->to == 4 and f->length == 3);
+      expect(b[0] == std::byte{0x82} and b[1] == std::byte{0x10} and
+             b[2] == std::byte{0x00});
 
-    attach();
-    sim.rx = {0x0F, 0x36, 0x01};
-    sync_regs();
-    std::array<std::byte, 1> one{};
-    auto const               g = cec::receive(one, 10 * ms);
-    expect(g.has_value() and g->to == 0xF and g->length == 1 and one[0] == std::byte{0x36});
-  };
+      attach();
+      sim.rx = {0x0F, 0x36, 0x01};
+      sync_regs();
+      std::array<std::byte, 1> one{};
+      auto const               g = cec::receive(one, 10 * ms);
+      expect(g.has_value() and g->to == 0xF and g->length == 1 and
+             one[0] == std::byte{0x36});
+    };
 
   "receive: a bit error, Error::bus; nothing, Error::timeout"_test = [] {
     attach();
     sim.rx_error = true;
     sync_regs();
     std::array<std::byte, 2> b{};
-    auto r = cec::receive(b, 10 * ms);
+    auto                     r = cec::receive(b, 10 * ms);
     expect(not r and r.error() == hal::Error::bus);
     attach();
     r = cec::receive(b, 5 * ms);

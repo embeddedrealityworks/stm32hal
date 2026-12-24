@@ -6,11 +6,13 @@
 /// calendar RTC).
 ///
 /// @code
-/// using rtc = hal::rtc<mcu::rtc>;                   // LSE; {.source = hal::rtc_source::lsi}
+/// // LSE; {.source = hal::rtc_source::lsi}
+/// using rtc = hal::rtc<mcu::rtc>;
 /// if (rtc::init(2000 * ms) and rtc::now().year == 2000) {
 ///   rtc::set({.year = 2026, .month = 12, .day = 7, .hour = 12}, 10 * ms);
 /// }
-/// rtc::alarm({...}, 10 * ms);                       // wakes hal::power::stop()
+/// // wakes hal::power::stop()
+/// rtc::alarm({...}, 10 * ms);
 /// @endcode
 ///
 /// The LSE
@@ -28,7 +30,8 @@ namespace detail {
   template <auto G, rtc_config C>
   auto select_rtc() {
     if constexpr (has_reg<"rtc", "cntl", G>) {
-      static_assert(group<mcu::bkp>, "hal: no backup registers (BKP) on this part");
+      static_assert(group<mcu::bkp>,
+                    "hal: no backup registers (BKP) on this part");
       return ip::rtc_v1<G, mcu::bkp, C>{};
     } else if constexpr (has_reg<"rtc", "tr", G>) {
       return ip::rtc_v2<G, C>{};

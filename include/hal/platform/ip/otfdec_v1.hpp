@@ -36,12 +36,16 @@ namespace erworks::hal::ip {
 
 /// ST's key CRC (HAL_OTFDEC_KeyCRCComputation): CRC-8, polynomial 7, over
 /// the key words with strobes; what the unit shows in KEYCRC.
-constexpr auto otfdec_key_crc(std::array<std::uint32_t, 4> const &key) -> std::uint8_t {
-  constexpr std::array<std::uint32_t, 4> strobe{0xAA55AA55U, 0x3U, 0x18U, 0xC0U};
+constexpr auto otfdec_key_crc(std::array<std::uint32_t, 4> const &key)
+  -> std::uint8_t {
+  constexpr std::array<std::uint32_t, 4> strobe{0xAA55'AA55U, 0x3U, 0x18U,
+                                                0xC0U};
   std::uint8_t                           crc = 0;
   for (std::size_t j = 0; j < 4; ++j) {
-    auto v = key[j] ^ (j == 0 ? strobe[0] : strobe[j] << 24 | std::uint32_t{crc} << 16 | strobe[j] << 8 | crc);
-    crc = 0;
+    auto v = key[j] ^ (j == 0 ? strobe[0]
+                              : strobe[j] << 24 | std::uint32_t{crc} << 16 |
+                                  strobe[j] << 8 | crc);
+    crc    = 0;
     for (int i = 0; i < 32; ++i) {
       auto const k = ((crc >> 7) ^ (v >> (31 - i))) & 1U;
       crc          = static_cast<std::uint8_t>(crc << 1);
@@ -58,12 +62,16 @@ constexpr auto otfdec_key_crc(std::array<std::uint32_t, 4> const &key) -> std::u
 /// @tparam G the instance (`mcu::otfdec1`, `mcu::otfdec2`).
 template <auto G>
 struct otfdec_v1 {
-  static constexpr std::uint32_t reg_en = 1U, configlock = 1U << 1, keylock = 1U << 2, mode_all = 2U << 4;
+  static constexpr std::uint32_t reg_en = 1U, configlock = 1U << 1,
+                                 keylock = 1U << 2, mode_all = 2U << 4;
 
   /// Region n (0-3) decrypts reads of r.start..r.end.
-  /// @return Error::denied for a locked region or n > 3; Error::crc for a key the unit took differently.
+  /// @return Error::denied for a locked region or n > 3; Error::crc for a key
+  /// the unit took differently.
   static auto region(std::uint8_t n, decrypt_region const &r) -> result<> {
-    if constexpr (detail::has_enable<G>) { enable_clock<G>(); } // H7: no OTFDEC enable in the part data
+    if constexpr (detail::has_enable<G>) {
+      enable_clock<G>();
+    } // H7: no OTFDEC enable in the part data
     return each(n, [&]<std::size_t I> -> result<> {
       auto const cfg = get<I, "cfgr">();
       if ((cfg & (configlock | keylock)) != 0) {
@@ -81,7 +89,8 @@ struct otfdec_v1 {
       set<I, "noncer1">(r.nonce[1]);
       set<I, "startaddr">(r.start);
       set<I, "endaddr">(r.end);
-      auto const on = (get<I, "cfgr">() & 0xFFU) | std::uint32_t{r.version} << 16 | reg_en;
+      auto const on =
+        (get<I, "cfgr">() & 0xFFU) | std::uint32_t{r.version} << 16 | reg_en;
       set<I, "cfgr">(on);
       if (r.lock) {
         set<I, "cfgr">(on | configlock | keylock);
@@ -103,7 +112,8 @@ private:
   static auto each(std::uint8_t n, F f) -> result<> {
     return [&]<std::size_t... I>(std::index_sequence<I...>) {
       result<> r = std::unexpected(Error::denied);
-      static_cast<void>(((n == I ? (r = f.template operator()<I>(), true) : false) || ...));
+      static_cast<void>(
+        ((n == I ? (r = f.template operator()<I>(), true) : false) || ...));
       return r;
     }(std::make_index_sequence<4>{});
   }
@@ -115,6 +125,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"otfdec", name<I, R>>(G, v);
   }
+
   template <std::size_t I, stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"otfdec", name<I, R>>(G);

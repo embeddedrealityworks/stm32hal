@@ -58,35 +58,37 @@ struct usb_fs_v1 {
     if (n == 0) {
       cursor() = table_end;
     }
-    bool const in  = (ep & 0x80U) != 0 or n == 0;
-    bool const out = (ep & 0x80U) == 0;
+    bool const in   = (ep & 0x80U) != 0 or n == 0;
+    bool const out  = (ep & 0x80U) == 0;
     auto const size = static_cast<std::uint16_t>((max + 1U) & ~1U);
     if (cursor() + (in ? size : 0) + (out ? rx_bytes(max) : 0) > pma_size) {
       return;
     }
     std::uint32_t want = 0, mask = 0;
     if (in) {
-      btable(n, 0) = cursor();
-      btable(n, 1) = 0;
-      cursor() += size;
-      want |= stat_nak << 4U; // DTOG_TX 0
-      mask |= 0x0070U;
+      btable(n, 0)  = cursor();
+      btable(n, 1)  = 0;
+      cursor()     += size;
+      want         |= stat_nak << 4U; // DTOG_TX 0
+      mask         |= 0x0070U;
     }
     if (out) {
-      btable(n, 2) = cursor();
-      btable(n, 3) = rx_count_field(max);
-      cursor() += rx_bytes(max);
-      want |= stat_valid << 12U; // DTOG_RX 0
-      mask |= 0x7000U;
+      btable(n, 2)  = cursor();
+      btable(n, 3)  = rx_count_field(max);
+      cursor()     += rx_bytes(max);
+      want         |= stat_valid << 12U; // DTOG_RX 0
+      mask         |= 0x7000U;
     }
-    constexpr std::uint8_t types[] = {1, 2, 0, 3}; // control, iso, bulk, interrupt
-    ep_write(n, static_cast<std::uint32_t>(types[static_cast<int>(type)] << 9U) | n,
-             mask, want, 0);
+    constexpr std::uint8_t types[] = {1, 2, 0,
+                                      3}; // control, iso, bulk, interrupt
+    ep_write(
+      n, static_cast<std::uint32_t>(types[static_cast<int>(type)] << 9U) | n,
+      mask, want, 0);
   }
 
   /// STALL or not; EP0 in both directions.
   static void stall(std::uint8_t ep, bool on) {
-    auto const n = static_cast<std::uint8_t>(ep & 0x7FU);
+    auto const    n    = static_cast<std::uint8_t>(ep & 0x7FU);
     std::uint32_t want = 0, mask = 0;
     if ((ep & 0x80U) != 0 or n == 0) {
       want |= (on ? stat_stall : stat_nak) << 4U;
@@ -109,7 +111,7 @@ struct usb_fs_v1 {
     std::uint16_t const a = btable(n, 0);
     for (std::size_t i = 0; i < tx.size(); i += 2) {
       auto const hi = i + 1 < tx.size() ? tx[i + 1] : std::uint8_t{0};
-      pma(a + i) = static_cast<std::uint16_t>(tx[i] | (hi << 8U));
+      pma(a + i)    = static_cast<std::uint16_t>(tx[i] | (hi << 8U));
     }
     btable(n, 1) = static_cast<std::uint16_t>(tx.size());
     ep_write(n, epr(n) & rw_bits, 0x0030U, stat_valid << 4U, 0);
@@ -118,9 +120,10 @@ struct usb_fs_v1 {
 
   /// Copies the received packet (up to rx.size()) and re-arms the endpoint.
   static auto read(std::uint8_t ep, std::span<std::uint8_t> rx) -> std::size_t {
-    auto const          n     = static_cast<std::uint8_t>(ep & 0x7FU);
-    std::uint16_t const a     = btable(n, 2);
-    std::size_t const   count = std::min<std::size_t>(btable(n, 3) & 0x3FFU, rx.size());
+    auto const          n = static_cast<std::uint8_t>(ep & 0x7FU);
+    std::uint16_t const a = btable(n, 2);
+    std::size_t const   count =
+      std::min<std::size_t>(btable(n, 3) & 0x3FFU, rx.size());
     for (std::size_t i = 0; i < count; i += 2) {
       std::uint16_t const w = pma(a + i);
       rx[i]                 = static_cast<std::uint8_t>(w);
@@ -177,10 +180,12 @@ private:
   static constexpr std::uint32_t epr_setup  = 1U << 11U;
   static constexpr std::uint32_t rw_bits    = 0x070FU; // EP_TYPE, EP_KIND, EA
   static constexpr std::uint32_t stat_stall = 1, stat_nak = 2, stat_valid = 3;
-  static constexpr std::uint16_t table_end  = 8 * 8;  // BTABLE at 0, 8 endpoints
-  static constexpr std::uint16_t pma_size   = 512;
+  static constexpr std::uint16_t table_end = 8 * 8; // BTABLE at 0, 8 endpoints
+  static constexpr std::uint16_t pma_size  = 512;
 
-  static auto base() -> std::uintptr_t { return detail::reg_address<"usb", "ep0r">(G); }
+  static auto base() -> std::uintptr_t {
+    return detail::reg_address<"usb", "ep0r">(G);
+  }
 
   static auto epr(std::uint8_t n) -> std::uint32_t {
     return *reinterpret_cast<std::uint32_t volatile *>(base() + 4U * n);
@@ -189,11 +194,15 @@ private:
   /// One EPnR write: rw are the plain bits; the STAT/DTOG bits in mask are
   /// toggled to want (write-1-toggles); the CTR bits in clear go to 0, the
   /// other CTR is written 1 (no change).
-  static void ep_write(std::uint8_t n, std::uint32_t rw, std::uint32_t mask, std::uint32_t want,
+  static void ep_write(std::uint8_t  n,
+                       std::uint32_t rw,
+                       std::uint32_t mask,
+                       std::uint32_t want,
                        std::uint32_t clear) {
     auto const r = epr(n);
     *reinterpret_cast<std::uint32_t volatile *>(base() + 4U * n) =
-      (rw & rw_bits) | ((epr_ctr_rx | epr_ctr_tx) & ~clear) | ((r ^ want) & mask);
+      (rw & rw_bits) | ((epr_ctr_rx | epr_ctr_tx) & ~clear) |
+      ((r ^ want) & mask);
   }
 
   /// ISTR flags are cleared by writing 0; 1 leaves the others.
@@ -203,7 +212,8 @@ private:
 
   /// The 16-bit packet memory word at local byte address a (even).
   static auto pma(std::uint32_t a) -> std::uint16_t volatile & {
-    return *reinterpret_cast<std::uint16_t volatile *>(base() + 0x400U + 2U * a);
+    return *reinterpret_cast<std::uint16_t volatile *>(base() + 0x400U +
+                                                       2U * a);
   }
 
   /// Buffer table entry k of endpoint n: ADDR_TX, COUNT_TX, ADDR_RX, COUNT_RX.
@@ -215,8 +225,10 @@ private:
   /// 32-byte blocks above.
   static constexpr auto rx_count_field(std::uint16_t max) -> std::uint16_t {
     return max <= 62 ? static_cast<std::uint16_t>(((max + 1U) / 2U) << 10U)
-                     : static_cast<std::uint16_t>(0x8000U | (((max + 31U) / 32U - 1U) << 10U));
+                     : static_cast<std::uint16_t>(
+                         0x8000U | (((max + 31U) / 32U - 1U) << 10U));
   }
+
   static constexpr auto rx_bytes(std::uint16_t max) -> std::uint16_t {
     return max <= 62 ? static_cast<std::uint16_t>((max + 1U) & ~1U)
                      : static_cast<std::uint16_t>((max + 31U) / 32U * 32U);

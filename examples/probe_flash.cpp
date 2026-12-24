@@ -1,5 +1,6 @@
 // M24 probe, FLASH: one class per file so each compile holds one
-// selector's instantiations (probe.cpp calls it; built when PROBE_FLASH is set).
+// selector's instantiations (probe.cpp calls it; built when PROBE_FLASH is
+// set).
 #include "probe.hpp"
 
 #include <hal/platform/flash.hpp>

@@ -59,7 +59,8 @@ void check_pull_up() {
 } // namespace
 
 // The platform types meet the interfaces drivers are written against.
-static_assert(hal::gpio_output_driver<hal::pin<mcu::gpioa, 5>> and hal::gpio_input_driver<hal::pin<mcu::gpioa, 5>>);
+static_assert(hal::gpio_output_driver<hal::pin<mcu::gpioa, 5>> and
+              hal::gpio_input_driver<hal::pin<mcu::gpioa, 5>>);
 
 auto main() -> int {
   "output enables the port clock and sets the mode"_test = [] {

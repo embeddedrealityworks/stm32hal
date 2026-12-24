@@ -10,14 +10,17 @@
 
 namespace {
 struct drop {
-  static void consume(std::span<hal::frame<std::int32_t, 1> const> half) { sink = not half.empty(); }
+  static void consume(std::span<hal::frame<std::int32_t, 1> const> half) {
+    sink = not half.empty();
+  }
 };
 } // namespace
 
 void probe_pdm() {
 #ifdef PROBE_DMA
-  using in = hal::audio_in<mcu::PROBE_PDM, {.rate = 16'000 * Hz, .bits = 24, .channels = 1}, drop,
-                           hal::dma<mcu::PROBE_DMA, 1>>;
+  using in = hal::audio_in<mcu::PROBE_PDM,
+                           {.rate = 16000 * Hz, .bits = 24, .channels = 1},
+                           drop, hal::dma<mcu::PROBE_DMA, 1>>;
   static_assert(hal::audio_port<in> and sizeof(in::irq) > 0);
   in::start();
   in::on_half();

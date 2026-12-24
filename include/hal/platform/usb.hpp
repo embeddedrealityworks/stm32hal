@@ -29,7 +29,8 @@ namespace detail {
 } // namespace detail
 
 /// The USB device controller: ip::usb_fs_v1 (F1, F3), ip::usb_drd_v1 (C0,
-/// G0, H5, U0, U3) or ip::otg_fs_v1 (an OTG FS or HS core as a full-speed device).
+/// G0, H5, U0, U3) or ip::otg_fs_v1 (an OTG FS or HS core as a full-speed
+/// device).
 /// @tparam G the instance (`mcu::usb` on F1, `mcu::usb_fs` on F3,
 /// `mcu::otg_fs_global` / `mcu::otg_hs_global` on F2/F4/F7,
 /// `mcu::otg1_hs_global` on H7, `mcu::otg_fs` on H5/U5).

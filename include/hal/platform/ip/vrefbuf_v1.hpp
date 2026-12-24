@@ -28,11 +28,13 @@ namespace erworks::hal::ip {
 /// @tparam C its settings.
 template <auto G, vref_config C = {}>
 struct vrefbuf_v1 {
-  static_assert(detail::has_field<"vrefbuf", "csr", "envr", G>, "hal: not a VREFBUF instance");
+  static_assert(detail::has_field<"vrefbuf", "csr", "envr", G>,
+                "hal: not a VREFBUF instance");
 
   template <stdx::ct_string F>
   static constexpr auto mask = detail::field_mask<"vrefbuf", "csr", F, G>;
-  static_assert(((std::uint32_t{C.scale} << std::countr_zero(mask<"vrs">)) & ~mask<"vrs">) == 0,
+  static_assert(((std::uint32_t{C.scale} << std::countr_zero(mask<"vrs">)) &
+                 ~mask<"vrs">) == 0,
                 "hal: VRS scale out of this part's range");
 
   /// Clock, then VREF+ driven at the scale; Error::timeout if VRR never sets
@@ -42,15 +44,24 @@ struct vrefbuf_v1 {
       enable_clock<G>(); // WB: SYSCFG always clocked
     }
     set(std::uint32_t{C.scale} << std::countr_zero(mask<"vrs">) | mask<"envr">);
-    return detail::poll([] -> result<bool> { return (get() & mask<"vrr">) != 0; });
+    return detail::poll([] -> result<bool> {
+      return (get() & mask<"vrr">) != 0;
+    });
   }
 
   /// Buffer off, VREF+ high impedance: an external reference drives it.
-  static void off() { set(mask<"hiz">); }
+  static void off() {
+    set(mask<"hiz">);
+  }
 
 private:
-  static void set(std::uint32_t v) { detail::set_reg<"vrefbuf", "csr">(G, v); }
-  static auto get() -> std::uint32_t { return detail::get_reg<"vrefbuf", "csr">(G); }
+  static void set(std::uint32_t v) {
+    detail::set_reg<"vrefbuf", "csr">(G, v);
+  }
+
+  static auto get() -> std::uint32_t {
+    return detail::get_reg<"vrefbuf", "csr">(G);
+  }
 };
 
 /// @}

@@ -52,24 +52,30 @@ struct ramcfg_v1 {
       return stdx::ct_string{"axisram"} + detail::num<N> + R;
     }
   }();
-  static_assert(detail::has_reg<"ramcfg", reg<"cr">, G>, "hal: no such SRAM in RAMCFG");
+  static_assert(detail::has_reg<"ramcfg", reg<"cr">, G>,
+                "hal: no such SRAM in RAMCFG");
 
-  /// ECC switched by software, with its key and latched addresses (H5's and U5's SRAM1 have neither).
-  static constexpr bool ecc = detail::has_reg<"ramcfg", reg<"ecckeyr">, G> and detail::has_reg<"ramcfg", reg<"dear">, G>;
+  /// ECC switched by software, with its key and latched addresses (H5's and
+  /// U5's SRAM1 have neither).
+  static constexpr bool ecc = detail::has_reg<"ramcfg", reg<"ecckeyr">, G> and
+                              detail::has_reg<"ramcfg", reg<"dear">, G>;
   static constexpr bool parity = detail::has_reg<"ramcfg", reg<"pear">, G>;
   /// Parity switched by software (PCE, U3); WBA's is an option byte.
-  static constexpr bool pce = parity and detail::has_reg<"ramcfg", reg<"parkeyr">, G>;
-  static constexpr bool ale    = detail::has_field<"ramcfg", reg<"cr">, "ale", G>;
+  static constexpr bool pce =
+    parity and detail::has_reg<"ramcfg", reg<"parkeyr">, G>;
+  static constexpr bool ale = detail::has_field<"ramcfg", reg<"cr">, "ale", G>;
   /// The erase key register: SRAM 1's is RAM1ERKEYR on U5's M-named layout.
   static constexpr auto erkey = [] {
     if constexpr (detail::has_reg<"ramcfg", reg<"erkeyr">, G>) {
       return reg<"erkeyr">;
     } else {
-      return stdx::ct_string{"ram"} + detail::num<N> + stdx::ct_string{"erkeyr"};
+      return stdx::ct_string{"ram"} + detail::num<N> +
+             stdx::ct_string{"erkeyr"};
     }
   }();
 
-  static constexpr std::uint32_t sramer = 1U << 8, busy = 1U << 8, single = 1U, dbl = 1U << 1;
+  static constexpr std::uint32_t sramer = 1U << 8, busy = 1U << 8, single = 1U,
+                                 dbl = 1U << 1;
 
   /// Clock, ECC or parity checking on (nothing more for SRAMs without).
   static void init() {
@@ -86,9 +92,11 @@ struct ramcfg_v1 {
       }();
       set<key>(0xAE);
       set<key>(0x75);
-      set<reg<"cr">>(get<reg<"cr">>() | 1U | (ale ? 1U << 4 : 0U)); // ECCE or PCE, ALE
+      set<reg<"cr">>(get<reg<"cr">>() | 1U |
+                     (ale ? 1U << 4 : 0U)); // ECCE or PCE, ALE
     } else if constexpr (parity and ale) {
-      set<reg<"cr">>(get<reg<"cr">>() | 1U << 4); // ALE: parity itself by option byte
+      set<reg<"cr">>(get<reg<"cr">>() |
+                     1U << 4); // ALE: parity itself by option byte
     }
   }
 
@@ -97,10 +105,13 @@ struct ramcfg_v1 {
     if constexpr (ecc) {
       auto const isr = get<reg<"isr">>();
       return {(isr & single) != 0, (isr & dbl) != 0,
-              (isr & dbl) != 0 ? get<reg<"dear">>() : (isr & single) != 0 ? get<reg<"sear">>() : 0U};
+              (isr & dbl) != 0      ? get<reg<"dear">>()
+              : (isr & single) != 0 ? get<reg<"sear">>()
+                                    : 0U};
     } else if constexpr (parity) {
       auto const isr = get<reg<"isr">>();
-      return {false, (isr & dbl) != 0, (isr & dbl) != 0 ? get<reg<"pear">>() : 0U};
+      return {false, (isr & dbl) != 0,
+              (isr & dbl) != 0 ? get<reg<"pear">>() : 0U};
     } else {
       return {};
     }
@@ -120,7 +131,9 @@ struct ramcfg_v1 {
     set<erkey>(0xCA);
     set<erkey>(0x53);
     set<reg<"cr">>(get<reg<"cr">>() | sramer);
-    return detail::poll([] -> result<bool> { return (get<reg<"isr">>() & busy) == 0; });
+    return detail::poll([] -> result<bool> {
+      return (get<reg<"isr">>() & busy) == 0;
+    });
   }
 
 private:
@@ -128,6 +141,7 @@ private:
   static void set(std::uint32_t v) {
     detail::set_reg<"ramcfg", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"ramcfg", R>(G);
@@ -135,31 +149,40 @@ private:
 };
 
 /// RAMECC (H7), one monitor.
-/// @tparam G the domain's block (`mcu::ramecc1`, `ramecc2`, `ramecc3`, or `ramecc`).
+/// @tparam G the domain's block (`mcu::ramecc1`, `ramecc2`, `ramecc3`, or
+/// `ramecc`).
 /// @tparam N the monitor, 1 up.
 template <auto G, unsigned N>
 struct ramecc_v1 {
   template <stdx::ct_string R>
   static constexpr auto reg = stdx::ct_string{"m"} + detail::num<N> + R;
-  static_assert(detail::has_field<"ramecc", reg<"cr">, "eccelen", G>, "hal: no such RAMECC monitor");
+  static_assert(detail::has_field<"ramecc", reg<"cr">, "eccelen", G>,
+                "hal: no such RAMECC monitor");
 
-  static constexpr std::uint32_t eccelen = 1U << 5, sedcf = 1U, dedf = 1U << 1, debwdf = 1U << 2;
+  static constexpr std::uint32_t eccelen = 1U << 5, sedcf = 1U, dedf = 1U << 1,
+                                 debwdf = 1U << 2;
 
   /// Failure latching on (ECC itself is always on).
-  static void init() { set<reg<"cr">>(get<reg<"cr">>() | eccelen); }
+  static void init() {
+    set<reg<"cr">>(get<reg<"cr">>() | eccelen);
+  }
 
   static auto status() -> ecc_status {
     auto const sr = get<reg<"sr">>();
-    return {(sr & sedcf) != 0, (sr & (dedf | debwdf)) != 0, sr != 0 ? get<reg<"far">>() : 0U};
+    return {(sr & sedcf) != 0, (sr & (dedf | debwdf)) != 0,
+            sr != 0 ? get<reg<"far">>() : 0U};
   }
 
-  static void clear() { set<reg<"sr">>(0); }
+  static void clear() {
+    set<reg<"sr">>(0);
+  }
 
 private:
   template <stdx::ct_string R>
   static void set(std::uint32_t v) {
     detail::set_reg<"ramecc", R>(G, v);
   }
+
   template <stdx::ct_string R>
   static auto get() -> std::uint32_t {
     return detail::get_reg<"ramecc", R>(G);

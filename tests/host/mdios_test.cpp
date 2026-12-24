@@ -24,8 +24,12 @@ auto addr() -> std::uintptr_t {
 
 void attach() {
   mock::reset();
-  mock::on_store[addr<"cwrfr">()] = [](std::uint32_t &v) { mock::regs[addr<"wrfr">()] &= ~v; };
-  mock::on_store[addr<"crdfr">()] = [](std::uint32_t &v) { mock::regs[addr<"rdfr">()] &= ~v; };
+  mock::on_store[addr<"cwrfr">()] = [](std::uint32_t &v) {
+    mock::regs[addr<"wrfr">()] &= ~v;
+  };
+  mock::on_store[addr<"crdfr">()] = [](std::uint32_t &v) {
+    mock::regs[addr<"rdfr">()] &= ~v;
+  };
   mdio::init(3);
 }
 } // namespace
@@ -41,7 +45,8 @@ auto main() -> int {
     attach();
     mdio::set(0, 0x1234);
     mdio::set(31, 0xBEEF);
-    expect(mock::regs[addr<"doutr0">()] == 0x1234U and mock::regs[addr<"doutr31">()] == 0xBEEFU);
+    expect(mock::regs[addr<"doutr0">()] == 0x1234U and
+           mock::regs[addr<"doutr31">()] == 0xBEEFU);
     mock::regs[addr<"dinr17">()] = 0x00AB;
     expect(mdio::get(17) == 0x00AB);
     mdio::set(40, 1); // past 31: nothing

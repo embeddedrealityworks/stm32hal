@@ -32,31 +32,45 @@ struct pwr_v2 {
       return A;
     }
   }();
-  static constexpr auto sr  = pick<"sr1", "sr">;     ///< SBF.
-  static constexpr auto scr = pick<"scr", "wuscr">;  ///< Clears the wake-up flags.
-  static constexpr auto wup = pick<"cr3", "wucr1">;  ///< Enables the wake-up pins.
+  static constexpr auto sr = pick<"sr1", "sr">; ///< SBF.
+  static constexpr auto scr =
+    pick<"scr", "wuscr">; ///< Clears the wake-up flags.
+  static constexpr auto wup =
+    pick<"cr3", "wucr1">; ///< Enables the wake-up pins.
   /// CR1.LPMS values.
   static constexpr std::uint32_t lpms_mask = 7U,
-                                 stop_lpms = wucr or detail::has_field<"pwr", "cr1", "lpr", G> ? 1U : 0U,
+                                 stop_lpms =
+                                   wucr or
+                                       detail::has_field<"pwr", "cr1", "lpr", G>
+                                     ? 1U
+                                     : 0U,
                                  standby_lpms = wucr ? 4U : 3U;
-  /// CR3/WUCR1: EWUP1/WUPEN1, EIWUL (internal wake-up lines: the RTC). SR1 or SR: SBF.
-  /// SCR/WUSCR: CWUFx.
-  /// shortcut: U3's pins 9-10 flags aren't cleared (0xFF); widen when a U3 board uses them.
-  static constexpr std::uint32_t ewup1 = 1U << 0, eiwul = 1U << 15, sbf = wucr ? 1U << 2 : 1U << 8,
+  /// CR3/WUCR1: EWUP1/WUPEN1, EIWUL (internal wake-up lines: the RTC). SR1 or
+  /// SR: SBF. SCR/WUSCR: CWUFx. shortcut: U3's pins 9-10 flags aren't cleared
+  /// (0xFF); widen when a U3 board uses them.
+  static constexpr std::uint32_t ewup1 = 1U << 0, eiwul = 1U << 15,
+                                 sbf = wucr ? 1U << 2 : 1U << 8,
                                  wuf = wucr ? 0xFFU : 0x1FU;
-  static constexpr std::uint32_t csbf = wucr ? 1U << 0 : sbf; ///< CSSF in SR, or CSBF in SCR.
-  /// EXTI lines: 0-15 pins, 18 the RTC alarm where it has a pending bit (L4, G4, L5, WB, WL).
+  static constexpr std::uint32_t csbf =
+    wucr ? 1U << 0 : sbf; ///< CSSF in SR, or CSBF in SCR.
+  /// EXTI lines: 0-15 pins, 18 the RTC alarm where it has a pending bit (L4,
+  /// G4, L5, WB, WL).
   static constexpr std::uint32_t pin_lines = 0xFFFFU, rtc_line = 1U << 18;
-  static constexpr bool          split_pending = detail::has_reg<"exti", "rpr1", mcu::exti>; // C0, G0, U0
+  static constexpr bool          split_pending =
+    detail::has_reg<"exti", "rpr1", mcu::exti>; // C0, G0, U0
 
   /// WFI: the core stops until an interrupt; peripherals run on.
-  static void sleep() { pwr_v1<G, Clocks>::sleep(); }
+  static void sleep() {
+    pwr_v1<G, Clocks>::sleep();
+  }
 
   /// Stop mode, as pwr_v1::stop.
   /// @return rtc (the alarm's EXTI line), pin, or none; lines stay pending.
   static auto stop(wake_source w) -> wake_source {
     static_cast<void>(w);
-    if constexpr (detail::has_enable<G>) { enable_clock<G>(); } // WB: PWR always clocked
+    if constexpr (detail::has_enable<G>) {
+      enable_clock<G>();
+    } // WB: PWR always clocked
     auto const cr1 = detail::get_reg<"pwr", "cr1">(G);
     detail::set_reg<"pwr", scr>(G, wuf);
     detail::set_reg<"pwr", "cr1">(G, (cr1 & ~lpms_mask) | stop_lpms);
@@ -74,7 +88,9 @@ struct pwr_v2 {
   /// internal wake-up line.
   [[noreturn]] static void standby(wake_source w) {
     using namespace pwr_detail;
-    if constexpr (detail::has_enable<G>) { enable_clock<G>(); } // WB: PWR always clocked
+    if constexpr (detail::has_enable<G>) {
+      enable_clock<G>();
+    } // WB: PWR always clocked
     auto cr3 = detail::get_reg<"pwr", wup>(G);
     if ((w & wake_source::pin) != wake_source::none) {
       cr3 |= ewup1;
@@ -88,7 +104,8 @@ struct pwr_v2 {
     }
     detail::set_reg<"pwr", wup>(G, cr3);
     detail::set_reg<"pwr", scr>(G, wuf); // a stale flag would wake it at once
-    detail::set_reg<"pwr", "cr1">(G, (detail::get_reg<"pwr", "cr1">(G) & ~lpms_mask) | standby_lpms);
+    detail::set_reg<"pwr", "cr1">(
+      G, (detail::get_reg<"pwr", "cr1">(G) & ~lpms_mask) | standby_lpms);
     core(scr) = core(scr) | sleepdeep;
     while (true) {
 #if defined(__arm__)
@@ -101,7 +118,9 @@ struct pwr_v2 {
 
   /// This start is a wake from standby; the flag is cleared.
   static auto woke_from_standby() -> bool {
-    if constexpr (detail::has_enable<G>) { enable_clock<G>(); } // WB: PWR always clocked
+    if constexpr (detail::has_enable<G>) {
+      enable_clock<G>();
+    } // WB: PWR always clocked
     if ((detail::get_reg<"pwr", sr>(G) & sbf) == 0U) {
       return false;
     }
@@ -116,7 +135,8 @@ struct pwr_v2 {
 private:
   static auto pending() -> std::uint32_t {
     if constexpr (split_pending) {
-      return detail::get_reg<"exti", "rpr1">(mcu::exti) | detail::get_reg<"exti", "fpr1">(mcu::exti);
+      return detail::get_reg<"exti", "rpr1">(mcu::exti) |
+             detail::get_reg<"exti", "fpr1">(mcu::exti);
     } else {
       return detail::get_reg<"exti", detail::exti_reg<"pr">>(mcu::exti);
     }

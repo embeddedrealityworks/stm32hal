@@ -2,8 +2,8 @@
 
 /// @defgroup adc_v3 adc_v3
 /// @ingroup ip
-/// ADC with ISR/CR/CFGR/SQR (F3, G4, H5, L4, L5, N6, U3, WB: 12 bits; H7: 16 and
-/// U5's ADC1: 14; H7, U3, U5 with channel preselection, PCSEL), one
+/// ADC with ISR/CR/CFGR/SQR (F3, G4, H5, L4, L5, N6, U3, WB: 12 bits; H7: 16
+/// and U5's ADC1: 14; H7, U3, U5 with channel preselection, PCSEL), one
 /// software-started conversion at a time, timeouts on hal::clock. init()
 /// leaves deep power-down (where CR has DEEPPWD), runs the voltage regulator
 /// start-up, the single-ended calibration and the enable (RM0316 15.3,
@@ -28,26 +28,35 @@ namespace erworks::hal::ip {
 template <auto G, adc_config C>
 struct adc_v3 : adc_base {
   /// H7, U5: a channel converts only when preselected in PCSEL.
-  static constexpr bool pcsel = detail::has_reg<"adc", "pcsel", G>;
+  static constexpr bool     pcsel = detail::has_reg<"adc", "pcsel", G>;
   /// H7: BOOST (the analog bias for the ADC clock), set to its highest.
-  static constexpr bool boost = detail::has_field<"adc", "cr", "boost", G>;
+  static constexpr bool     boost = detail::has_field<"adc", "cr", "boost", G>;
   /// Resolution, CFGR.RES at reset: 16 bits on H7 (BOOST), 14 on U5's ADC1
   /// (CALINDEX), else 12 (U3 too, with PCSEL).
-  static constexpr unsigned bits = boost ? 16 : detail::has_field<"adc", "cr", "calindex", G> ? 14 : 12;
-  static constexpr millivolts full_scale = C.vref; ///< The voltage of code 2^bits: VREF+.
+  static constexpr unsigned bits =
+    boost                                           ? 16
+    : detail::has_field<"adc", "cr", "calindex", G> ? 14
+                                                    : 12;
+  static constexpr millivolts full_scale =
+    C.vref; ///< The voltage of code 2^bits: VREF+.
 
   /// ADC clock HCLK / 2 (CKMODE 2): synchronous, needs no RCC prescaler, at
   /// 36 MHz under the 72 MHz limit.
   /// shortcut: mcu::adc_common is ADC1/2's common block (adc1_2): ADC3/4 need
   /// adc3_4.
-  /// With DEEPPWD (G4, L4, L5, WB): HCLK / 4, G4's 170 MHz under its 60 MHz limit.
-  static constexpr bool          deep_power_down = detail::has_field<"adc", "cr", "deeppwd", G>;
+  /// With DEEPPWD (G4, L4, L5, WB): HCLK / 4, G4's 170 MHz under its 60 MHz
+  /// limit.
+  static constexpr bool deep_power_down =
+    detail::has_field<"adc", "cr", "deeppwd", G>;
   /// N6: no ADVREGEN (no regulator to start), and no CKMODE: the ADC clock
   /// comes from RCC.
   /// shortcut: the N6 ADC kernel clock is left at RCC's reset selection;
   /// pick it in RCC when a part's reset source is too fast or off.
-  static constexpr bool          regulator       = detail::has_field<"adc", "cr", "advregen", G>;
-  static constexpr std::uint32_t ckmode          = not regulator ? 0 : deep_power_down ? 3 : 2;
+  static constexpr bool regulator =
+    detail::has_field<"adc", "cr", "advregen", G>;
+  static constexpr std::uint32_t ckmode = not regulator     ? 0
+                                          : deep_power_down ? 3
+                                                            : 2;
 
   // shortcut: the longest sample time on every channel (601.5 cycles, about
   // 17 us a conversion at 36 MHz); add a sample time to adc_config when a
@@ -57,9 +66,11 @@ struct adc_v3 : adc_base {
   /// Channels 10 to 18 (to 19 with PCSEL): longest sample time.
   static constexpr std::uint32_t smpr2 = pcsel ? 0x3FFF'FFFFU : 0x07FF'FFFFU;
   // shortcut: H7's ADC clock is HCLK / 4 (CKMODE 3) here; its limit is 50
-  // MHz. Use the CCR prescaler on the kernel clock when an H7 runs above 200 MHz.
+  // MHz. Use the CCR prescaler on the kernel clock when an H7 runs above 200
+  // MHz.
   static_assert(not boost or mcu::config::clocks::hclk_hz / 4 <= 50'000'000,
-                "hal: H7 ADC clock HCLK / 4 above 50 MHz: lower HCLK or add the kernel clock prescaler");
+                "hal: H7 ADC clock HCLK / 4 above 50 MHz: lower HCLK or add "
+                "the kernel clock prescaler");
 
   /// tADCVREG_STUP is 10 us: register reads take a cycle or more.
   static constexpr std::uint32_t vreg_polls =
@@ -73,14 +84,20 @@ struct adc_v3 : adc_base {
     // CCR: CKMODE 17:16, VREFEN 22, the sensor 23 (TSEN, G4's VSENSESEL,
     // L4's CH17SEL); in the common block, or the ADC's own (WB).
     // N6: VREFEN only (22); its CCR has neither CKMODE nor TSEN.
-    constexpr std::uint32_t ccr_mask = regulator ? 3U << 16 | 3U << 22 : 1U << 22,
-                            ccr_bits = regulator ? ckmode << 16 | 3U << 22 : 1U << 22;
+    constexpr std::uint32_t ccr_mask =
+                              regulator ? 3U << 16 | 3U << 22 : 1U << 22,
+                            ccr_bits =
+                              regulator ? ckmode << 16 | 3U << 22 : 1U << 22;
     if constexpr (detail::group<mcu::adc_common>) {
-      detail::set_reg<"adc", "ccr">(mcu::adc_common,
-                                    (detail::get_reg<"adc", "ccr">(mcu::adc_common) & ~ccr_mask) | ccr_bits);
+      detail::set_reg<"adc", "ccr">(
+        mcu::adc_common,
+        (detail::get_reg<"adc", "ccr">(mcu::adc_common) & ~ccr_mask) |
+          ccr_bits);
     } else {
-      static_assert(detail::has_reg<"adc", "ccr", G>, "hal: no ADC common block on this part");
-      detail::set_reg<"adc", "ccr">(G, (detail::get_reg<"adc", "ccr">(G) & ~ccr_mask) | ccr_bits);
+      static_assert(detail::has_reg<"adc", "ccr", G>,
+                    "hal: no ADC common block on this part");
+      detail::set_reg<"adc", "ccr">(
+        G, (detail::get_reg<"adc", "ccr">(G) & ~ccr_mask) | ccr_bits);
     }
     // ADVREGEN: reset 10 (off), through 00 to 01 (on); with DEEPPWD (reset
     // 1) a one-bit ADVREGEN, set once DEEPPWD is clear.
@@ -92,7 +109,9 @@ struct adc_v3 : adc_base {
       detail::set<"adc", "cr">(G, detail::value<"advregen">{1});
     }
     if constexpr (boost) {
-      detail::set_reg<"adc", "cr">(G, detail::get_reg<"adc", "cr">(G) | detail::field_mask<"adc", "cr", "boost", G>);
+      detail::set_reg<"adc", "cr">(
+        G, detail::get_reg<"adc", "cr">(G) |
+             detail::field_mask<"adc", "cr", "boost", G>);
     }
     for (std::uint32_t i = 0; i < vreg_polls; ++i) {
       static_cast<void>(detail::get_reg<"adc", "isr">(G));
@@ -100,7 +119,8 @@ struct adc_v3 : adc_base {
     auto const expired =
       clock{}.deadline(10 * mp_units::si::milli<mp_units::si::second>);
     // ADCAL (31), ADCALDIF (30) clear: single-ended. Raw: U5 has no ADCALDIF.
-    detail::set_reg<"adc", "cr">(G, (detail::get_reg<"adc", "cr">(G) & ~(1U << 30)) | 1U << 31);
+    detail::set_reg<"adc", "cr">(
+      G, (detail::get_reg<"adc", "cr">(G) & ~(1U << 30)) | 1U << 31);
     while (detail::get<"adc", "cr", "adcal">(G) != 0) {
       if (expired()) {
         return std::unexpected(Error::timeout);
@@ -129,7 +149,8 @@ struct adc_v3 : adc_base {
     -> result<std::uint16_t> {
     auto const expired = clock{}.deadline(timeout);
     if constexpr (pcsel) {
-      detail::set_reg<"adc", "pcsel">(G, 1U << (channel & 0x1FU)); // only while ADSTART is clear
+      detail::set_reg<"adc", "pcsel">(
+        G, 1U << (channel & 0x1FU)); // only while ADSTART is clear
     }
     detail::set_reg<"adc", "sqr1">(G, (channel & 0x1FU) << 6U); // SQ1, L = 0
     detail::set<"adc", "cr">(G, detail::value<"adstart">{1});

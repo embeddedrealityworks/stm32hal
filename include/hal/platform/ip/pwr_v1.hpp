@@ -33,9 +33,13 @@ namespace pwr_detail {
 #else
   /// Host tests: the core registers in a map.
   inline std::map<std::uintptr_t, std::uint32_t> core_regs;
-  inline auto core(std::uintptr_t a) -> std::uint32_t & { return core_regs[a]; }
+
+  inline auto core(std::uintptr_t a) -> std::uint32_t & {
+    return core_regs[a];
+  }
 #endif
-  inline constexpr std::uintptr_t scr = 0xE000'ED10U, iser = 0xE000'E100U, icpr = 0xE000'E280U;
+  inline constexpr std::uintptr_t scr = 0xE000'ED10U, iser = 0xE000'E100U,
+                                  icpr      = 0xE000'E280U;
   inline constexpr std::uint32_t  sleepdeep = 1U << 2, sevonpend = 1U << 4;
 
   /// Deep sleep until an event, PWR already set for the mode: SEVONPEND so
@@ -52,13 +56,15 @@ namespace pwr_detail {
 #if defined(__arm__)
     std::uint32_t primask = 0;
     asm volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory");
-    asm volatile("dsb\n sev\n wfe\n wfe" ::: "memory"); // the first WFE clears the event register
+    asm volatile("dsb\n sev\n wfe\n wfe" ::
+                   : "memory"); // the first WFE clears the event register
 #endif
-    core(scr) = scr_was;
+    core(scr)    = scr_was;
     auto const r = after();
     Clocks::apply();
 #if defined(__arm__)
-    asm volatile("msr primask, %0" ::"r"(primask) : "memory"); // pending interrupts run now
+    asm volatile("msr primask, %0" ::"r"(primask)
+                 : "memory"); // pending interrupts run now
 #endif
     return r;
   }
@@ -67,7 +73,9 @@ namespace pwr_detail {
 /// The cross file's clock tree, as hal::system applies it.
 struct system_clocks {
   /// Applies it.
-  static void apply() { mcu::config::clocks::apply(STM32_CLOCK_GROUPS); }
+  static void apply() {
+    mcu::config::clocks::apply(STM32_CLOCK_GROUPS);
+  }
 };
 
 /// PWR v1: a hal::power_control.
@@ -77,7 +85,7 @@ template <auto G, typename Clocks = system_clocks>
 struct pwr_v1 {
   /// F7: CR1/CSR1, with the wakeup pins in CSR2 (enable) and CR2 (flags).
   static constexpr bool f7 = detail::has_reg<"pwr", "csr2", G>;
-  static constexpr auto cr  = [] {
+  static constexpr auto cr = [] {
     if constexpr (f7) {
       return stdx::ct_string{"cr1"};
     } else {
@@ -93,9 +101,11 @@ struct pwr_v1 {
   }();
   // CR, CSR bits (the same on F1, F3, F4 and F7's CR1/CSR1, where bit 2 is
   // reserved: CWUF is CR2's CWUPF1-6 there).
-  static constexpr std::uint32_t lpds = 1U << 0, pdds = 1U << 1, cwuf = f7 ? 0U : 1U << 2, csbf = 1U << 3;
-  static constexpr std::uint32_t sbf = 1U << 1, ewup = 1U << 8; // F7: CSR2.EWUP1, also bit 8
-  static constexpr std::uint32_t cwupf = 0x3FU;                  ///< F7 CR2: CWUPF1-6.
+  static constexpr std::uint32_t lpds = 1U << 0, pdds = 1U << 1,
+                                 cwuf = f7 ? 0U : 1U << 2, csbf = 1U << 3;
+  static constexpr std::uint32_t sbf   = 1U << 1,
+                                 ewup  = 1U << 8; // F7: CSR2.EWUP1, also bit 8
+  static constexpr std::uint32_t cwupf = 0x3FU;   ///< F7 CR2: CWUPF1-6.
   /// EXTI lines: 0-15 pins, 17 the RTC alarm.
   static constexpr std::uint32_t pin_lines = 0xFFFFU, rtc_line = 1U << 17;
 
@@ -123,8 +133,9 @@ struct pwr_v1 {
       detail::set_reg<"pwr", cr>(G, was);
       return detail::get_reg<"exti", detail::exti_reg<"pr">>(mcu::exti);
     });
-    return (pr & rtc_line) != 0U ? wake_source::rtc : (pr & pin_lines) != 0U ? wake_source::pin
-                                                                             : wake_source::none;
+    return (pr & rtc_line) != 0U    ? wake_source::rtc
+           : (pr & pin_lines) != 0U ? wake_source::pin
+                                    : wake_source::none;
   }
 
   /// Standby: everything off but the backup domain; wakes through a reset
@@ -144,7 +155,9 @@ struct pwr_v1 {
       detail::set_reg<"pwr", pins>(G, detail::get_reg<"pwr", pins>(G) | ewup);
     }
     if constexpr (f7) {
-      detail::set_reg<"pwr", "cr2">(G, detail::get_reg<"pwr", "cr2">(G) | cwupf); // old pin flags would wake at once
+      detail::set_reg<"pwr", "cr2">(
+        G, detail::get_reg<"pwr", "cr2">(G) |
+             cwupf); // old pin flags would wake at once
     }
     detail::set_reg<"pwr", cr>(G, detail::get_reg<"pwr", cr>(G) | pdds | cwuf);
     core(scr) = core(scr) | sleepdeep;

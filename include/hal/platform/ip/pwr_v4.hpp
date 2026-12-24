@@ -24,7 +24,7 @@ namespace erworks::hal::ip {
 /// @tparam Clocks unused: nothing to re-apply after sleep.
 template <auto G, typename Clocks = system_clocks>
 struct pwr_v4 {
-  static constexpr bool wl3 = detail::has_reg<"pwrc", "sdwn_wuen", G>;
+  static constexpr bool wl3      = detail::has_reg<"pwrc", "sdwn_wuen", G>;
   static constexpr auto flag_reg = [] {
     if constexpr (wl3) {
       return stdx::ct_string{"sdwn_wuf"};
@@ -32,11 +32,16 @@ struct pwr_v4 {
       return stdx::ct_string{"sr1"};
     }
   }();
-  static constexpr std::uint32_t shutdown = 1U << 0, ewu0 = 1U << 0, eiwl = 1U << 15,
-                                 wake_flags = wl3 ? 1U : 0xFFFFU; ///< SR1: WUF0-11, WBLEF, IWUF; SDWN_WUF.WUF.
+  static constexpr std::uint32_t
+    shutdown = 1U << 0,
+    ewu0 = 1U << 0, eiwl = 1U << 15,
+    wake_flags =
+      wl3 ? 1U : 0xFFFFU; ///< SR1: WUF0-11, WBLEF, IWUF; SDWN_WUF.WUF.
 
   /// WFI: the core stops until an interrupt; peripherals run on.
-  static void sleep() { pwr_v1<G, Clocks>::sleep(); }
+  static void sleep() {
+    pwr_v1<G, Clocks>::sleep();
+  }
 
   /// As sleep(); see the shortcut above.
   /// @return none: what woke it is the interrupt that ran.
@@ -66,8 +71,10 @@ struct pwr_v4 {
       }
       detail::set_reg<"pwrc", "cr3">(G, cr3);
     }
-    detail::set_reg<"pwrc", flag_reg>(G, wake_flags); // a stale flag would wake it at once
-    detail::set_reg<"pwrc", "cr1">(G, detail::get_reg<"pwrc", "cr1">(G) | shutdown);
+    detail::set_reg<"pwrc", flag_reg>(
+      G, wake_flags); // a stale flag would wake it at once
+    detail::set_reg<"pwrc", "cr1">(G, detail::get_reg<"pwrc", "cr1">(G) |
+                                        shutdown);
     core(scr) = core(scr) | sleepdeep;
     while (true) {
 #if defined(__arm__)

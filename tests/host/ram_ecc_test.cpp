@@ -17,7 +17,7 @@ namespace d   = erworks::hal::detail;
 using namespace hal::units;
 
 namespace {
-constexpr auto G = mcu::HOST_INSTANCE;
+constexpr auto G  = mcu::HOST_INSTANCE;
 // H7 names its RAMECC block ramcfg on some parts: the layout decides.
 constexpr bool h7 = d::has_field<"ramecc", "m1cr", "eccelen", G>;
 
@@ -43,13 +43,16 @@ void check_ramecc() {
 
 template <auto GG = G>
 void check_ramcfg() {
-  constexpr unsigned N = d::has_reg<"ramcfg", "m2cr", GG> or d::has_reg<"ramcfg", "ram2cr", GG> ? 2 : 1;
-  using s              = hal::ramcfg<GG, N>;
+  constexpr unsigned N =
+    d::has_reg<"ramcfg", "m2cr", GG> or d::has_reg<"ramcfg", "ram2cr", GG> ? 2
+                                                                           : 1;
+  using s = hal::ramcfg<GG, N>;
   static_assert(hal::ecc_monitor<s>);
   mock::reset();
   if constexpr (s::parity and not s::pce) { // WBA: parity by option byte
     s::init();
-    expect(mock::regs[addr<"ramcfg", s::template reg<"cr">>()] == 1U << 4) << "ALE only";
+    expect(mock::regs[addr<"ramcfg", s::template reg<"cr">>()] == 1U << 4)
+      << "ALE only";
     mock::regs[addr<"ramcfg", s::template reg<"isr">>()]  = 1U << 1;
     mock::regs[addr<"ramcfg", s::template reg<"pear">>()] = 0x2000'4000;
     expect(s::status() == hal::ecc_status{false, true, 0x2000'4000});
@@ -62,12 +65,15 @@ void check_ramcfg() {
       }
     }();
     std::vector<std::uint32_t> keys;
-    mock::on_store[addr<"ramcfg", key>()] = [&](std::uint32_t &v) { keys.push_back(v); };
+    mock::on_store[addr<"ramcfg", key>()] = [&](std::uint32_t &v) {
+      keys.push_back(v);
+    };
     s::init();
     expect(keys == std::vector<std::uint32_t>{0xAE, 0x75});
-    expect((mock::regs[addr<"ramcfg", s::template reg<"cr">>()] & 1U) == 1U) << "ECCE/PCE";
+    expect((mock::regs[addr<"ramcfg", s::template reg<"cr">>()] & 1U) == 1U)
+      << "ECCE/PCE";
     mock::regs[addr<"ramcfg", s::template reg<"isr">>()] = 1U << 1;
-    constexpr auto far = [] {
+    constexpr auto far                                   = [] {
       if constexpr (s::ecc) {
         return s::template reg<"dear">;
       } else {
@@ -83,11 +89,14 @@ void check_ramcfg() {
     expect(s::status() == hal::ecc_status{}) << "no checking";
   }
   std::vector<std::uint32_t> keys;
-  mock::on_store[addr<"ramcfg", s::erkey>()] = [&](std::uint32_t &v) { keys.push_back(v); };
+  mock::on_store[addr<"ramcfg", s::erkey>()] = [&](std::uint32_t &v) {
+    keys.push_back(v);
+  };
   mock::regs[addr<"ramcfg", s::template reg<"isr">>()] = 0;
   expect(s::erase(1 * ms).has_value());
   expect(keys == std::vector<std::uint32_t>{0xCA, 0x53});
-  expect((mock::regs[addr<"ramcfg", s::template reg<"cr">>()] & 1U << 8) != 0U) << "SRAMER";
+  expect((mock::regs[addr<"ramcfg", s::template reg<"cr">>()] & 1U << 8) != 0U)
+    << "SRAMER";
 }
 
 template <auto GG = G>

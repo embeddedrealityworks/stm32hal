@@ -6,8 +6,9 @@
 /// USART, and USB DFU or CAN on parts that have them).
 ///
 /// @code
-/// auto const id = hal::chip<>::uid();          // a USB serial number
-/// hal::chip<>::enter_bootloader();             // then `STM32_Programmer_CLI -c port=usb1` or stm32flash
+/// auto const id = hal::chip<>::uid(); // a USB serial number
+/// // then `STM32_Programmer_CLI -c port=usb1` or stm32flash
+/// hal::chip<>::enter_bootloader();
 /// @endcode
 ///
 /// enter_bootloader() resets first, and startup.cpp jumps to system memory
@@ -30,7 +31,9 @@ namespace erworks::hal {
 /// Reads system memory where it is mapped. Host tests pass a buffer instead.
 struct mapped_rom {
   /// The byte at address a.
-  static auto at(std::uintptr_t a) -> void const * { return reinterpret_cast<void const *>(a); }
+  static auto at(std::uintptr_t a) -> void const * {
+    return reinterpret_cast<void const *>(a);
+  }
 };
 
 namespace detail {
@@ -39,6 +42,7 @@ namespace detail {
   struct chip_addresses {
     std::uintptr_t uid, flash_size, system_memory;
   };
+
   inline constexpr chip_addresses chip_at = [] {
     constexpr std::string_view f = mcu::config::mcu_family;
     if (f == "f1") {
@@ -58,24 +62,33 @@ namespace detail {
 /// @tparam Rom where system memory is read.
 template <typename Rom = mapped_rom>
 struct chip {
-  static_assert(sizeof(Rom) > 0 and detail::chip_at.uid != 0,
-                "hal: chip addresses not known for this family yet (F1, F2, F3, F4)");
+  static_assert(
+    sizeof(Rom) > 0 and detail::chip_at.uid != 0,
+    "hal: chip addresses not known for this family yet (F1, F2, F3, F4)");
+
   /// The 96-bit unique id, as stored (little-endian words).
   static auto uid() -> std::array<std::uint8_t, 12> {
     std::array<std::uint8_t, 12> id{};
     std::memcpy(id.data(), Rom::at(detail::chip_at.uid), id.size());
     return id;
   }
+
   /// Flash size in KB, from the flash size register.
   static auto flash_kb() -> std::uint32_t {
     std::uint16_t kb = 0;
     std::memcpy(&kb, Rom::at(detail::chip_at.flash_size), sizeof(kb));
     return kb;
   }
+
   /// Resets the chip.
-  [[noreturn]] static void reset() { system_reset(); }
+  [[noreturn]] static void reset() {
+    system_reset();
+  }
+
   /// Resets into ST's ROM bootloader.
-  [[noreturn]] static void enter_bootloader() { reset_into(detail::chip_at.system_memory); }
+  [[noreturn]] static void enter_bootloader() {
+    reset_into(detail::chip_at.system_memory);
+  }
 };
 
 /// @}

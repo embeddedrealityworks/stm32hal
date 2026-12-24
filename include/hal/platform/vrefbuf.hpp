@@ -4,8 +4,11 @@
 /// The voltage reference buffer (ip::vrefbuf_v1), a hal::voltage_reference:
 ///
 /// @code
-/// using vref = hal::vrefbuf<mcu::vrefbuf, {.scale = 1}>; // VRS 1: see the reference manual
-/// if (not vref::init()) { ... }                          // VREF+ never ready
+/// // VRS 1: see the reference manual
+/// using vref = hal::vrefbuf<mcu::vrefbuf, {.scale = 1}>;
+/// if (not vref::init()) {
+///   ... // VREF+ never ready
+/// }
 /// @endcode
 #include <hal/analog.hpp>
 #include <hal/platform/ip/vrefbuf_v1.hpp>
