@@ -61,7 +61,7 @@ if not meson.is_subproject()
   # The instances the part has: they pick the host tests and the probe's classes.
   # Not those that only the SVD has: it covers a line's siblings too.
   # L162 has an AES, but its SVD lacks the clock enable bit (AHBENR.AESEN).
-  svd_only = {
+  left_out = {
     'f103': ['ethernet_mac', 'otg_fs_global'],
     'f407': ['cryp', 'hash'],
     'l100': ['aes'],
@@ -69,6 +69,12 @@ if not meson.is_subproject()
     'l152': ['aes'],
     'l162': ['aes'],
   }.get(part['mcu_line'], [])
+  # Nor FDCAN without a kernel clock: HSE, or PCLK on the families listed.
+  sysclk = meson.get_external_property('stm32_sysclk_source', 'reset')
+  oscillator = sysclk == 'pll' ? meson.get_external_property('stm32_pll_source', 'hsi') : sysclk
+  if part['mcu_family'] not in ['c0', 'g0', 'g4', 'gb'] and oscillator != 'hse'
+    left_out += ['fdcan', 'fdcan1']
+  endif
   instances = []
   foreach n : run_command(
     find_program('python3'), files('scripts/instances.py'),
@@ -76,7 +82,7 @@ if not meson.is_subproject()
     part['stm32_mcu'],
     check: true,
   ).stdout().strip().split(',')
-    if n not in svd_only
+    if n not in left_out
       instances += n
     endif
   endforeach
@@ -106,7 +112,7 @@ host_tests = {
   'families': ['rcc', ['g4', 'h7', 'n6', 'wb', 'wl']],
   'i2c': ['i2c1', ['f1', 'f2', 'f4', 'l1']],
   'i2c_v2': ['i2c1', ['f0', 'f3']],
-  'i2s': ['spi2', ['f2', 'f4', 'f7']],
+  'i2s': [sysclk == 'pll' ? 'spi2' : '', ['f2', 'f4', 'f7']],
   'i3c': ['i3c1|i3c', ['h5', 'u3', 'n6']],
   'mdios': ['mdios', []],
   'comp': ['comp|comp1|syscfg_comp_opamp|syscfg_comp', []],

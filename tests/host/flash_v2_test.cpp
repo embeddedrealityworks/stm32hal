@@ -51,6 +51,18 @@ constexpr std::array parts{
   geometry{"u083", 256, 2048, false, 11, false},
   geometry{"l562", 512, 2048, true, 11, false},
   geometry{"u585", 2048, 8192, true, 11, false, 16},
+  geometry{"l431", 256, 2048, false, 11, false},
+  geometry{"l452", 512, 2048, false, 11, false},
+  geometry{"l4r5", 2048, 4096, true, 11, false},
+  geometry{"l4r9", 2048, 4096, true, 11, false},
+  geometry{"g0c1", 512, 2048, true, 13, true},
+  geometry{"wb15", 320, 2048, false, 11, false},
+  geometry{"wl55", 256, 2048, false, 11, false},
+  geometry{"wle5", 256, 2048, false, 11, false},
+  geometry{"c031", 32, 2048, false, 11, false},
+  geometry{"l552", 512, 2048, true, 11, false},
+  geometry{"u575", 2048, 8192, true, 11, false, 16},
+  geometry{"wba55", 1024, 8192, false, 11, false, 16},
 };
 constexpr auto part = [] {
   for (auto const &p : parts) {

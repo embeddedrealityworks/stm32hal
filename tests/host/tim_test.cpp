@@ -76,9 +76,9 @@ auto main() -> int {
 
   "bridge: CHxN on, dead time, outputs off until asked"_test = [&] {
     mock::reset();
-    using b = hal::bridge<t1, {.frequency = 10000 * Hz,
-                               .dead_time_ns =
-                                 500}>; // 10 kHz: fits 12 MHz reset clocks;
+    using b = hal::bridge<t1, {.frequency    = 4000 * Hz,
+                               .dead_time_ns = 500}>; // 1000 steps even at 4
+                                                      // MHz (MSI at reset)
     static_assert(hal::complementary_pwm<b>);
     b::init();
     expect(mock::regs[addr<t1, "ccer">()] == 0x1555U); // CC1E/NE..CC3E/NE, CC4E

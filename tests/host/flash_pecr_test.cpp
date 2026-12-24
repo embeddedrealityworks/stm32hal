@@ -32,8 +32,13 @@ struct ram {
 };
 
 constexpr auto fl = mcu::flash;
-using flash       = hal::flash<fl, 64, ram>;
-using pe          = hal::ip::flash_pecr<fl, 64, ram>;
+#if defined(HOST_FAMILY_L1)
+constexpr std::uint32_t page = 256;
+#else
+constexpr std::uint32_t page = 128;
+#endif
+using flash = hal::flash<fl, 64, ram>;
+using pe    = hal::ip::flash_pecr<fl, 64, ram>;
 static_assert(std::is_base_of_v<pe, flash>);
 static_assert(hal::flash_memory<flash>);
 
@@ -77,14 +82,15 @@ void fresh(std::uint32_t fault = 0) {
 } // namespace
 
 auto main() -> int {
-  "page: 128 bytes on L0"_test = [] {
-    expect(pe::page == 128U and flash::block_at(300).start == 256U);
+  "page: 128 bytes on L0, 256 on L1"_test = [] {
+    expect(pe::page == page and
+           flash::block_at(2 * page + 44).start == 2 * page);
   };
 
   "erase: both unlocks in order, ERASE|PROG, a write to the page start, locked"_test =
     [] {
       fresh();
-      expect(wait_for(flash::erase(130), 100 * ms).has_value());
+      expect(wait_for(flash::erase(page + 2), 100 * ms).has_value());
       expect(stores(addr<"pekeyr">()) ==
              std::vector<std::uint32_t>{pe::pekey1, pe::pekey2});
       expect(stores(addr<"prgkeyr">()) ==
@@ -92,9 +98,9 @@ auto main() -> int {
       expect(stores(addr<"pecr">()) ==
              std::vector<std::uint32_t>{pe::erase_bit | pe::prog, pe::pelock});
       std::uint32_t w = 1;
-      std::memcpy(&w, buf.data() + 128, 4);
-      expect(w == 0U);                     // the page's first word written
-      expect(buf[132] == std::byte{0xA5}); // the rest left to the hardware
+      std::memcpy(&w, buf.data() + page, 4);
+      expect(w == 0U);                          // the page's first word written
+      expect(buf[page + 4] == std::byte{0xA5}); // the rest left to the hardware
     };
 
   "program: words in order, PECR clear, locked"_test = [] {

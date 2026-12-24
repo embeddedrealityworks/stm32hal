@@ -5,11 +5,11 @@
 /// Internal page flash, PNB in CR: C0, G0, G4, L4, L5, U0, WB, WL with
 /// 64-bit programming, U3, U5 and WBA with 128-bit (quad words; 8 KB pages,
 /// 4 KB on U3). Pages
-/// of 2 KB (4 KB on WB and L4+); dual-bank parts (CR has BKER) split the flash
-/// in two equal banks. TrustZone parts use the non-secure NSCR/NSSR/NSKEYR.
-/// Polled, with time limits on hal::clock. The bit positions are the same on
-/// all of them (RM0440, RM0444, RM0351, RM0434); some SVDs leave STRT out, so
-/// CR is written whole.
+/// of 2 KB (4 KB on L4+ and WB, but 2 KB on WB1x); dual-bank parts (CR has
+/// BKER) split the flash in two equal banks. TrustZone parts use the non-secure
+/// NSCR/NSSR/NSKEYR. Polled, with time limits on hal::clock. The bit positions
+/// are the same on all of them (RM0440, RM0444, RM0351, RM0434); some SVDs
+/// leave STRT out, so CR is written whole.
 ///
 /// shortcut: dual-bank G0B/G0C number bank 2's pages on from bank 1 (PNB
 /// 256+, BKER set); L4/G4 restart PNB at 0. The default DBANK/DUALBANK
@@ -17,7 +17,10 @@
 /// single-bank needs Page = 4096 and no bank split.
 #include <hal/platform/ip/flash_v1.hpp> // mapped_flash, flash_detail
 
+#include <stm32/mcu.hpp>
+
 #include <array>
+#include <string_view>
 
 namespace erworks::hal::ip {
 /// @addtogroup flash_v2
@@ -36,20 +39,25 @@ struct flash_dwords {
   static constexpr std::uint32_t size = Kb * 1024U; ///< Bytes.
   static constexpr std::uint32_t program_size =
     quad ? 16 : 8; ///< Double or quad words.
-  /// Erase page bytes.
-  /// U5/WBA (NSCR) 8 KB; U3 (plain CR, quad words) 4 KB.
+  /// By line where the registers don't tell.
+  static constexpr std::string_view line = mcu::config::mcu_line;
+  /// L4P, L4Q, L4R, L4S.
+  static constexpr bool l4_plus = line.starts_with("l4") and line[2] >= 'p';
+  /// Erase page bytes: U5/WBA (NSCR) 8 KB; U3 (plain CR, quad words), L4+,
+  /// WB3x and WB5x 4 KB; the others 2 KB (WB1x and WL too).
   static constexpr std::uint32_t page =
     quad ? (std::string_view{cr} == "cr" ? 4096U : 8192U)
-    : detail::has_reg<"flash", "c2cr", G> or detail::has_reg<"flash", "cfgr", G>
+    : l4_plus or (line.starts_with("wb") and not line.starts_with("wb1"))
       ? 4096U
       : 2048U;
   /// Two banks of size / 2, each numbering its pages from 0 (L4, G4, L5,
   /// U5) or on from bank 1 (G0). L5 names it NSBKER.
-  /// shortcut: L5 assumes DBANK=1 (the default: 2 KB pages, two banks).
+  /// L41x to L46x have a single bank, whatever their SVD says; G0C1's SVD lacks
+  /// BKER. shortcut: L5 assumes DBANK=1 (the default: 2 KB pages, two banks).
   static constexpr bool dual_bank =
     (detail::has_field<"flash", cr, "bker", G> or
-     detail::has_field<"flash", cr, "nsbker", G>) and
-    Kb > 128;
+     detail::has_field<"flash", cr, "nsbker", G> or line == "g0c1") and
+    not(line.starts_with("l4") and line[2] <= '6') and Kb > 128;
   static constexpr bool g0_banks =
     dual_bank and detail::has_field<"flash", sr, "cfgbsy", G>;
 
