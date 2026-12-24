@@ -4,6 +4,8 @@
 #include <hal/platform/adc.hpp>
 #include <hal/platform/spi.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -97,6 +99,11 @@ auto first_store(std::uintptr_t a, auto ok) -> std::uint32_t {
   return 0xDEAD'BEEFU;
 }
 auto nonzero = [](std::uint32_t v) { return v != 0; };
+// The channel's interrupt: a flag it has enabled.
+auto channel_irq() -> bool {
+  return (mock::regs[at<p::tx, ctl<p::tx>()>()] & p::tx::done_irq) != 0 and
+         (mock::regs[at<p::tx, isr<p::tx>()>()] >> p::tx::shift & (tcif | teif)) != 0;
+}
 } // namespace
 
 // A template: on F3 (ADC v3, no scan) the body is never instantiated.
@@ -138,21 +145,22 @@ void scan_tests() {
 }
 
 auto main() -> int {
-  using spi_t = hal::spi<p::spi, hal::spi_config{}, p::tx>;
+  using spi_t = hal::spi_controller<p::spi, hal::spi_config{}, p::tx>;
+  constexpr spi_t bus{};
   auto const sr = mock::address(p::spi, "sr"_r);
 
   "SPI write: DMA to DR, TXDMAEN around it, no CPU writes"_test = [&] {
     mock::reset();
     finish_with<p::tx>(tcif);
     mock::regs[sr] = 0x2; // TXE; RXNE and BSY clear
-    std::array<std::uint8_t, 5> const tx{1, 2, 3, 4, 5};
-    expect(spi_t{}.write(tx, 2 * ms).has_value());
+    std::array<std::byte, 5> const tx{};
+    expect(run(bus.write(tx), channel_irq, [] { spi_t::on_dma_irq(); }).ok());
 
     auto const dr = mock::address(p::spi, "dr"_r);
     expect(first_store(at<p::tx, periph<p::tx>()>(), nonzero) == dr);
     expect(first_store(at<p::tx, count<p::tx>()>(), nonzero) == 5U);
-    // To the peripheral, memory increment, 8 bits, enabled.
-    auto const want = streams ? (1U << 10U | 1U << 6U | 1U) : (1U << 7U | 1U << 4U | 1U);
+    // To the peripheral, memory increment, 8 bits, its done interrupts, enabled.
+    auto const want = p::tx::done_irq | (streams ? (1U << 10U | 1U << 6U | 1U) : (1U << 7U | 1U << 4U | 1U));
     expect(first_store(at<p::tx, ctl<p::tx>()>(), nonzero) == want);
     auto const cr2 = mock::address(p::spi, "cr2"_r);
     expect(first_store(cr2, [](std::uint32_t v) { return (v & 2U) != 0; }) != 0xDEAD'BEEFU);
@@ -161,11 +169,24 @@ auto main() -> int {
     expect(first_store(dr, [](std::uint32_t) { return true; }) == 0xDEAD'BEEFU);
   };
 
-  "SPI read still polled"_test = [&] {
+  "SPI write past 65535 bytes: a second DMA transfer"_test = [&] {
     mock::reset();
-    mock::regs[sr] = 0x3; // TXE, RXNE
-    std::array<std::uint8_t, 1> rx{};
-    expect(spi_t{}.read(rx, 2 * ms).has_value());
+    finish_with<p::tx>(tcif);
+    mock::regs[sr] = 0x2;
+    static std::array<std::byte, 65'540> const tx{};
+    expect(run(bus.write(tx), channel_irq, [] { spi_t::on_dma_irq(); }).ok());
+    auto const count_at = at<p::tx, count<p::tx>()>();
+    expect(first_store(count_at, nonzero) == 65'535U and mock::regs[count_at] == 5U);
+  };
+
+  "SPI read: no DMA"_test = [&] {
+    mock::reset();
+    mock::regs[sr] = 0x2;
+    std::array<std::byte, 1> rx{};
+    outcome                  out;
+    start(bus.read(rx), out);
+    spi_t::on_rxne_irq();
+    expect(out.ok());
     expect(mock::regs[at<p::tx, ctl<p::tx>()>()] == 0U);
   };
 
@@ -173,9 +194,8 @@ auto main() -> int {
     mock::reset();
     finish_with<p::tx>(teif);
     mock::regs[sr] = 0x2;
-    std::array<std::uint8_t, 2> const tx{1, 2};
-    auto const r = spi_t{}.write(tx, 2 * ms);
-    expect(not r and r.error() == hal::Error::bus);
+    std::array<std::byte, 2> const tx{};
+    expect(run(bus.write(tx), channel_irq, [] { spi_t::on_dma_irq(); }).error == hal::Error::bus);
     expect(mock::regs[at<p::tx, ctl<p::tx>()>()] == 0U);
   };
 

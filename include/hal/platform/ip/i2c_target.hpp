@@ -20,10 +20,24 @@
 #include <stdx/ct_string.hpp>
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <type_traits>
+
+namespace erworks::hal {
+/// @ingroup i2c_target
+/// What an I2C target does with the controller's transfers, in the bus ISR:
+/// `received(bytes)` once a write ends (STOP or a repeated START);
+/// `requested()` gives each byte the controller reads.
+/// @tparam H the handler type.
+template <typename H>
+concept i2c_target_handler = requires(std::span<std::uint8_t const> rx) {
+  { H::received(rx) } -> std::same_as<void>;
+  { H::requested() } -> std::same_as<std::uint8_t>;
+};
+} // namespace erworks::hal
 
 namespace erworks::hal::ip {
 /// @addtogroup i2c_target

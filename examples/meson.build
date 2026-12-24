@@ -1,7 +1,6 @@
 # The examples use stm32 instance names and pins.
 # Target programs, also a check that the HAL builds with the cross toolchain.
 objcopy = find_program('objcopy')
-instances = part['instances'].split(',')
 
 # probe.cpp: per M24 class, the first instance the part has (cross/probe/*.ini
 # list them in stm32_peripherals) as PROBE_<CLASS>; a class it lacks is skipped.

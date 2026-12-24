@@ -16,7 +16,7 @@
 namespace {
 void run() {
   constexpr hal::pin<mcu::gpioa, 1> out{};
-  static_assert(hal::output_pin<decltype(out)>);
+  static_assert(hal::gpio_output_driver<decltype(out)>);
   out.output();
   out.toggle();
   using button = hal::pin_irq<hal::pin<mcu::gpioa, 0>{}, hal::Edge::rising>;

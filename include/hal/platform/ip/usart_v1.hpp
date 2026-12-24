@@ -6,13 +6,14 @@
 /// 16x oversampling; 7 or 8 data bits, parity, 1 or 2 stop bits, half-duplex
 /// (HDSEL: TX only, both ways, the receiver hears its own bytes) and RS-485
 /// (DEM: the DE pin, as its alternate function, high around each frame; the
-/// ISR layout only): polled write/read, and async_write on the TXE
-/// interrupt. BRR and the CR1/CR2 bits used are the same on both. A cib component: list it,
+/// ISR layout only). BRR and the CR1/CR2 bits used are the same on both.
+/// Writes run on the TXE and TC interrupts, received bytes and line errors go
+/// to hal::serial_received<port> from the RXNE one. A cib component: list it,
 /// and its irq in hal::interrupts.
+#include <hal/platform/detail/finish_on.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/interrupt.hpp>
 #include <hal/platform/rcc.hpp>
-#include <hal/platform/time.hpp>
 #include <hal/serial.hpp>
 
 #include <cib/cib.hpp>
@@ -23,6 +24,18 @@
 #include <cstdint>
 #include <string_view>
 #include <optional>
+#include <span>
+
+namespace erworks::hal {
+/// @ingroup usart_v1
+/// What a USART's line carries besides plain UART framing.
+/// shortcut: no LIN, IrDA or smartcard; add them when a board needs one.
+enum class serial_mode : std::uint8_t {
+  uart,        ///< Plain asynchronous.
+  rs485,       ///< DE pin driven around each transmission.
+  half_duplex, ///< TX pin only, both ways (1-Wire, some servos).
+};
+} // namespace erworks::hal
 
 namespace erworks::hal::ip {
 /// @addtogroup usart_v1
@@ -31,17 +44,17 @@ namespace erworks::hal::ip {
 /// @cond INTERNAL
 // The ISR step, out of the class: instantiated once the port type is complete.
 template <typename Port>
-void on_tx_irq_of() {
-  Port{}.on_tx_irq();
+void on_usart_irq_of() {
+  Port::on_irq();
 }
 /// @endcond
 
-/// USART v1 (SR or ISR layouts): a hal::serial_port with async_write on
-/// the TXE interrupt (a cib component: list it and its irq in hal::interrupts).
+/// USART v1 (SR or ISR layouts): a hal::serial_driver.
 /// @tparam G the instance.
-/// @tparam C baud rate.
-template <auto G, serial_config C>
-struct usart_v1 : serial_base<clock> {
+/// @tparam C baud rate, data bits, parity, stop bits.
+/// @tparam Mode plain, RS-485 or half-duplex.
+template <auto G, serial_config C, serial_mode Mode>
+struct usart_v1 : serial {
   static constexpr std::uint32_t baud = hz<C.baud>;                         ///< Bit rate.
   static constexpr std::uint32_t clk  = bus_hz<G>;                          ///< The APB clock.
   static constexpr bool          isr  = detail::has_reg<"usart", "isr", G>; ///< The ISR/TDR/RDR layout.
@@ -54,35 +67,33 @@ struct usart_v1 : serial_base<clock> {
   /// The rate BRR gives.
   static constexpr std::uint32_t actual = low_power ? static_cast<std::uint32_t>(256ULL * clk / brr) : clk / brr;
   /// Bits a frame carries between start and stop: data and parity.
-  static constexpr unsigned frame = C.data_bits + (C.parity != parity::none ? 1U : 0U);
+  static constexpr unsigned frame = C.data_bits + (C.parity != Parity::none ? 1U : 0U);
   // shortcut: bytes only (try_put/try_get), so no 9 data bits; add 16-bit
   // put/get when a 9-bit protocol (multiprocessor mode) needs it.
   static_assert(C.data_bits == 7 or C.data_bits == 8, "hal: usart_v1 does 7 or 8 data bits");
   static_assert(frame != 7 or detail::has_field<"usart", "cr1", "m1", G>,
                 "hal: 7 data bits without parity need a USART with M1 (7-bit frames)");
-  static_assert(C.stop == stop_bits::one or C.stop == stop_bits::two,
-                "hal: usart_v1 does 1 or 2 stop bits (0.5 and 1.5 are smartcard)");
-  static_assert(C.mode == serial_mode::uart or C.mode == serial_mode::half_duplex or
-                  C.mode == serial_mode::rs485,
-                "hal: LIN, IrDA and smartcard modes not implemented yet");
   // shortcut: hardware DE only; a USART without DEM (F1, F4) would need a
   // DE pin driven around write() by software.
-  static_assert(C.mode != serial_mode::rs485 or detail::has_field<"usart", "cr3", "dem", G>,
+  static_assert(Mode != serial_mode::rs485 or detail::has_field<"usart", "cr3", "dem", G>,
                 "hal: RS-485 needs a USART with driver enable (DEM: F0, F3, F7, L4...)");
   /// The received data bits.
   static constexpr std::uint32_t data_mask = (1U << C.data_bits) - 1U;
 
+  /// CR1's interrupt enables (RXFNEIE, TXFNFIE on FIFO USARTs), and the status flags at the same bits.
+  static constexpr std::uint32_t rxneie = 1U << 5U, tcie = 1U << 6U, txeie = 1U << 7U,
+                                 rxne = rxneie, tc = tcie, txe = txeie;
   /// CR1 without UE: word length (M/M0 bit 12, M1 bit 28), PCE, PS, DE
-  /// assertion and deassertion one bit time (16 sixteenths), TE, RE.
+  /// assertion and deassertion one bit time (16 sixteenths), RXNEIE, TE, RE.
   static constexpr std::uint32_t cr1 =
     (frame == 9 ? 1U << 12U : 0U) | (frame == 7 ? 1U << 28U : 0U) |
-    (C.parity != parity::none ? 1U << 10U : 0U) | (C.parity == parity::odd ? 1U << 9U : 0U) |
-    (C.mode == serial_mode::rs485 ? 16U << 21U | 16U << 16U : 0U) | 1U << 3U | 1U << 2U;
+    (C.parity != Parity::none ? 1U << 10U : 0U) | (C.parity == Parity::odd ? 1U << 9U : 0U) |
+    (Mode == serial_mode::rs485 ? 16U << 21U | 16U << 16U : 0U) | rxneie | 1U << 3U | 1U << 2U;
   /// CR2: STOP (13:12).
-  static constexpr std::uint32_t cr2 = (C.stop == stop_bits::two ? 2U : 0U) << 12U;
+  static constexpr std::uint32_t cr2 = (C.stop_bits == StopBits::two ? 2U : 0U) << 12U;
   /// CR3: HDSEL (3), DEM (14).
-  static constexpr std::uint32_t cr3 = (C.mode == serial_mode::half_duplex ? 1U << 3U : 0U) |
-                                       (C.mode == serial_mode::rs485 ? 1U << 14U : 0U);
+  static constexpr std::uint32_t cr3 = (Mode == serial_mode::half_duplex ? 1U << 3U : 0U) |
+                                       (Mode == serial_mode::rs485 ? 1U << 14U : 0U);
   static_assert(low_power ? brr >= 0x300 and brr <= 0xF'FFFF : brr >= 16 and brr <= 0xFFFF,
                 "hal: baud rate out of range for the bus clock");
   static_assert((actual > baud ? actual - baud : baud - actual) * 100 < baud * 2,
@@ -109,17 +120,42 @@ struct usart_v1 : serial_base<clock> {
     detail::set_reg<"usart", "cr1">(G, on);
   }
 
-  /// Turns the TXE interrupt on or off (for serial_base::async_write).
-  /// @param on true to enable.
-  static void tx_irq(bool on) {
-    // CR1 bit 7: TXEIE, or TXFNFIE on FIFO USARTs (C0, G0, H5, U5...).
-    auto const cr = detail::get_reg<"usart", "cr1">(G);
-    detail::set_reg<"usart", "cr1">(G, on ? cr | 1U << 7U : cr & ~(1U << 7U));
+  static constexpr auto name    = decltype(G)::name; ///< The instance name, e.g. "usart2".
+  static constexpr auto trigger = name + stdx::ct_string{"_tx"}; ///< The async trigger a write waits on.
+
+  /// The hal::serial_driver hook.
+  /// @param data the bytes.
+  [[nodiscard]] static auto write_impl(std::span<std::byte const> data) -> async::sender auto {
+    return detail::finish_on<trigger>([data] { begin(data); }, [] { tx_irqs(0); });
   }
 
-  static constexpr auto name       = decltype(G)::name; ///< The instance name, e.g. "usart2".
-  /// The async trigger async_write waits on.
-  static constexpr auto tx_trigger = name + stdx::ct_string{"_tx"};
+  /// Starts a write that on_irq() runs to the last stop bit.
+  static void begin(std::span<std::byte const> data) {
+    pending = data;
+    tx_irqs(data.empty() ? tcie : txeie);
+  }
+
+  /// RXNE or a line error: serial_received; TXE: the next byte; TC: the write is done.
+  static void on_irq() {
+    if (auto const got = try_get(); not got) {
+      cib::service<serial_received<usart_v1>>(result<std::span<std::byte const>>{std::unexpected(got.error())});
+    } else if (*got) {
+      auto const b = static_cast<std::byte>(**got);
+      cib::service<serial_received<usart_v1>>(result<std::span<std::byte const>>{std::span{&b, 1}});
+    }
+    auto const on = detail::get_reg<"usart", "cr1">(G);
+    if ((on & txeie) != 0) {
+      if (try_put(std::to_integer<std::uint8_t>(pending.front()))) {
+        pending = pending.subspan(1);
+        if (pending.empty()) {
+          tx_irqs(tcie); // the byte just put has cleared TC
+        }
+      }
+    } else if ((on & tcie) != 0 and flushed()) {
+      tx_irqs(0);
+      detail::finish<trigger>({});
+    }
+  }
 
   /// The interrupt's flow. Unlogged: a named flow logs start, steps and end on every run.
   struct irq_flow
@@ -132,13 +168,15 @@ struct usart_v1 : serial_base<clock> {
                              interrupt::no_field_t, interrupt::policies<>,
                              irq_flow>;
 
-  /// irq_flow's step: serial_base::on_tx_irq().
-  static constexpr auto on_irq = flow::action<stdx::ct_string{"hal_"} + tx_trigger>(
-    [] { on_tx_irq_of<usart_v1>(); });
+  /// irq_flow's step.
+  static constexpr auto irq_step = flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_step"}>(
+    [] { on_usart_irq_of<usart_v1>(); });
 
-  /// Its cib configuration: the flow and its step.
+  /// Its cib configuration: the flow, its step, and the service it calls.
   constexpr static auto config =
-    cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
+    cib::config(cib::exports<irq_flow, serial_received<usart_v1>>, cib::extend<irq_flow>(*irq_step));
+
+  // The polled primitives, for drivers that own the line (hal::onewire).
 
   /// Puts b in the transmit register if it is empty.
   /// @param b the byte.
@@ -185,7 +223,12 @@ struct usart_v1 : serial_base<clock> {
   }
 
 private:
-  static constexpr std::uint32_t rxne = 1U << 5U, tc = 1U << 6U, txe = 1U << 7U;
+  static inline std::span<std::byte const> pending{};
+
+  /// The write's interrupts: TXEIE, TCIE or none.
+  static void tx_irqs(std::uint32_t on) {
+    detail::set_reg<"usart", "cr1">(G, (detail::get_reg<"usart", "cr1">(G) & ~(txeie | tcie)) | on);
+  }
 
   /// SR or ISR: the flags used sit at the same bits.
   static auto status() -> std::uint32_t {

@@ -5,7 +5,7 @@
 /// port has (GPIO v2 MODER, or F1 CRL/CRH).
 /// @code
 /// constexpr hal::pin<mcu::gpioa, 5> led{};
-/// led.output();
+/// led.output({.initial = hal::Level::high});
 /// led.toggle();
 /// @endcode
 #include <hal/gpio.hpp>
@@ -20,12 +20,12 @@ namespace erworks::hal {
 /// @addtogroup gpio
 /// @{
 
-/// One GPIO pin: setup (each call turns the port clock on), level and
-/// toggle (from hal::pin_base). Satisfies hal::input_pin and hal::output_pin.
+/// One GPIO pin: setup (each call turns the port clock on), and read(),
+/// write() and toggle() from hal::gpio. Edges: hal::pin_irq (exti.hpp).
 /// @tparam Port the port instance (`mcu::gpioa`...).
 /// @tparam N the pin number, 0 to 15.
 template <auto Port, unsigned N>
-struct pin : pin_base {
+struct pin : gpio {
   static_assert(N < 16, "hal: GPIO pins are 0 to 15");
 
   /// @cond INTERNAL
@@ -42,11 +42,12 @@ struct pin : pin_base {
   /// @endcond
 
   /// A general-purpose output.
-  /// @param d push-pull or open drain.
+  /// @param c push-pull or open drain, and the level it starts at.
   /// @param s slew rate.
-  void output(Drive d = Drive::push_pull, Speed s = Speed::low) const {
+  void output(gpio_output_config c = {}, Speed s = Speed::low) const {
     enable_clock<Port>();
-    impl::output(d, s);
+    write_impl(c.initial);
+    impl::output(c.drive, s);
   }
 
   /// A general-purpose input.
@@ -91,23 +92,20 @@ struct pin : pin_base {
     impl::analog();
   }
 
-  /// Drives the pin, atomically through BSRR.
-  /// @param high the level.
-  void write(bool high) const {
-    detail::set_reg<"gpio", "bsrr">(Port, 1U << (high ? N : N + 16));
+  /// hal::gpio_output_driver: drives the pin, atomically through BSRR.
+  /// @param level the level.
+  void write_impl(Level level) const {
+    detail::set_reg<"gpio", "bsrr">(Port, 1U << (level == Level::high ? N : N + 16));
   }
 
-  /// output_pin: the level written, from ODR.
-  /// @return true for high.
-  [[nodiscard]] auto driven() const -> bool {
-    return ((detail::get_reg<"gpio", "odr">(Port) >> N) & 1U) != 0;
-  }
+  /// hal::gpio_output_driver: the level written, from ODR.
+  [[nodiscard]] auto driven_impl() const -> Level { return level(detail::get_reg<"gpio", "odr">(Port)); }
 
-  /// input_pin: the level on the pin, from IDR.
-  /// @return true for high.
-  [[nodiscard]] auto read() const -> bool {
-    return ((detail::get_reg<"gpio", "idr">(Port) >> N) & 1U) != 0;
-  }
+  /// hal::gpio_input_driver: the level on the pin, from IDR.
+  [[nodiscard]] auto read_impl() const -> Level { return level(detail::get_reg<"gpio", "idr">(Port)); }
+
+private:
+  static auto level(std::uint32_t port) -> Level { return ((port >> N) & 1U) != 0 ? Level::high : Level::low; }
 };
 
 /// @}

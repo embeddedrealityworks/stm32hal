@@ -6,8 +6,8 @@
 /// transfers:
 ///
 /// @code
-/// using spi2_t = hal::spi<mcu::spi2, {}, hal::dma<mcu::dma1, 5>>;     // F1
-/// using spi2_t = hal::spi<mcu::spi2, {}, hal::dma<mcu::dma1, 4, 0>>;  // F4
+/// using spi2_t = hal::spi_controller<mcu::spi2, {}, hal::dma<mcu::dma1, 5>>;     // F1
+/// using spi2_t = hal::spi_controller<mcu::spi2, {}, hal::dma<mcu::dma1, 4, 0>>;  // F4
 /// @endcode
 ///
 /// N is the channel (1 to 8; BDMA, GPDMA, MDMA from 0) or the stream (0 to

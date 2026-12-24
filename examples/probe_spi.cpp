@@ -4,14 +4,17 @@
 
 #include <hal/platform/spi.hpp>
 
+#include <async/start_detached.hpp>
+
 #include <array>
-#include <cstdint>
+#include <cstddef>
 
 void probe_spi() {
-  std::array<std::uint8_t, 2> tx{0x55, 0xAA};
-  std::array<std::uint8_t, 2> rx{};
-  using spi = hal::spi<mcu::PROBE_SPI>;
-  static_assert(hal::spi_bus<spi>);
+  std::array<std::byte, 2> tx{std::byte{0x55}, std::byte{0xAA}};
+  std::array<std::byte, 2> rx{};
+  using spi = hal::spi_controller<mcu::PROBE_SPI>;
+  static_assert(hal::spi_driver<spi>);
   init<spi>();
-  sink = spi{}.transfer(tx, rx, 1 * ms).has_value();
+  constexpr spi bus{};
+  static_cast<void>(bus.transfer(tx, rx) | async::start_detached());
 }

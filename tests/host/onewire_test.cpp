@@ -70,26 +70,26 @@ void play() {
   }
 }
 // Reading the data register clears RXNE (and the errors) as on the chip.
-template <typename P>
+template <typename P, auto G = mcu::HOST_INSTANCE>
 void reads_clear() {
   if constexpr (P::isr) {
-    mock::on_load[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart", "rdr">] = [](std::uint32_t &) {
+    mock::on_load[d::clk::reg_address<decltype(G), "usart", "rdr">] = [](std::uint32_t &) {
       reg<"isr">() &= ~(rxne | 0xFU);
     };
   } else {
-    mock::on_load[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart", "dr">] = [](std::uint32_t &) {
+    mock::on_load[d::clk::reg_address<decltype(G), "usart", "dr">] = [](std::uint32_t &) {
       reg<"sr">() &= ~(rxne | 0xFU);
     };
   }
 }
 // Each status read takes a millisecond, so deadlines pass.
-template <typename P>
+template <typename P, auto G = mcu::HOST_INSTANCE>
 void time_passes() {
   auto tick = [](std::uint32_t &) { d::ms_ticks = d::ms_ticks + 1; };
   if constexpr (P::isr) {
-    mock::on_load[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart", "isr">] = tick;
+    mock::on_load[d::clk::reg_address<decltype(G), "usart", "isr">] = tick;
   } else {
-    mock::on_load[d::clk::reg_address<decltype(mcu::HOST_INSTANCE), "usart", "sr">] = tick;
+    mock::on_load[d::clk::reg_address<decltype(G), "usart", "sr">] = tick;
   }
 }
 } // namespace

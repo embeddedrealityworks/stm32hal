@@ -18,19 +18,30 @@ part's `src/<family>/<part>/irq_vector.cpp` (svd2groov output), turned into
 NRZ, `Hz` from HCLK, default 2 MHz) for `hal::log::config` or cib's binary
 logger. Both are cib components listed next to `hal::system`.
 
-`hal::usart<G, C>` (`<hal/platform/usart.hpp>`) is a `hal::serial_base`
-(USART v1: SR/DR/BRR, or ISR/TDR/RDR on F0/F3), BRR from the bus clock at compile time: polled
-`write`/`read`, and `async_write` on the TXE interrupt when listed as a cib
-component with its `irq` in `hal::interrupts`. The application sets its pins
-and calls `init()`.
+The buses implement hal's sender interfaces and run on their interrupts. Each
+is a cib component: list it, and its interrupts in `hal::interrupts`; an
+operation whose interrupt is not listed never completes. The application sets
+the pins (`alternate()`, open drain for I2C, `alternate_input()` for MISO) and
+calls `init()`.
 
-`hal::i2c<G, C>` (`<hal/platform/i2c.hpp>`: I2C v1, SR1/SR2/CCR, F1/F2/F4;
-I2C v2, TIMINGR/ISR, F0/F3 at 100 or 400 kHz from HSI) and `hal::spi<G, C>`
-(`<hal/platform/spi.hpp>`: SPI with CR1.DFF, or with CR2.DS and a FIFO, F0/F3)
-are polled controllers with timeouts on `hal::clock`, so they need
-`hal::clock` running. I2C v1 also has `async_write` on its event and error
-interrupts when listed as a cib component with its `ev_irq` and `er_irq` in
-`hal::interrupts`.
+| Type | hal interface | Interrupts |
+|---|---|---|
+| `hal::usart<G, C, Mode>` (`<hal/platform/usart.hpp>`) | `serial_driver` | `irq` |
+| `hal::i2c_controller<G, C>` (`<hal/platform/i2c.hpp>`) | `i2c_driver` | `ev_irq`, `er_irq` (the same type on parts with one I2C vector: list it once) |
+| `hal::spi_controller<G, C, TxDma>` (`<hal/platform/spi.hpp>`) | `spi_driver` | `irq`, and `dma_irq` with a `TxDma` |
+
+```cpp
+using bus_t = hal::i2c_controller<mcu::i2c1, {.max_speed = 400 * kHz}>;
+constexpr bus_t bus{};
+std::array<std::byte, 2> rx{};                 // outlives the operation
+static_cast<void>(bus.read(0x48, rx) | async::then([] { /* use rx */ }) | async::start_detached());
+```
+
+Received UART bytes and line errors go to the `hal::serial_received<port_t>`
+service. `Mode` is `hal::serial_mode::uart`, `rs485` or `half_duplex`. I2C runs
+at the fastest standard speed (100 or 400 kHz) not above `max_speed`. There is
+no timeout in the drivers: compose one with `async::timeout_after`; a stopped
+operation resets or quiets the peripheral and leaves the buffers alone.
 
 `hal::adc<G, C>` (`<hal/platform/adc.hpp>`, ADC v1: F1, F2/F4; ADC v3: F3)
 is a `hal::adc_device`: `init()` sets the ADC clock (F1: RCC CFGR, 14 MHz at
@@ -44,8 +55,6 @@ Host tests of the drivers the configured part has (`tests/host/`, on stm32's
 mock registers) run with `meson test` in a cross build: ADC v1 with `adc1`
 (F1/F2/F4), ADC v3 with `adc2` (F3), DAC with `dac`, I2C v2 with `i2c1` and
 the SPI FIFO with `spi1` (F0/F3) in `stm32_peripherals`.
-The application sets the pins (`alternate()`, open drain for I2C,
-`alternate_input()` for MISO) and calls `init()`.
 
 ## Part and clocks
 
@@ -128,17 +137,18 @@ auto c = key::acquire(50 * ms);
 `hal::dma<G, N, Request>` is a channel (F1/F3, N 1 to 7) or a stream (F4, N 0
 to 7, Request its channel select), from the reference manual's request
 table. A driver takes it as its last parameter and uses it for bulk
-transfers, polled to the end:
+transfers:
 
 ```cpp
-using spi2_t = hal::spi<mcu::spi2, {}, hal::dma<mcu::dma1, 4, 0>>;        // F4 SPI2 TX
+using spi2_t = hal::spi_controller<mcu::spi2, {}, hal::dma<mcu::dma1, 4, 0>>;        // F4 SPI2 TX
 using adc1_t = hal::adc<mcu::adc1, {}, hal::dma<mcu::dma1, 1>>;           // F1 ADC1
 std::array<std::uint8_t, 2> const ch{0, 17};
 std::array<std::uint16_t, 2>      codes{};
 auto r = adc1_t::scan(ch, codes, 2 * ms);  // then adc1_t{}.to_millivolts(codes[i])
 ```
 
-`hal::spi` sends writes without a read by DMA (reads stay polled);
+`hal::spi_controller` sends writes without a read by DMA and finishes on the
+channel's interrupt (`dma_irq`); reads go byte by byte.
 `hal::adc` v1 scans up to 16 channels. Add `dma` to `stm32_peripherals`.
 
 ## Audio
@@ -184,8 +194,11 @@ Host test: `tim` with `tim1` and `tim3` in `stm32_peripherals`.
 
 ## Pin interrupts
 
-`hal::pin_irq<Pin, Edge>` (`<hal/platform/exti.hpp>`) is a pin's EXTI line,
-polled: `enable()`, `disable()`, `wait(timeout)` (0 ms only looks). One pin
+`hal::pin_irq<Pin, Edge>` (`<hal/platform/exti.hpp>`) is a pin's EXTI line:
+`enable()`, `disable()`, and `wait(timeout)` to poll it (0 ms only looks). As
+a cib component with its `irq` in `hal::interrupts` it calls
+`hal::gpio_changed<press::pin_t>` on each edge instead; one such component per
+vector (F4's lines 10 to 15 share one). One pin
 per line number (PA13 and PC13 share line 13). Add `exti` and `afio` (F1)
 or `syscfg` to `stm32_peripherals`; the stm32 subproject names the EXTICR
 block `mcu::exticr`.

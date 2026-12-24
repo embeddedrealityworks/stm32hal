@@ -55,6 +55,15 @@ endif
 if not meson.is_subproject()
   test('ioc2cross', find_program('python3'), args: files('tests/ioc2cross_test.py'))
   test('irq_numbers', find_program('python3'), args: files('tests/irq_numbers_test.py'))
+  test('instances', find_program('python3'), args: files('tests/instances_test.py'))
+
+  # The instances the part has enabled: they pick the host tests and the probe's classes.
+  instances = run_command(
+    find_program('python3'), files('scripts/instances.py'),
+    meson.project_source_root() / 'subprojects/stm32' / stm32_sub.get_variable('family_header'),
+    part['stm32_mcu'], part['peripherals'],
+    check: true,
+  ).stdout().strip().split(',')
 endif
 
 if not meson.is_subproject() and meson.is_cross_build()
@@ -79,6 +88,7 @@ host_tests = {
   'dma': ['dma1', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'l1']], # fixed requests or CHSEL
   'dma_families': ['dma1|gpdma1', ['g4', 'h5', 'h7', 'l4', 'u5']],
   'families': ['rcc', ['g4', 'h7', 'n6', 'wb', 'wl']],
+  'i2c': ['i2c1', ['f1', 'f2', 'f4', 'l1']],
   'i2c_v2': ['i2c1', ['f0', 'f3']],
   'i2s': ['spi2', ['f2', 'f4', 'f7']],
   'i3c': ['i3c1|i3c', ['h5', 'u3', 'n6']],
@@ -116,6 +126,7 @@ host_tests = {
   'cec': ['cec|hdmi_cec', []],
   'ucpd': ['ucpd1|ucpd', []],
   'sai': ['sai1|sai', ['f7', 'g4', 'h5', 'h7', 'l4', 'l5', 'u3', 'u5', 'wb', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
+  'spi': ['spi1', ['f1', 'f2', 'f4', 'l1']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
   'spi_v2': ['spi1', ['h5', 'h7', 'n6', 'u3', 'u5']],
   'tsc': ['tsc', []],
@@ -152,18 +163,18 @@ if not meson.is_subproject() and add_languages('cpp', native: true, required: fa
   ut_dep = subproject('ut').get_variable('boostut_dep')
   # Optional blocks a test checks too when the part has them enabled.
   host_has = []
-  if 'icache' in part['instances'].split(',')
+  if 'icache' in instances
     host_has += '-DHOST_HAS_ICACHE'
   endif
   foreach n : ['dcache1', 'dcache']
-    if n in part['instances'].split(',') and '-DHOST_HAS_DCACHE' not in host_has
+    if n in instances and '-DHOST_HAS_DCACHE' not in host_has
       host_has += ['-DHOST_HAS_DCACHE', '-DHOST_DCACHE=' + n]
     endif
   endforeach
   foreach name, which : host_tests
     inst = ''
     foreach alt : which[0].split('|')
-      if inst == '' and alt in part['instances'].split(',')
+      if inst == '' and alt in instances
         inst = alt
       endif
     endforeach

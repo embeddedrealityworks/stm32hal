@@ -5,7 +5,8 @@
 /// 0xF0 at 9600 baud, which a presence pulse changes; each bit is one byte at
 /// 115200 baud, 0xFF for a 1 and 0x00 for a 0, and a device answering 0
 /// pulls the 0xFF low. The TX pin alone: alternate function, open-drain,
-/// with a 4.7 kOhm pull-up to VDD.
+/// with a 4.7 kOhm pull-up to VDD. Polled: leave the USART's irq out of
+/// hal::interrupts.
 ///
 /// @code
 /// using ow = hal::onewire<mcu::usart1>;
@@ -13,6 +14,7 @@
 /// using probe = hal::device::ds18b20<ow, hal::clock>;
 /// @endcode
 #include <hal/onewire.hpp>
+#include <hal/platform/time.hpp>
 #include <hal/platform/usart.hpp>
 
 #include <cstdint>
@@ -26,7 +28,7 @@ namespace erworks::hal {
 template <auto G>
 struct onewire : onewire_base {
   /// The USART, half-duplex at the bit rate.
-  using port = usart<G, {.baud = 115'200 * mp_units::si::hertz, .mode = serial_mode::half_duplex}>;
+  using port = usart<G, {.baud = 115'200 * mp_units::si::hertz}, serial_mode::half_duplex>;
   /// BRR values for the bits and the reset.
   static constexpr std::uint32_t fast = port::brr,
                                  slow = port::low_power ? static_cast<std::uint32_t>((256ULL * port::clk + 4'800U) / 9'600U)

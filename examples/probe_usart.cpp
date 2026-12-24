@@ -4,13 +4,12 @@
 
 #include <hal/platform/usart.hpp>
 
-#include <array>
-#include <cstdint>
+#include <async/start_detached.hpp>
 
 void probe_usart() {
   using usart = hal::usart<mcu::PROBE_USART>;
-  static_assert(hal::serial_port<usart>);
+  static_assert(hal::serial_driver<usart>);
   init<usart>();
-  sink = usart{}.try_put(0x55);
-  sink = usart{}.try_get().has_value();
+  constexpr usart port{};
+  static_cast<void>(port.write("hi") | async::start_detached());
 }

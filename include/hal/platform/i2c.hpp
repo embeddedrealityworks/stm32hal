@@ -2,8 +2,13 @@
 
 /// @defgroup i2c I2C
 /// stm32 implementation of <hal/i2c.hpp>, picked by the registers the
-/// instance has. The application sets the pins (alternate(), open drain) and
-/// calls init() in its RuntimeInit step.
+/// instance has. The application sets the pins (alternate(), open drain),
+/// calls init() in its RuntimeInit step, and lists the bus as a cib component
+/// with its ev_irq and er_irq in hal::interrupts.
+/// @code
+/// constexpr hal::i2c_controller<mcu::i2c1, {.max_speed = 400 * kHz}> bus{};
+/// auto id = bus.read_register(0x68, std::byte{0x75}) | async::then([](std::byte b) { ... });
+/// @endcode
 #include <hal/i2c.hpp>
 #include <hal/platform/ip/i2c_v1.hpp>
 #include <hal/platform/ip/i2c_v2.hpp>
@@ -29,9 +34,9 @@ namespace detail {
 
 /// An I2C controller: ip::i2c_v1 (F1/F2/F4) or ip::i2c_v2 (F0/F3...).
 /// @tparam G the instance (`mcu::i2c1`...).
-/// @tparam C bus speed.
+/// @tparam C the fastest bus speed allowed.
 template <auto G, i2c_config C = i2c_config{}>
-struct i2c : decltype(detail::select_i2c<G, C>()) {};
+struct i2c_controller : decltype(detail::select_i2c<G, C>()) {};
 
 namespace detail {
   template <auto G, std::uint8_t Address, typename Handler, std::size_t N>

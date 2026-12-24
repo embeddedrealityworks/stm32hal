@@ -6,6 +6,7 @@
 /// pull-up or pull-down for a pulled input.
 #include <hal/gpio.hpp>
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/gpio_speed.hpp>
 
 #include <stm32/common/fieldtypes.hpp>
 

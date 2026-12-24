@@ -2,19 +2,18 @@
 
 /// @defgroup i2c_v2 i2c_v2
 /// @ingroup ip
-/// I2C with TIMINGR/ISR/CR2.NBYTES (F0, F3, F7, L4, G4...), polled
-/// controller, timeouts on hal::clock. The hardware runs the bytes: CR2 holds
-/// the address, count and direction, START begins, AUTOEND sends the STOP.
-/// A write then read is a write without AUTOEND, then a repeated START.
-/// async_write runs on the event and error interrupts: TXIS feeds TXDR,
-/// STOPF ends it (after a NACK too, which AUTOEND follows with the STOP). A
-/// cib component: list it, and its ev_irq and er_irq in hal::interrupts
-/// (the same IRQ on parts with one I2C interrupt).
+/// I2C with TIMINGR/ISR/CR2.NBYTES (F0, F3, F7, L4, G4...). The hardware runs
+/// the bytes: CR2 holds the address, count and direction, START begins,
+/// AUTOEND sends the STOP. A write then read is a write without AUTOEND, then
+/// a repeated START at TC. The event interrupt feeds TXDR and empties RXDR;
+/// STOPF ends the transfer (after a NACK too, which the hardware follows with
+/// the STOP). A cib component: list it, and its ev_irq and er_irq in
+/// hal::interrupts (the same IRQ on parts with one I2C interrupt).
 #include <hal/i2c.hpp>
+#include <hal/platform/detail/finish_on.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/interrupt.hpp>
 #include <hal/platform/rcc.hpp>
-#include <hal/platform/time.hpp>
 
 #include <cib/cib.hpp>
 #include <flow/flow.hpp>
@@ -93,17 +92,16 @@ void on_v2_er_irq_of() {
 }
 /// @endcond
 
-/// I2C v2 (F0, F3, F7, L4, G4...): polled hal::i2c_bus; the hardware runs
+/// I2C v2 (F0, F3, F7, L4, G4...): a hal::i2c_driver; the hardware runs
 /// the bytes. TIMINGR from the reset kernel clock (i2c_v2_kernel_hz).
 /// @tparam G the instance.
-/// @tparam C bus speed: 100 or 400 kHz.
+/// @tparam C bus speed: 400 kHz if max_speed allows it, else 100 kHz.
 template <auto G, i2c_config C>
-struct i2c_v2 : i2c_base {
+struct i2c_v2 : i2c {
   /// SCL target, Hz.
-  static constexpr std::uint32_t speed = hz<C.speed>;
+  static constexpr std::uint32_t speed = hz<C.max_speed> >= 400'000 ? 400'000 : 100'000;
 
-  static_assert(speed == 100'000 or speed == 400'000,
-                "hal: I2C v2 runs at 100 or 400 kHz");
+  static_assert(hz<C.max_speed> >= 100'000, "hal: I2C v2 runs at 100 or 400 kHz");
   /// TIMINGR for the kernel clock: PRESC, SCLDEL, SDADEL, SCLH, SCLL.
   static constexpr std::uint32_t timingr = i2c_v2_timing(i2c_v2_kernel_hz<G>, speed);
   static_assert(timingr != 0, "hal: no I2C v2 timing for this kernel clock (too slow for the speed?)");
@@ -125,95 +123,64 @@ struct i2c_v2 : i2c_base {
     detail::set_reg<"i2c", "cr1">(G, 1); // PE
   }
 
-  /// hal::i2c_bus: writes tx, then reads rx after a repeated start; up to 255
-  /// bytes each way.
+  static constexpr auto name    = decltype(G)::name; ///< The instance name, e.g. "i2c1".
+  static constexpr auto trigger = name + stdx::ct_string{"_done"}; ///< The async trigger a transfer waits on.
+
+  /// The hal::i2c_driver hook; up to 255 bytes each way, more is Error::bus.
   /// @param addr 7-bit device address.
   /// @param tx bytes written first.
-  /// @param rx bytes read after.
-  /// @param timeout for the whole transfer.
-  /// @return nothing, or Error::nack, Error::bus, Error::arbitration, Error::timeout.
-  static auto transfer(std::uint8_t addr, std::span<std::uint8_t const> tx,
-                       std::span<std::uint8_t> rx, milliseconds timeout)
-    -> result<> {
-    if (tx.size() > 255 or rx.size() > 255) {
-      return std::unexpected(Error::bus);
-    }
-    auto const expired = clock{}.deadline(timeout);
-    while (detail::get<"i2c", "isr", "busy">(G) != 0) {
-      if (expired()) {
-        return std::unexpected(Error::bus); // held low by a device
-      }
-    }
-    auto r = result<>{};
-    if (not tx.empty() or rx.empty()) {
-      start(addr, tx.size(), false, rx.empty());
-      for (std::size_t i = 0; r and i < tx.size(); ++i) {
-        r = wait(txis, expired);
-        if (r) {
-          detail::set_reg<"i2c", "txdr">(G, tx[i]);
-        }
-      }
-      if (r) {
-        r = wait(rx.empty() ? stopf : tc, expired);
-      }
-    }
-    if (r and not rx.empty()) {
-      start(addr, rx.size(), true, true);
-      for (std::size_t i = 0; r and i < rx.size(); ++i) {
-        r = wait(rxne, expired);
-        if (r) {
-          rx[i] = static_cast<std::uint8_t>(detail::get_reg<"i2c", "rxdr">(G));
-        }
-      }
-      if (r) {
-        r = wait(stopf, expired);
-      }
-    }
-    if (r) {
-      detail::set<"i2c", "icr">(G, detail::value<"stopcf">{1});
-    } else if (r.error() == Error::timeout) {
-      reset(); // a transfer stuck mid-way: PE off clears the state machine
-    }
-    return r;
+  /// @param rx bytes read after a repeated start; both empty only probes.
+  /// shortcut: no timeout, a device holding SCL low stalls it; compose with
+  /// async::timeout_after where that matters (a stop resets the bus).
+  [[nodiscard]] static auto transfer_impl(std::uint8_t addr, std::span<std::byte const> tx,
+                                          std::span<std::byte> rx) -> async::sender auto {
+    return detail::finish_on<trigger>([=] { begin(addr, tx, rx); }, [] { reset(); });
   }
 
-  static constexpr auto name       = decltype(G)::name; ///< The instance name, e.g. "i2c1".
-  /// The async trigger async_write waits on.
-  static constexpr auto tx_trigger = name + stdx::ct_string{"_tx"};
-
-  /// Starts an interrupt-driven write (for i2c_base::async_write): up to 255
-  /// bytes, AUTOEND.
-  /// @param addr 7-bit device address.
-  /// @param tx the bytes; must outlive the write.
-  static void begin_write(std::uint8_t addr, std::span<std::uint8_t const> tx) {
-    if (tx.size() > 255 or detail::get<"i2c", "isr", "busy">(G) != 0) {
-      i2c_v2{}.complete_write(std::unexpected(Error::bus));
+  /// Starts a transfer that the interrupts below run to the STOP.
+  static void begin(std::uint8_t addr, std::span<std::byte const> tx, std::span<std::byte> rx) {
+    if (tx.size() > 255 or rx.size() > 255 or detail::get<"i2c", "isr", "busy">(G) != 0) {
+      detail::finish<trigger>(std::unexpected(Error::bus));
       return;
     }
-    async_tx     = tx;
-    async_result = {};
+    address    = addr;
+    pending_tx = tx;
+    pending_rx = rx;
+    outcome    = {};
     detail::set_reg<"i2c", "cr1">(G, 1U | irq_bits); // PE, the interrupts
-    start(addr, tx.size(), false, true);
+    if (tx.empty() and not rx.empty()) {
+      start(rx.size(), true, true);
+    } else {
+      start(tx.size(), false, rx.empty());
+    }
   }
 
-  /// TXIS: the next byte; NACKF: remember it, the STOP follows; STOPF: done.
+  /// RXNE, TXIS: a byte; TC: the write is out, now read; NACKF: remember it,
+  /// the STOP follows; STOPF: done.
   static void on_ev_irq() {
     auto const isr = detail::get_reg<"i2c", "isr">(G);
     if ((isr & nackf) != 0) {
       detail::set<"i2c", "icr">(G, detail::value<"nackcf">{1});
-      async_result = std::unexpected(Error::nack);
+      outcome = std::unexpected(Error::nack);
     }
-    if ((isr & txis) != 0 and not async_tx.empty()) {
-      detail::set_reg<"i2c", "txdr">(G, async_tx.front());
-      async_tx = async_tx.subspan(1);
+    if ((isr & rxne) != 0 and not pending_rx.empty()) {
+      pending_rx.front() = static_cast<std::byte>(detail::get_reg<"i2c", "rxdr">(G));
+      pending_rx         = pending_rx.subspan(1);
+    }
+    if ((isr & txis) != 0 and not pending_tx.empty()) {
+      detail::set_reg<"i2c", "txdr">(G, std::to_integer<std::uint32_t>(pending_tx.front()));
+      pending_tx = pending_tx.subspan(1);
+    }
+    if ((isr & tc) != 0) {
+      start(pending_rx.size(), true, true);
     }
     if ((isr & stopf) != 0) {
       detail::set<"i2c", "icr">(G, detail::value<"stopcf">{1});
-      finish(async_result);
+      finish(outcome);
     }
   }
 
-  /// A bus error or lost arbitration: the write ends there; PE off clears
+  /// A bus error or lost arbitration: the transfer ends there; PE off clears
   /// the state machine.
   static void on_er_irq() {
     auto const isr = detail::get_reg<"i2c", "isr">(G);
@@ -263,19 +230,21 @@ struct i2c_v2 : i2c_base {
                                              cib::extend<er_flow>(*on_er));
 
 private:
-  /// CR1: TXIE, NACKIE, STOPIE, ERRIE.
-  static constexpr std::uint32_t irq_bits = 1U << 1U | 1U << 4U | 1U << 5U | 1U << 7U;
-  static inline std::span<std::uint8_t const> async_tx{};
-  static inline result<>                      async_result{};
+  /// CR1: TXIE, RXIE, NACKIE, STOPIE, TCIE, ERRIE.
+  static constexpr std::uint32_t irq_bits = 1U << 1U | 1U << 2U | 1U << 4U | 1U << 5U | 1U << 6U | 1U << 7U;
+  static inline std::uint8_t               address{};
+  static inline std::span<std::byte const> pending_tx{};
+  static inline std::span<std::byte>       pending_rx{};
+  static inline result<>                   outcome{};
 
   static void finish(result<> r) {
     detail::set_reg<"i2c", "cr1">(G, 1U); // interrupts off, PE on
-    i2c_v2{}.complete_write(r);
+    detail::finish<trigger>(r);
   }
 
-  static void start(std::uint8_t addr, std::size_t n, bool read, bool autoend) {
+  static void start(std::size_t n, bool read, bool autoend) {
     detail::set_reg<"i2c", "cr2">(
-      G, (std::uint32_t{addr} << 1U) | (read ? 1U << 10U : 0U) |
+      G, (std::uint32_t{address} << 1U) | (read ? 1U << 10U : 0U) |
            (1U << 13U) | (static_cast<std::uint32_t>(n) << 16U) |
            (autoend ? 1U << 25U : 0U)); // SADD, RD_WRN, START, NBYTES, AUTOEND
   }
@@ -283,32 +252,6 @@ private:
   static void reset() {
     detail::set_reg<"i2c", "cr1">(G, 0);
     detail::set_reg<"i2c", "cr1">(G, 1); // PE
-  }
-
-  /// Waits for an ISR flag. A NACK ends the transfer with a STOP the
-  /// hardware sends; a bus error or lost arbitration ends it at once.
-  static auto wait(std::uint32_t flag, auto const &expired) -> result<> {
-    while (true) {
-      auto const isr = detail::get_reg<"i2c", "isr">(G);
-      if ((isr & (berr | arlo)) != 0) {
-        detail::set<"i2c", "icr">(G, detail::value<"berrcf">{1},
-                                  detail::value<"arlocf">{1});
-        return std::unexpected((isr & arlo) != 0 ? Error::arbitration
-                                                 : Error::bus);
-      }
-      if ((isr & nackf) != 0) {
-        while (detail::get<"i2c", "isr", "stopf">(G) == 0 and not expired()) {}
-        detail::set<"i2c", "icr">(G, detail::value<"nackcf">{1},
-                                  detail::value<"stopcf">{1});
-        return std::unexpected(Error::nack);
-      }
-      if ((isr & flag) != 0) {
-        return {};
-      }
-      if (expired()) {
-        return std::unexpected(Error::timeout);
-      }
-    }
   }
 };
 

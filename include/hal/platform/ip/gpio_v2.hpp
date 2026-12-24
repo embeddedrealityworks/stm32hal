@@ -5,6 +5,7 @@
 /// MODER/OTYPER/OSPEEDR/PUPDR/AFR ports (F2, F4 and later families).
 #include <hal/gpio.hpp>
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/gpio_speed.hpp>
 
 #include <stm32/common/fieldtypes.hpp>
 

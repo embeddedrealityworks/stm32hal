@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace erworks::hal {
@@ -91,12 +92,16 @@ struct dma_v1 {
   /// @param periph the peripheral register's bus address (detail::reg_address).
   /// @param mem the buffer; it must outlive the transfer.
   /// @param n items, 1 to 65535.
+  /// @param extra more CCR bits (done_irq).
   template <unsigned Size>
   static void start(DmaDir dir, std::uint32_t periph, void const *mem,
-                    std::uint16_t n) {
+                    std::uint16_t n, std::uint32_t extra = 0) {
     program(periph, mem, n);
-    detail::set_reg<"dma", ccr>(G, start_bits<Size>(dir));
+    detail::set_reg<"dma", ccr>(G, start_bits<Size>(dir) | extra);
   }
+
+  /// start()'s extra bits for an interrupt when finished() has a result: TCIE, TEIE.
+  static constexpr std::uint32_t done_irq = 1U << 1U | 1U << 3U;
 
   /// Starts moving n items round and round between periph and mem until
   /// stop(), raising the channel's interrupt at the half (HTIF) and the end
@@ -139,6 +144,20 @@ struct dma_v1 {
     detail::exact_irq<stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_channel"} + detail::num<N>,
                       stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_ch"} + detail::num<N>>();
 
+  /// How the transfer ended, and the channel is off; nullopt while it runs.
+  /// @return nothing, or Error::bus on a transfer error (TEIF).
+  static auto finished() -> std::optional<result<>> {
+    auto const isr = detail::get_reg<"dma", "isr">(G) >> shift;
+    if ((isr & 8U) != 0) { // TEIF: a bus error, the channel stopped
+      return stop(Error::bus);
+    }
+    if ((isr & 2U) != 0) { // TCIF
+      stop();
+      return result<>{};
+    }
+    return std::nullopt;
+  }
+
   /// Until the last item has moved; then the channel is off.
   /// @param timeout for the rest of the transfer.
   /// @return nothing, Error::bus on a transfer error (TEIF), Error::timeout
@@ -146,13 +165,8 @@ struct dma_v1 {
   static auto wait(milliseconds timeout) -> result<> {
     auto const expired = clock{}.deadline(timeout);
     while (true) {
-      auto const isr = detail::get_reg<"dma", "isr">(G) >> shift;
-      if ((isr & 8U) != 0) { // TEIF: a bus error, the channel stopped
-        return stop(Error::bus);
-      }
-      if ((isr & 2U) != 0) { // TCIF
-        stop();
-        return {};
+      if (auto const r = finished()) {
+        return *r;
       }
       if (expired()) {
         return stop(Error::timeout);

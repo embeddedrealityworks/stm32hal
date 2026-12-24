@@ -3,6 +3,7 @@
 #include <hal/platform/exti.hpp>
 
 #include <boost/ut.hpp>
+#include <cib/cib.hpp>
 
 #include <cstdint>
 
@@ -39,18 +40,39 @@ auto cr() -> std::uintptr_t {
   }
 }
 // Where a falling edge is recorded: PR, or FPR1 where rising and falling are split.
+template <auto Exti = mcu::exti>
 auto falling_pending() -> std::uintptr_t {
   if constexpr (hal::detail::split_pending) {
-    return hal::detail::reg_address<"exti", "fpr1">(mcu::exti);
+    return hal::detail::reg_address<"exti", "fpr1">(Exti);
   } else {
     return exti<"pr">();
   }
 }
+// Write 1 to clear, for pending at the falling register; nothing rising.
+template <auto Exti = mcu::exti>
+void play(std::uint32_t &pending) {
+  mock::on_store[falling_pending()] = [&pending](std::uint32_t &v) { v = pending &= ~v; };
+  mock::on_load[falling_pending()]  = [&pending](std::uint32_t &v) { v = pending; };
+  if constexpr (hal::detail::split_pending) {
+    mock::on_store[hal::detail::reg_address<"exti", "rpr1">(Exti)] = [](std::uint32_t &v) { v = 0; };
+  }
+}
+
+using press = hal::pin_irq<button, hal::Edge::falling>;
+static_assert(hal::pin_interrupt<press>);
+
+int edges = 0;
+struct app {
+  constexpr static auto config = cib::config(cib::extend<hal::gpio_changed<press::pin_t>>([] { ++edges; }));
+};
+struct project {
+  constexpr static auto config = cib::components<press, app>;
+};
+// The vector of line 13, by any of its names.
+static_assert(press::number == hal::irq_num_t{16U + hal::detail::exti_vector(13)->number});
 } // namespace
 
 auto main() -> int {
-  using press = hal::pin_irq<button, hal::Edge::falling>;
-  static_assert(hal::pin_interrupt<press>);
 
   "enable: port C on line 13, falling edge, unmasked"_test = [] {
     mock::reset();
@@ -74,13 +96,8 @@ auto main() -> int {
 
   "wait: nothing pending is a timeout; a pending edge is taken and cleared"_test = [] {
     mock::reset();
-    // PR is write 1 to clear; the mock keeps what was written.
     std::uint32_t pending = 0;
-    mock::on_store[falling_pending()] = [&pending](std::uint32_t &v) { v = pending &= ~v; };
-    mock::on_load[falling_pending()]  = [&pending](std::uint32_t &v) { v = pending; };
-    if constexpr (hal::detail::split_pending) { // RPR1 too is write 1 to clear: nothing rising here
-      mock::on_store[hal::detail::reg_address<"exti", "rpr1">(mcu::exti)] = [](std::uint32_t &v) { v = 0; };
-    }
+    play(pending);
     press::enable();
     expect(not press::wait(0 * ms).has_value());
     pending                          = 1U << 13U;
@@ -92,6 +109,16 @@ auto main() -> int {
       cleared = cleared or (e.store and e.address == falling_pending());
     }
     expect(cleared and pending == 0U);
+  };
+
+  "as a component: an edge calls gpio_changed once"_test = [] {
+    cib::nexus<project>{}.init();
+    mock::reset();
+    std::uint32_t pending = 1U << 13U | 1U << 10U; // and another line of the vector
+    play(pending);
+    press::on_irq();
+    press::on_irq();
+    expect(edges == 1 and pending == 1U << 10U);
   };
 
   "disable masks the line"_test = [] {

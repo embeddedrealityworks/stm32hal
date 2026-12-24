@@ -57,6 +57,14 @@ namespace detail {
     return out;
   }();
 
+  /// A name without its trailing digits: lpuart1 -> lpuart.
+  template <stdx::ct_string Name>
+  constexpr auto stem_name = [] {
+    constexpr std::string_view s{Name};
+    constexpr auto             v = s.substr(0, s.find_last_not_of("0123456789") + 1);
+    return stdx::ct_string<v.size() + 1>{v.data(), v.size()};
+  }();
+
   /// The enable bit's candidate names, tried in order K = 0 to 3: <name>en;
   /// a family's spelling (F1: GPIO ports iop<x>en, the single CAN canen; F3:
   /// ADC pairs adc12en/adc34en, usb_fs usben, quadspi qspien, octospi1 ospi1en, otg_hs otghsen, H7's otg1_hs usb1otghsen,
@@ -76,7 +84,7 @@ namespace detail {
     constexpr auto             en   = Name + stdx::ct_string{"en"};
     constexpr bool             gpio = n.starts_with("gpio") and n.size() == 5;
     if constexpr (K == 3) {
-      return clk::stem_name<Name> + stdx::ct_string{"en"};
+      return stem_name<Name> + stdx::ct_string{"en"};
     } else if constexpr (K == 1 and gpio) {
       char const s[] = {'i', 'o', 'p', n[4], 'e', 'n', 0};
       return stdx::ct_string<7>{s, 6};

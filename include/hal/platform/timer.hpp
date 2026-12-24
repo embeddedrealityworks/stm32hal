@@ -82,7 +82,7 @@ struct pulse_out : ip::pulse_out_v1<G> {
 /// ARR match (ip::lptim_periodic_v1): a hal::periodic_timer.
 /// @tparam G the timer instance.
 /// @tparam Rate updates per second.
-template <auto G, hertz_t Rate>
+template <auto G, hertz Rate>
 struct periodic : decltype([] {
   if constexpr (detail::has_reg<"lptim", "cfgr", G> and
                 (detail::has_reg<"lptim", "icr", G> or detail::has_reg<"lptim", "icr_output", G>)) {

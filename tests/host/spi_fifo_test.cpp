@@ -3,6 +3,8 @@
 // written, so reads loop back).
 #include <hal/platform/spi.hpp>
 
+#include "run.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -20,7 +22,7 @@ std::uint32_t volatile ms_ticks{};
 } // namespace erworks::hal::detail
 
 namespace {
-using spi_t = hal::spi<mcu::spi1>;
+using spi_t = hal::spi_controller<mcu::spi1>;
 static_assert(spi_t::fifo);
 
 auto addr(auto reg) { return mock::address(mcu::spi1, reg); }
@@ -39,10 +41,14 @@ auto main() -> int {
 
   "transfer: one DR write and read a byte"_test = [] {
     mock::reset();
-    mock::regs[addr("sr"_r)] = 0x3; // TXE, RXNE; BSY clear
-    std::array<std::uint8_t, 2> const tx{0xA5, 0x5A};
-    std::array<std::uint8_t, 2>       rx{};
-    expect(spi_t{}.transfer(tx, rx, 2 * ms).has_value());
+    auto &sr = mock::regs[addr("sr"_r)];
+    sr       = 0x2; // TXE; BSY clear
+    mock::on_store[addr("dr"_r)] = [&sr](std::uint32_t &) { sr |= 1U; };
+    mock::on_load[addr("dr"_r)]  = [&sr](std::uint32_t &) { sr &= ~1U; };
+    std::array const         tx{std::byte{0xA5}, std::byte{0x5A}};
+    std::array<std::byte, 2> rx{};
+    constexpr spi_t          bus{};
+    expect(run(bus.transfer(tx, rx), [&] { return (sr & 1U) != 0; }, [] { spi_t::on_rxne_irq(); }).ok());
     expect(rx == tx);
     std::vector<std::uint32_t> dr;
     for (auto const &a : mock::log) {

@@ -246,7 +246,7 @@ struct pulse_out_v1 : tim_v1<G> {
 /// can scan on it.
 /// @tparam G the timer instance.
 /// @tparam Rate updates per second.
-template <auto G, hertz_t Rate>
+template <auto G, hertz Rate>
 struct periodic_v1 : tim_v1<G> {
   static constexpr auto div = detail::tim_divider(tim_v1<G>::clk, hz<Rate>); ///< PSC, ARR.
   static_assert(div.arr != 0, "hal: periodic rate out of the timer's reach");

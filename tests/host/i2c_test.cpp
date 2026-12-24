@@ -1,6 +1,9 @@
-// I2C1 on mock registers. Hooks play the hardware: START sets SB, the
-// address byte sets ADDR (AF for an absent device), data always flows.
+// I2C v1 (SR1/SR2) on mock registers, as I2C1. Hooks play a bus with one
+// device at 0x50: START sets SB, the address byte sets ADDR (AF for an absent
+// device), a write's bytes set TXE and BTF, a read gives 1, 2, 3...
 #include <hal/platform/i2c.hpp>
+
+#include "run.hpp"
 
 #include <boost/ut.hpp>
 
@@ -14,122 +17,191 @@ using groov::literals::operator""_r;
 namespace hal = erworks::hal;
 using namespace hal::units;
 
+namespace erworks::hal::detail {
+std::uint32_t volatile ms_ticks{};
+} // namespace erworks::hal::detail
+
 namespace {
-constexpr hal::i2c<mcu::i2c1, {.speed = 400 * kHz}> i2c{};
+using bus_t = hal::i2c_controller<mcu::i2c1, {.max_speed = 400 * kHz}>;
+constexpr bus_t bus{};
+static_assert(hal::i2c_driver<bus_t>);
 
-auto addr(auto reg) {
-  return mock::address(mcu::i2c1, reg);
-}
+auto reg(auto r) -> std::uint32_t & { return mock::regs[mock::address(mcu::i2c1, r)]; }
 
-constexpr std::uint32_t start = 1U << 8U, stop = 1U << 9U, ack = 1U << 10U;
+constexpr std::uint32_t start_bit = 1U << 8, stop_bit = 1U << 9, ack = 1U << 10, pos = 1U << 11;
+constexpr std::uint32_t sb = 1, addr = 1U << 1, btf = 1U << 2, rxne = 1U << 6, txe = 1U << 7,
+                        berr = 1U << 8, arlo = 1U << 9, af = 1U << 10;
+constexpr std::uint32_t iterren = 1U << 8, itevten = 1U << 9, itbufen = 1U << 10;
+
+struct model {
+  std::vector<std::uint8_t>  sent;   // DR stores: addresses and data
+  std::uint8_t               next = 1; // the byte in DR for the next read
+  bool                       reading = false;
+  std::vector<std::uint32_t> acks;   // CR1 at each byte read
+  int                        stops = 0;
+} chip;
 
 void hardware(std::uint8_t present = 0x50) {
   mock::reset();
-  mock::regs[addr("sr1"_r)]     = 0xC4; // TXE RXNE BTF
-  mock::regs[addr("dr"_r)]      = 0x5A; // every byte read
-  mock::on_store[addr("cr1"_r)] = [](std::uint32_t &cr1) {
-    if ((cr1 & start) != 0) {
-      mock::regs[addr("sr1"_r)] |= 1U; // SB
-      cr1                       &= ~start;
+  chip = {};
+  mock::on_store[mock::address(mcu::i2c1, "cr1"_r)] = [](std::uint32_t &cr1) {
+    if ((cr1 & start_bit) != 0) {
+      cr1 &= ~start_bit;
+      reg("sr1"_r) = sb;
+    }
+    if ((cr1 & stop_bit) != 0) {
+      cr1 &= ~stop_bit; // the STOP is out at once
+      ++chip.stops;
     }
   };
-  mock::on_store[addr("dr"_r)] = [present](std::uint32_t &dr) {
-    auto &sr1 = mock::regs[addr("sr1"_r)];
-    if ((sr1 & 1U) != 0) {
-      sr1 &= ~1U;
-      sr1 |= (dr >> 1U) == present ? 1U << 1U   // ADDR
-                                   : 1U << 10U; // AF
+  mock::on_store[mock::address(mcu::i2c1, "dr"_r)] = [present](std::uint32_t &dr) {
+    chip.sent.push_back(static_cast<std::uint8_t>(dr));
+    auto &sr1 = reg("sr1"_r);
+    if ((sr1 & sb) != 0) {
+      chip.reading = (dr & 1U) != 0;
+      sr1          = (dr >> 1U) == present ? addr : af;
+      dr           = chip.next;
+    } else {
+      sr1 = txe | btf;
     }
-    dr = 0x5A; // DR reads give received data, not what was written
+  };
+  // SR1 then SR2 clears ADDR; then TXE, or the first two bytes received.
+  mock::on_load[mock::address(mcu::i2c1, "sr2"_r)] = [](std::uint32_t &) {
+    if ((reg("sr1"_r) & addr) != 0) {
+      reg("sr1"_r) = chip.reading ? rxne | btf : txe;
+    }
+  };
+  mock::on_load[mock::address(mcu::i2c1, "dr"_r)] = [](std::uint32_t &dr) {
+    chip.acks.push_back(reg("cr1"_r) & ack);
+    dr = ++chip.next;
   };
 }
 
-auto stores(auto reg) {
-  std::vector<std::uint32_t> v;
-  for (auto const &e : mock::log) {
-    if (e.store and e.address == addr(reg)) {
-      v.push_back(e.value);
-    }
-  }
-  return v;
+// The interrupts the flags and CR2 raise now.
+auto raised() -> bool {
+  auto const cr2 = reg("cr2"_r), sr1 = reg("sr1"_r);
+  return ((cr2 & iterren) != 0 and (sr1 & (af | berr | arlo)) != 0) or
+         ((cr2 & itevten) != 0 and
+          ((sr1 & (sb | addr | btf)) != 0 or ((cr2 & itbufen) != 0 and (sr1 & (txe | rxne)) != 0)));
 }
-
-auto stored_bits(auto reg, std::uint32_t bits) {
-  std::vector<bool> v;
-  for (auto const s : stores(reg)) {
-    v.push_back((s & bits) != 0);
+void isr() {
+  if ((reg("sr1"_r) & (af | berr | arlo)) != 0) {
+    bus_t::on_er_irq();
+  } else {
+    bus_t::on_ev_irq();
   }
-  return v;
+}
+auto finish(auto s) -> outcome { return run(std::move(s), raised, isr); }
+auto irqs_off() -> bool { return (reg("cr2"_r) & (iterren | itevten | itbufen)) == 0; }
+
+template <std::size_t N>
+constexpr auto counted = [] {
+  std::array<std::byte, N> a{};
+  for (std::size_t i = 0; i < N; ++i) {
+    a[i] = static_cast<std::byte>(i + 1);
+  }
+  return a;
+}();
+
+template <std::size_t N>
+void read_n() {
+  hardware();
+  std::array<std::byte, N> rx{};
+  expect(finish(bus.read(0x50, rx)).ok()) << N;
+  expect(rx == counted<N>) << N;
+  expect(chip.sent == std::vector<std::uint8_t>{0xA1} and chip.stops == 1 and irqs_off()) << N;
+  expect((reg("cr1"_r) & pos) == 0U);
 }
 } // namespace
 
-// The platform types meet the interfaces drivers are written against.
-static_assert(hal::i2c_bus<decltype(i2c)>);
-
 auto main() -> int {
-  "init: 400 kHz fast mode from the APB1 clock"_test = [] {
+  "init: at most 400 kHz fast mode from the APB1 clock"_test = [] {
     hardware();
-    i2c.init();
-    // F411: 42 MHz, CCR ceil(42e6 / 1.2e6) = 35, TRISE 42 * 0.3 + 1 = 13.
-    // F103: 32 MHz, CCR ceil(32e6 / 1.2e6) = 27, TRISE 32 * 0.3 + 1 = 10.
-    bool const f4 = mcu::config::mcu_family == "f4";
-    expect(mock::regs[addr("cr2"_r)] == (f4 ? 42U : 32U));
-    expect(mock::regs[addr("ccr"_r)] == (1U << 15U | (f4 ? 35U : 27U)));
-    expect(mock::regs[addr("trise"_r)] == (f4 ? 13U : 10U));
-    expect((mock::regs[addr("cr1"_r)] & 1U) == 1U); // PE
+    bus_t::init();
+    expect(bus_t::fast and bus_t::clk / (3 * bus_t::ccr) <= 400'000U);
+    expect(reg("ccr"_r) == (1U << 15U | bus_t::ccr));
+    expect((reg("cr1"_r) & 1U) == 1U); // PE
   };
 
   "write: address, data, STOP"_test = [] {
     hardware();
-    std::array<std::uint8_t, 2> const tx{0x10, 0x20};
-    expect(i2c.write_now(0x50, tx).has_value());
-    expect(stores("dr"_r) == std::vector<std::uint32_t>{0xA0, 0x10, 0x20});
-    expect(stored_bits("cr1"_r, stop).back());
+    std::array const tx{std::byte{0x10}, std::byte{0x20}};
+    expect(finish(bus.write(0x50, tx)).ok());
+    expect(chip.sent == std::vector<std::uint8_t>{0xA0, 0x10, 0x20});
+    expect(chip.stops == 1 and irqs_off());
   };
 
-  "NACK on the address: Error::nack and a STOP"_test = [] {
-    hardware(0x51);
-    std::array<std::uint8_t, 1> const tx{0x10};
-    expect(i2c.write_now(0x50, tx).error() == hal::Error::nack);
-    expect(stores("dr"_r) == std::vector<std::uint32_t>{0xA0});
-    expect(stored_bits("cr1"_r, stop).back());
+  "read of 1, 2, 3, 4 and 9 bytes: in order, one STOP"_test = [] {
+    read_n<1>();
+    read_n<2>();
+    read_n<3>();
+    read_n<4>();
+    read_n<9>();
   };
 
-  "probe: an empty write only addresses the device"_test = [] {
+  "read: ACK is off for the last two bytes taken"_test = [] {
     hardware();
-    expect(i2c.write_now(0x50, std::span<std::uint8_t const>{}).has_value());
-    hardware();
-    expect(i2c.write_now(0x23, std::span<std::uint8_t const>{}).error() ==
-           hal::Error::nack);
+    std::array<std::byte, 5> rx{};
+    expect(finish(bus.read(0x50, rx)).ok());
+    expect(chip.acks == std::vector<std::uint32_t>{ack, ack, 0, 0, 0});
   };
 
-  "write_read: repeated start, N-byte read ends with NACK and STOP"_test = [] {
+  "write_read: a repeated START, no STOP between"_test = [] {
     hardware();
-    std::array<std::uint8_t, 1> const tx{0xD0};
-    std::array<std::uint8_t, 4>       rx{};
-    expect(i2c.write_read_now(0x50, tx, rx).has_value());
-    expect(stores("dr"_r) == std::vector<std::uint32_t>{0xA0, 0xD0, 0xA1});
-    expect(rx == std::array<std::uint8_t, 4>{0x5A, 0x5A, 0x5A, 0x5A});
-    auto const cr1 = mock::regs[addr("cr1"_r)];
-    expect((cr1 & ack) == 0U and (cr1 & stop) != 0U);
+    std::array const         tx{std::byte{0xD0}};
+    std::array<std::byte, 4> rx{};
+    expect(finish(bus.write_read(0x50, tx, rx)).ok());
+    expect(chip.sent == std::vector<std::uint8_t>{0xA0, 0xD0, 0xA1});
+    expect(rx == counted<4> and chip.stops == 1);
   };
 
-  "read of 1 and 2 bytes"_test = [] {
+  "probe, and a NACK with its STOP"_test = [] {
     hardware();
-    std::array<std::uint8_t, 1> one{};
-    expect(i2c.read_now(0x50, one).has_value() and one[0] == 0x5A);
-    expect(stores("dr"_r) == std::vector<std::uint32_t>{0xA1});
+    expect(finish(bus.probe(0x50)).ok());
+    auto const out = finish(bus.probe(0x23));
+    expect(out.error == hal::Error::nack and chip.stops == 2 and irqs_off());
+  };
+
+  "read_register completes with the value"_test = [] {
     hardware();
-    std::array<std::uint8_t, 2> two{};
-    expect(i2c.read_now(0x50, two).has_value() and two[1] == 0x5A);
-    expect((mock::regs[addr("cr1"_r)] & (1U << 11U)) == 0U); // POS back off
+    std::byte value{};
+    expect(finish(bus.read_register(0x50, std::byte{0x0F}) | async::then([&](std::byte b) { value = b; })).ok());
+    expect(value == std::byte{1});
+  };
+
+  "lost arbitration: no STOP, the bus is the other controller's"_test = [] {
+    hardware();
+    std::array const tx{std::byte{1}};
+    outcome          out;
+    start(bus.write(0x50, tx), out);
+    reg("sr1"_r) = arlo;
+    bus_t::on_er_irq();
+    expect(out.error == hal::Error::arbitration and chip.stops == 0);
   };
 
   "a bus held busy fails without a START"_test = [] {
     hardware();
-    mock::regs[addr("sr2"_r)] = 1U << 1U; // BUSY
-    std::array<std::uint8_t, 1> const tx{0};
-    expect(i2c.write_now(0x50, tx).error() == hal::Error::bus);
-    expect(stores("dr"_r).empty());
+    reg("sr2"_r) = 1U << 1U; // BUSY
+    std::array const tx{std::byte{0}};
+    outcome          out;
+    start(bus.write(0x50, tx), out);
+    expect(out.error == hal::Error::bus and chip.sent.empty());
+  };
+
+  "stopped: the peripheral is reset, a late interrupt touches nothing"_test = [] {
+    hardware();
+    bus_t::init();
+    std::array<std::byte, 4> rx{};
+    outcome                  out;
+    stoppable op{bus.read(0x50, rx), out};
+    isr(); // the address is out
+    mock::log.clear();
+    op.stop();
+    expect(out.stopped);
+    bool reset = false;
+    for (auto const &e : mock::log) {
+      reset = reset or (e.store and e.address == mock::address(mcu::i2c1, "cr1"_r) and (e.value >> 15U) == 1U);
+    }
+    expect(reset); // SWRST, which clears the interrupt enables too
   };
 }

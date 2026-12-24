@@ -42,7 +42,7 @@ namespace lptim_detail {
 /// LPTIM: a hal::periodic_timer.
 /// @tparam G the instance (`mcu::lptim1`...).
 /// @tparam Rate ARR matches per second.
-template <auto G, hertz_t Rate>
+template <auto G, hertz Rate>
 struct lptim_periodic_v1 {
   static constexpr std::uint32_t clk = bus_hz<G>;
   static constexpr auto          div = lptim_detail::divider(clk, hz<Rate>);

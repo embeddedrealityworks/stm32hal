@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <optional>
 
 namespace erworks::hal::ip {
 /// @addtogroup dma_v2
@@ -121,21 +122,33 @@ struct dma_v2 {
                       stdx::ct_string{decltype(G)::name} + stdx::ct_string{"_str"} + detail::num<N>,
                       stdx::ct_string{"dma_str"} + detail::num<N>>();
 
-  /// Until the last item has moved; then the stream is off. FEIF and DMEIF
-  /// are not errors in direct mode: the stream goes on.
+  /// start()'s extra bits for an interrupt when finished() has a result: TCIE, TEIE.
+  static constexpr std::uint32_t done_irq = 1U << 4U | 1U << 2U;
+
+  /// How the transfer ended, and the stream is off; nullopt while it runs.
+  /// FEIF and DMEIF are not errors in direct mode: the stream goes on.
+  /// @return nothing, or Error::bus on a transfer error (TEIF).
+  static auto finished() -> std::optional<result<>> {
+    auto const isr = isr_bits();
+    if ((isr & 8U) != 0) { // TEIF
+      return stop(Error::bus);
+    }
+    if ((isr & 0x20U) != 0) { // TCIF
+      stop();
+      return result<>{};
+    }
+    return std::nullopt;
+  }
+
+  /// Until the last item has moved; then the stream is off.
   /// @param timeout for the rest of the transfer.
   /// @return nothing, Error::bus on a transfer error (TEIF), Error::timeout
   /// (the stream is stopped).
   static auto wait(milliseconds timeout) -> result<> {
     auto const expired = clock{}.deadline(timeout);
     while (true) {
-      auto const isr = isr_bits();
-      if ((isr & 8U) != 0) { // TEIF
-        return stop(Error::bus);
-      }
-      if ((isr & 0x20U) != 0) { // TCIF
-        stop();
-        return {};
+      if (auto const r = finished()) {
+        return *r;
       }
       if (expired()) {
         return stop(Error::timeout);
