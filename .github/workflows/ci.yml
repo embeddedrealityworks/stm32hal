@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # The atfe-wide release: libc++ with wide characters for every ATfE version.
+  ATFE_WIDE: "202612253"
+
 jobs:
   # One part per family (more where a line has other registers): its host tests,
   # and the example that uses every driver the part has, linked for the target.
@@ -99,6 +103,14 @@ jobs:
           echo "$ATFE_SHA256  $HOME/atfe.tar.xz" | sha256sum -c
           sudo mkdir -p "/opt/toolchain/llvm-$LLVM"
           sudo tar -xf ~/atfe.tar.xz -C "/opt/toolchain/llvm-$LLVM" --strip-components=1
+          # libc++ with wide characters, from our atfe-wide.
+          overlay=ATfE-$ATFE-libcxx-wide-overlay.tar.xz
+          for f in "$overlay" "$overlay.sha256"; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/$f" \
+              "https://github.com/embeddedrealityworks/atfe-wide/releases/download/$ATFE_WIDE/$f"
+          done
+          (cd "$RUNNER_TEMP" && sha256sum -c "$overlay.sha256")
+          sudo tar -xf "$RUNNER_TEMP/$overlay" -C "/opt/toolchain/llvm-$LLVM"
           "/opt/toolchain/llvm-$LLVM/bin/clang" --version
 
       - name: Board file
