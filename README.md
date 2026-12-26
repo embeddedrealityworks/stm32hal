@@ -244,6 +244,23 @@ using scan = hal::adc_scan<mcu::adc1, {.channels = 2, .rate = 100 * Hz, .order =
 scan::start();
 ```
 
+## DAC stream
+
+`hal::dac_wave<G, {channels, rate, frames}, Handler, Dma>`
+(`<hal/platform/dac_wave.hpp>`) plays a circular DMA
+buffer, one frame on every TIM6 update, and calls `Handler::render(half)` to
+refill each half (F1 to F4). Codes are 0 to 4095; with two channels both outputs
+change at once. A cib component; list its `irq` in `hal::interrupts`. Host test:
+`dac_wave`.
+
+```cpp
+struct tone { static void render(std::span<hal::frame<std::uint16_t, 1>>); };
+using wave = hal::dac_wave<mcu::dac, {.rate = 48000 * Hz}, tone,
+                           hal::dma<mcu::dma2, 3>>;   // F2, F4: hal::dma<mcu::dma1, 5, 7>
+hal::pin<mcu::gpioa, 4>{}.analog();
+wave::start();
+```
+
 ## API reference
 
 The headers carry Doxygen comments: in a stm32hal build directory,

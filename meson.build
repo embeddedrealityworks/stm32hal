@@ -125,6 +125,7 @@ host_tests = {
   'adc': ['adc1', ['f1', 'f2', 'f4']],
   'adc_v3': ['adc2', ['f3']],
   'dac': ['dac|dac1|dac3', ['!wl33']], # dac3: G4's on-chip DAC
+  'dac_wave': ['dac|dac1', ['f1', 'f2', 'f3', 'f4']],
   'dma': ['dma1', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']], # fixed requests or CHSEL; and adc1
   'dma_families': ['dma1|gpdma1', ['g4', 'h5', 'h7', 'l4', 'u5']],
   'families': ['rcc', ['g4', 'h7', 'n6', 'wb', 'wl']],
