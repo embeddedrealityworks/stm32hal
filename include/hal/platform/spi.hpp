@@ -31,9 +31,7 @@ namespace detail {
                   has_field<"spi", "sspcr2", "ds", G>) { // and WL3x
       return ip::spi_v1<G, C, TxDma>{};
     } else if constexpr (has_reg<"spi", "cfg1", G>) {
-      static_assert(std::is_same_v<TxDma, no_dma>,
-                    "hal: SPI DMA on CFG1/CFG2 SPIs not implemented yet");
-      return ip::spi_v2<G, C>{};
+      return ip::spi_v2<G, C, TxDma>{};
     } else {
       static_assert(group<G>, "hal: SPI not on this part");
       static_assert(!group<G>, "hal: SPI IP of this part not implemented yet");
@@ -49,16 +47,21 @@ namespace detail {
 template <auto G, spi_config C = spi_config{}, typename TxDma = no_dma>
 struct spi_controller : decltype(detail::select_spi<G, C, TxDma>()) {};
 
-/// The MCU as an SPI target: ip::spi_target_v1.
+/// The MCU as an SPI target: ip::spi_target_v1 or ip::spi_target_v2.
 /// @tparam G the instance.
 /// @tparam Handler a hal::spi_target_handler.
 /// @tparam Mode clock polarity and phase.
 template <auto G, spi_target_handler Handler, SpiMode Mode = SpiMode::mode0>
-struct spi_target : ip::spi_target_v1<G, Handler, Mode> {
-  static_assert(detail::has_field<"spi", "cr1", "dff", G> or
-                  detail::has_field<"spi", ip::ssp<G, "cr2">, "ds", G>,
-                "hal: SPI target on this SPI IP not implemented yet");
-};
+struct spi_target : decltype([] {
+  if constexpr (detail::has_field<"spi", "cr1", "dff", G> or
+                detail::has_field<"spi", ip::ssp<G, "cr2">, "ds", G>) {
+    return ip::spi_target_v1<G, Handler, Mode>{};
+  } else {
+    static_assert(detail::has_reg<"spi", "cfg1", G>,
+                  "hal: SPI target on this SPI IP not implemented yet");
+    return ip::spi_target_v2<G, Handler, Mode>{};
+  }
+}()) {};
 
 /// @}
 } // namespace erworks::hal

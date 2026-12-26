@@ -169,7 +169,7 @@ host_tests = {
   'sai': ['sai1|sai', ['f7', 'g4', 'h5', 'h7', 'l4', 'l5', 'u3', 'u5', 'wb', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
   'spi': ['spi1', ['f1', 'f2', 'f4', 'l1']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
-  'spi_v2': ['spi1', ['h5', 'h7', 'n6', 'u3', 'u5']],
+  'spi_v2': ['spi1', ['h5', 'h7', 'n6', 'u3', 'u5', 'wba']],
   'tsc': ['tsc', []],
   'tim_layout': ['tim5', ['g4']], # registers named tim2_*
   'tim': ['tim3', ['!l0', '!l1']], # and tim1 (advanced)
@@ -206,7 +206,7 @@ if not meson.is_subproject() and add_languages('cpp', native: true, required: fa
   # Optional blocks a test checks too when the part has them.
   host_has = []
   host_i2c = ''
-  foreach n : ['icache', 'fmac', 'wwdg', 'dmamux1']
+  foreach n : ['icache', 'fmac', 'wwdg', 'dmamux1', 'gpdma']
     if n in instances
       host_has += '-DHOST_HAS_' + n.to_upper()
     endif

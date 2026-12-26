@@ -17,6 +17,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <optional>
 
 namespace erworks::hal::ip {
 /// @addtogroup dma_v3
@@ -59,11 +60,33 @@ struct dma_v3 {
   /// Starts moving n items between the peripheral register at periph (fixed)
   /// and mem (incrementing).
   /// @tparam Size bytes per item: 1, 2 or 4.
+  /// @param extra more CR bits (done_irq).
   template <unsigned Size>
-  static void
-    start(DmaDir dir, std::uint32_t periph, void const *mem, std::uint16_t n) {
+  static void start(DmaDir        dir,
+                    std::uint32_t periph,
+                    void const   *mem,
+                    std::uint16_t n,
+                    std::uint32_t extra = 0) {
     program<Size>(dir, periph, mem, n);
-    detail::set_reg<"gpdma", cr>(G, en);
+    detail::set_reg<"gpdma", cr>(G, extra | en);
+  }
+
+  /// start()'s extra bits for an interrupt when finished() has a result: TCIE,
+  /// DTEIE, ULEIE, USEIE.
+  static constexpr std::uint32_t done_irq = tcf | errors;
+
+  /// How the block ended, and the channel is off; nullopt while it runs.
+  /// @return nothing, or Error::bus (transfer, link or user setting error).
+  static auto finished() -> std::optional<result<>> {
+    auto const s = detail::get_reg<"gpdma", sr>(G);
+    if ((s & errors) != 0) {
+      return stop(Error::bus);
+    }
+    if ((s & tcf) != 0) {
+      stop();
+      return result<>{};
+    }
+    return std::nullopt;
   }
 
   /// Starts moving n items round and round between periph and mem until
@@ -134,13 +157,8 @@ struct dma_v3 {
   static auto wait(milliseconds timeout) -> result<> {
     auto const expired = clock{}.deadline(timeout);
     while (true) {
-      auto const s = detail::get_reg<"gpdma", sr>(G);
-      if ((s & errors) != 0) {
-        return stop(Error::bus);
-      }
-      if ((s & tcf) != 0) {
-        stop();
-        return {};
+      if (auto const r = finished()) {
+        return *r;
       }
       if (expired()) {
         return stop(Error::timeout);

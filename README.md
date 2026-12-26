@@ -196,6 +196,22 @@ tick::start(); tick::wait(20 * ms);
 
 Host test: `tim` with `tim1` and `tim3`.
 
+## SPI
+
+`hal::spi_controller<G, C, TxDma>` (`<hal/platform/spi.hpp>`) sends writes by DMA
+when it has a `hal::dma` channel; reads and transfers go by its interrupt.
+`hal::spi_target<G, Handler, Mode>` answers another controller byte by byte. Both
+work on every SPI: with CR1/CR2, and with CFG1/CFG2 (H5, H7, U3, U5, N6, WBA).
+
+```cpp
+using bus = hal::spi_controller<mcu::spi1, {}, hal::dma<mcu::gpdma1, 1, request>>;
+// a component; hal::interrupts<..., bus::irq, bus::dma_irq>
+```
+
+`request` is the SPI's TX line in the reference manual's DMA request table. The DMA
+does not see the data cache: on H7 and N6 clean the bytes out of it first, and on
+H7 keep them out of the DTCM RAM. Host tests: `spi_async`, `spi_v2`, `targets`.
+
 ## Option bytes
 
 `hal::options<mcu::flash>` (`<hal/platform/flash.hpp>`, F1 to F4) reads and
