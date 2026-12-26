@@ -59,7 +59,7 @@ struct pots {
 };
 } // namespace
 
-// A template: on F1 (no circular DMA yet) the body is never instantiated.
+// A template, so that each family names only its own DMA.
 template <bool F1>
 void stream_tests() {
   if constexpr (not F1) {
@@ -117,6 +117,75 @@ void stream_tests() {
       expect(pots::calls == 2U and pots::first == 20U and pots::last == 32U);
       scan::stop();
       expect(mock::regs[tim("cr1"_r)] == 0U);
+      expect(mock::regs[addr("cr2"_r)] == 0U); // ADON too: no half sequence
+      expect(not scan::running());
+    };
+  } else {
+    using dma_t = std::conditional_t<F1, hal::dma<mcu::dma1, 1>, void>;
+    using scan  = hal::adc_scan<
+      mcu::adc1,
+      {
+        .channels = 3, .rate = 100 * Hz, .order = {0, 17, 5},
+                  .frames = 2
+    },
+      pots, dma_t>;
+    static_assert(hal::adc_stream<scan>);
+    auto const dma = [](auto r) {
+      return mock::address(mcu::dma1, r);
+    };
+
+    "stream on F1: TIM3 TRGO, circular DMA1 channel 1"_test = [&] {
+      hardware();
+      mock::regs[addr("sr"_r)] = 0x3FU;
+      expect(adc_t::init().has_value()); // on already: starts all the same
+      scan::start();
+      expect(scan::running());
+      expect(mock::regs[addr("sr"_r)] == 0U);
+      expect(mock::regs[addr("sqr1"_r)] == 2U << 20U);
+      expect(mock::regs[addr("sqr3"_r)] == (0U | 17U << 5U | 5U << 10U));
+      expect((mock::regs[addr("cr1"_r)] & (1U << 8U)) != 0U); // SCAN
+      auto const cr2 = mock::regs[addr("cr2"_r)];
+      expect(((cr2 >> 17U) & 7U) == 4U);                  // EXTSEL TIM3 TRGO
+      expect((cr2 & (1U << 20U)) != 0U);                  // EXTTRIG
+      expect((cr2 & (1U << 8U | 1U)) == (1U << 8U | 1U)); // DMA, ADON
+      expect(mock::regs[dma("cpar1"_r)] == addr("dr"_r));
+      expect(mock::regs[dma("cndtr1"_r)] == 12U);
+      // 16 bits both sides, MINC, CIRC, HTIE, TCIE, EN; from the peripheral.
+      expect(mock::regs[dma("ccr1"_r)] == 0x5A7U);
+      expect(mock::regs[mock::address(mcu::tim3, "cr2"_r)] == 0x20U);
+      expect(mock::regs[mock::address(mcu::tim3, "cr1"_r)] == 1U);
+    };
+
+    "stream on F1: halves to consume, everything off after stop"_test = [&] {
+      hardware();
+      pots::calls = 0;
+      scan::start();
+      for (std::uint16_t i = 0; i < scan::buffer.size(); ++i) {
+        scan::buffer[i].ch = {static_cast<std::uint16_t>(10 * i), 0,
+                              static_cast<std::uint16_t>(10 * i + 2)};
+      }
+      mock::regs[dma("isr"_r)] = 4U; // HTIF1
+      scan::on_half();
+      expect(pots::calls == 1U and pots::first == 0U and pots::last == 12U);
+      mock::regs[dma("isr"_r)] = 2U; // TCIF1
+      scan::on_half();
+      expect(pots::calls == 2U and pots::first == 20U and pots::last == 32U);
+      scan::stop();
+      expect(not scan::running());
+      expect(mock::regs[mock::address(mcu::tim3, "cr1"_r)] == 0U);
+      expect(mock::regs[addr("cr2"_r)] == 0U);
+      // Single conversions work again.
+      expect(adc_t::init().has_value());
+      expect(adc.read(4, 2 * ms) == std::uint16_t{500});
+      expect(mock::regs[addr("sqr1"_r)] == 0U);
+    };
+
+    "stream on F1: a calibration that never ends leaves it off"_test = [&] {
+      mock::reset();
+      mock::on_load[addr("cr2"_r)] = [](std::uint32_t &) {
+        hal::detail::ms_ticks = hal::detail::ms_ticks + 1;
+      };
+      scan::start();
       expect(not scan::running());
     };
   }

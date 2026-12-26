@@ -7,7 +7,8 @@
 /// software-started conversion at a time, timeouts on hal::clock. init()
 /// leaves deep power-down (where CR has DEEPPWD), runs the voltage regulator
 /// start-up, the single-ended calibration and the enable (RM0316 15.3,
-/// RM0440 21.4.6, RM0351 18.4.6).
+/// RM0440 21.4.6, RM0351 18.4.6). adc_scan_v3 scans continuously on a timer
+/// into a circular buffer (F3).
 #include <hal/adc.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/adc_v1.hpp> // adc_config
@@ -162,6 +163,88 @@ struct adc_v3 : adc_base {
     // Reading DR clears EOC.
     return static_cast<std::uint16_t>(detail::get_reg<"adc", "dr">(G) &
                                       0xFFFFU);
+  }
+};
+
+/// Continuous scans (hal::adc_stream) on F3's ADC1 and ADC2: TIM3's update
+/// event (TRGO) starts each scan of C.order and the DMA moves the codes round a
+/// circular buffer.
+///
+/// shortcut: F3 only; the others need their EXTSEL codes and, on H7, U5 and
+/// N6, another DMA setting looked up.
+/// @tparam G the instance.
+/// @tparam C channels, order, rate, scans per half.
+/// @tparam Handler a stream_sink of frame_type.
+/// @tparam Dma the ADC's DMA channel (F303: ADC1 DMA1 channel 1, ADC2 DMA2
+/// channel 1).
+template <auto G, adc_scan_config C, typename Handler, typename Dma>
+struct adc_scan_v3 : adc_scan_base<G, C, Handler, Dma> {
+  using base = adc_scan_base<G, C, Handler, Dma>; ///< The shared part.
+  using adc  = adc_v3<G, adc_config{}>;           ///< Sets the ADC up.
+
+  static_assert(adc::regulator and not adc::deep_power_down,
+                "hal: ADC stream on this ADC IP not implemented yet");
+  static_assert(base::name != stdx::ct_string{"adc3"} and
+                  base::name != stdx::ct_string{"adc4"},
+                "hal: ADC stream on F3 is ADC1 or ADC2");
+  /// Longest sample time and 12 bits: ADC clocks a conversion.
+  static constexpr std::uint32_t cycles = 614;
+  static_assert(std::uint64_t{cycles} * C.channels * hz<C.rate> <
+                  mcu::config::clocks::hclk_hz / 2,
+                "hal: ADC scan takes longer than its period: lower the rate or "
+                "the channels");
+
+  /// The ADC (init as adc_v3), the sequence, DMA circular, then the timer.
+  /// When the ADC's calibration fails it stays off: see running().
+  static void start() {
+    enable_clock<G>();
+    stop(); // calibration needs the ADC off
+    Dma::init();
+    if (not adc::init()) {
+      return;
+    }
+    detail::set_reg<"adc", "isr">(G, 0x7FF); // an old OVR would hold it up
+    // Five positions a register, 6 bits each; L is SQR1's first.
+    std::uint32_t sqr[4] = {C.channels - 1U, 0, 0, 0};
+    for (std::uint32_t i = 1; i <= C.channels; ++i) {
+      sqr[i / 5] |= (C.order[i - 1] & 0x1FU) << (6U * (i % 5));
+    }
+    detail::set_reg<"adc", "sqr1">(G, sqr[0]);
+    detail::set_reg<"adc", "sqr2">(G, sqr[1]);
+    detail::set_reg<"adc", "sqr3">(G, sqr[2]);
+    detail::set_reg<"adc", "sqr4">(G, sqr[3]);
+    Dma::template start_circular<2>(
+      DmaDir::to_memory, detail::reg_address<"adc", "dr">(G),
+      base::buffer.data(), static_cast<std::uint16_t>(base::items));
+    // DMACFG: circular; EXTSEL 4: TIM3 TRGO, EXTEN rising.
+    detail::set<"adc", "cfgr">(
+      G, detail::value<"dmaen">{1}, detail::value<"dmacfg">{1},
+      detail::value<"extsel">{4}, detail::value<"exten">{1});
+    detail::set<"adc", "cr">(G, detail::value<"adstart">{1}); // on triggers
+    base::trigger::start();
+  }
+
+  /// The timer, the ADC and the DMA off; adc_v3's init() turns the ADC on
+  /// again for single conversions.
+  static void stop() {
+    base::trigger::stop();
+    // ADSTP and ADDIS may be set only while there is something to stop.
+    if (detail::get<"adc", "cr", "adstart">(G) != 0) {
+      detail::set<"adc", "cr">(G, detail::value<"adstp">{1});
+      static_cast<void>(detail::poll([] {
+        return detail::get<"adc", "cr", "adstart">(G) == 0;
+      }));
+    }
+    if (detail::get<"adc", "cr", "aden">(G) != 0) {
+      detail::set<"adc", "cr">(G, detail::value<"addis">{1});
+      static_cast<void>(detail::poll([] {
+        return detail::get<"adc", "cr", "aden">(G) == 0;
+      }));
+    }
+    detail::set<"adc", "cfgr">(
+      G, detail::value<"dmaen">{0}, detail::value<"dmacfg">{0},
+      detail::value<"extsel">{0}, detail::value<"exten">{0});
+    Dma::stop();
   }
 };
 

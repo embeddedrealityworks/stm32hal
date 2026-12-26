@@ -217,13 +217,13 @@ if (press::wait(0 * ms)) { /* pressed since the last look */ }
 
 `hal::adc_scan<G, {channels, rate, order, frames}, Handler, Dma>` scans
 `order` on every TIM3 update (TRGO) into a circular DMA buffer and calls
-`Handler::consume(half)` for each finished half (F2/F4/F7). A cib
-component; list its `irq` in `hal::interrupts`.
+`Handler::consume(half)` for each finished half (F1: ADC1, F3: ADC1 and ADC2,
+F2/F4/F7). A cib component; list its `irq` in `hal::interrupts`.
 
 ```cpp
 struct pots { static void consume(std::span<hal::frame<std::uint16_t, 2> const>); };
 using scan = hal::adc_scan<mcu::adc1, {.channels = 2, .rate = 100 * Hz, .order = {0, 1}},
-                           pots, hal::dma<mcu::dma2, 0, 0>>;
+                           pots, hal::dma<mcu::dma2, 0, 0>>;   // F1, F3: hal::dma<mcu::dma1, 1>
 scan::start();
 ```
 
