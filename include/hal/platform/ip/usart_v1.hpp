@@ -95,6 +95,8 @@ struct usart_v1 : serial {
   static constexpr std::uint32_t rxneie = 1U << 5U, tcie = 1U << 6U,
                                  txeie = 1U << 7U, rxne = rxneie, tc = tcie,
                                  txe = txeie;
+  /// CR1's UE: bit 0 in the ISR layout; in the SR layout that one is SBK.
+  static constexpr std::uint32_t ue  = isr ? 1U : 1U << 13U;
   /// CR1 without UE: word length (M/M0 bit 12, M1 bit 28), PCE, PS, DE
   /// assertion and deassertion one bit time (16 sixteenths), RXNEIE, TE, RE.
   static constexpr std::uint32_t cr1 =
@@ -126,7 +128,7 @@ struct usart_v1 : serial {
     detail::set_reg<"usart", "cr2">(G, cr2);
     detail::set_reg<"usart", "cr3">(G, cr3);
     detail::set_reg<"usart", "cr1">(G, cr1);
-    detail::set_reg<"usart", "cr1">(G, cr1 | 1U); // UE
+    detail::set_reg<"usart", "cr1">(G, cr1 | ue);
   }
 
   /// Another bit rate, at run time (1-Wire's reset at 9600 baud): BRR with
@@ -134,7 +136,7 @@ struct usart_v1 : serial {
   /// @param b the BRR value, clk / baud (256 * clk / baud on an LPUART).
   static void set_brr(std::uint32_t b) {
     auto const on = detail::get_reg<"usart", "cr1">(G);
-    detail::set_reg<"usart", "cr1">(G, on & ~1U);
+    detail::set_reg<"usart", "cr1">(G, on & ~ue);
     detail::set_reg<"usart", "brr">(
       G, b); // F1/F4 name the fields DIV_Mantissa/Fraction: the same bits
     detail::set_reg<"usart", "cr1">(G, on);

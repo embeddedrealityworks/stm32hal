@@ -26,9 +26,7 @@
 /// mcu::exticr; inside EXTI on C0, G0, U0, L5, U5), so one pin per line
 /// number: PA13 and PC13 share line 13.
 ///
-/// shortcut: one listed pin_irq per vector (F4's lines 10 to 15 share
-/// EXTI15_10; two of them do not compile); give the vector one flow that all
-/// its pins extend when an application needs it.
+/// Lines that share a vector (F4's 10 to 15) may all be listed.
 #include <hal/exti.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/gpio.hpp>

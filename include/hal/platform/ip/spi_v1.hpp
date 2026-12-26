@@ -198,8 +198,13 @@ struct spi_v1 : spi {
     put(next_out());
   }
 
-  /// RXNE: keep the byte, send the next, or end.
+  /// RXNE: keep the byte, send the next, or end. Nothing without RXNE and its
+  /// enable: a stopped transfer's interrupt, or another SPI's on this vector.
   static void on_rxne_irq() {
+    if (detail::get<"spi", ssp<G, "cr2">, "rxneie">(G) == 0 or
+        detail::get<"spi", ssp<G, "sr">, "rxne">(G) == 0) {
+      return;
+    }
     auto const in = get();
     if (not pending_rx.empty()) {
       pending_rx.front() = in;
@@ -390,8 +395,12 @@ struct spi_target_v1 {
     detail::set_reg<"spi", ssp<G, "cr1">>(G, cr1);
   }
 
-  /// RXNE: the byte in, the handler's answer out.
+  /// RXNE: the byte in, the handler's answer out. Nothing without RXNE:
+  /// another SPI's interrupt on this vector.
   static void on_rxne_irq() {
+    if (detail::get<"spi", ssp<G, "sr">, "rxne">(G) == 0) {
+      return;
+    }
     std::uint8_t in = 0;
     if constexpr (fifo) {
       in = detail::get_reg8<"spi", ssp<G, "dr">>(G);

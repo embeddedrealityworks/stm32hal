@@ -154,6 +154,9 @@ void spi_session() {
          (3U | 1U << 6)); // mode 3, SPE, not MSTR, no SSM
   expect((reg<"spi", "cr2", G>() & 1U << 6) != 0U); // RXNEIE
   dr = 0x10;
+  t::on_rxne_irq(); // another SPI's, on a shared vector
+  expect(spi_in.empty());
+  reg<"spi", "sr", G>() = 1; // RXNE
   t::on_rxne_irq();
   expect(spi_in == std::vector<std::uint8_t>{0x10} and dr == 0x11U);
 }

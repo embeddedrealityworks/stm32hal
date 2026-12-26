@@ -28,7 +28,10 @@ auto reg() -> std::uint32_t & {
                                         R>];
 }
 
-constexpr std::uint32_t ue = 1, re = 1U << 2, te = 1U << 3, pce = 1U << 10,
+// Where the part's own register description has it: F1, F4... at bit 13.
+constexpr std::uint32_t ue =
+  d::field_mask<"usart", "cr1", "ue", mcu::HOST_INSTANCE>;
+constexpr std::uint32_t re = 1U << 2, te = 1U << 3, pce = 1U << 10,
                         ps = 1U << 9, m = 1U << 12, rxneie = 1U << 5;
 
 template <hal::serial_config C, hal::serial_mode Mode = hal::serial_mode::uart>

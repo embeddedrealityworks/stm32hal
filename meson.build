@@ -53,6 +53,9 @@ if app_offset_kb > 0
   )
 endif
 
+# host_tests names it in a subproject too.
+sysclk = meson.get_external_property('stm32_sysclk_source', 'reset')
+
 if not meson.is_subproject()
   test('ioc2cross', find_program('python3'), args: files('tests/ioc2cross_test.py'))
   test('irq_numbers', find_program('python3'), args: files('tests/irq_numbers_test.py'))
@@ -86,7 +89,6 @@ if not meson.is_subproject()
     endif
   endforeach
   # Nor FDCAN without a kernel clock: HSE, or PCLK on the families listed.
-  sysclk = meson.get_external_property('stm32_sysclk_source', 'reset')
   oscillator = sysclk == 'pll' ? meson.get_external_property('stm32_pll_source', 'hsi') : sysclk
   if part['mcu_family'] not in ['c0', 'g0', 'g4', 'gb'] and oscillator != 'hse'
     left_out += ['fdcan', 'fdcan1']

@@ -229,6 +229,10 @@ auto main() -> int {
     std::array<std::byte, 1> rx{};
     outcome                  out;
     start(bus.read(rx), out);
+    mock::regs[sr] |= 1U; // RXNE, until DR is read
+    mock::on_load[mock::address(p::spi, "dr"_r)] = [&](std::uint32_t &) {
+      mock::regs[sr] &= ~1U;
+    };
     spi_t::on_rxne_irq();
     expect(out.ok());
     expect(mock::regs[at<p::tx, ctl<p::tx>()>()] == 0U);

@@ -57,6 +57,12 @@ extern "C" void _reset() {
     erworks_boot_request[0] = 0;
     erworks::hal::start_app(erworks_boot_request[1]);
   }
+#if defined(__ARM_FP)
+  // The FPU is off after reset, and its first instruction would fault.
+  // CPACR: full access to CP10 and CP11.
+  *reinterpret_cast<std::uint32_t volatile *>(0xE000'ED88U) |= 0xFU << 20U;
+  asm volatile("dsb\n isb" ::: "memory");
+#endif
   // VTOR: this image's vector table, which is not at 0 behind a bootloader.
   // ARMv6-M parts without VTOR ignore the write.
   *reinterpret_cast<std::uint32_t volatile *>(0xE000'ED08U) =

@@ -26,8 +26,8 @@ inline auto app_present(std::uintptr_t addr) -> bool {
 }
 
 /// Starts the image at addr as reset would: SysTick off, every interrupt
-/// disabled and unpended, VTOR to its table, MSP from word 0, then jumps to
-/// word 1. Peripherals the bootloader set up stay as they are.
+/// disabled and unpended, VTOR to its table, MSP from word 0, PRIMASK clear,
+/// then jumps to word 1. Peripherals the bootloader set up stay as they are.
 /// @param addr the image's vector table.
 [[noreturn]] inline void start_app(std::uintptr_t addr) {
   auto reg = [](std::uintptr_t a)->std::uint32_t volatile & {
@@ -38,11 +38,12 @@ inline auto app_present(std::uintptr_t addr) -> bool {
     reg(0xE000'E180U + 4 * i) = 0xFFFF'FFFFU; // NVIC ICER
     reg(0xE000'E280U + 4 * i) = 0xFFFF'FFFFU; // NVIC ICPR
   }
+  reg(0xE000'ED04U) = 1U << 27U | 1U << 25U; // ICSR: PENDSVCLR, PENDSTCLR
   reg(0xE000'ED08U) = static_cast<std::uint32_t>(addr); // VTOR
   auto const *v     = reinterpret_cast<std::uint32_t const volatile *>(addr);
   std::uint32_t const sp = v[0], pc = v[1];
 #if defined(__arm__)
-  asm volatile("dsb\n isb\n msr msp, %0\n bx %1"
+  asm volatile("dsb\n isb\n cpsie i\n msr msp, %0\n bx %1"
                :
                : "r"(sp), "r"(pc)
                : "memory");

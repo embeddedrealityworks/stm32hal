@@ -93,4 +93,16 @@ auto main() -> int {
            (mock::regs[at<"sr">] & rxne) == 0U);
     expect(rx == std::array<std::byte, 4>{});
   };
+
+  "an interrupt still pending when it stopped touches nothing"_test = [] {
+    record();
+    std::array<std::byte, 4> rx{};
+    outcome                  o;
+    stoppable                op{bus.read(rx), o};
+    op.stop();
+    mock::regs[at<"dr">] = 0x5A;
+    out.clear();
+    spi_t::on_rxne_irq();
+    expect(rx == std::array<std::byte, 4>{} and out.empty());
+  };
 }

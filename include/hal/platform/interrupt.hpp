@@ -295,15 +295,24 @@ namespace detail {
     std::array<handler, N - 1> vectors; ///< exception 1 (reset) on
   };
 
-  template <typename Manager, irq_num_t N>
+  /// Runs each of Irqs that has number N: several share a vector (F4's
+  /// EXTI15_10), and the manager would run none of them.
+  template <irq_num_t N, typename... Irqs>
   void isr() {
-    Manager::template run<N>();
+    (
+      [] {
+        if constexpr (Irqs::irq_number == N) {
+          interrupt::manager<interrupt::root<Irqs>, nvic,
+                             top_flows>::template run<N>();
+        }
+      }(),
+      ...);
   }
 
-  template <typename Manager, std::size_t I, typename... Irqs>
+  template <std::size_t I, typename... Irqs>
   constexpr auto vector() -> handler {
     if constexpr (((stdx::to_underlying(Irqs::irq_number) == I) or ...)) {
-      return &isr<Manager, irq_num_t{I}>;
+      return &isr<irq_num_t{I}, Irqs...>;
     } else if constexpr (I == 1) {
       return &_reset;
     } else if constexpr (I == 2) {
@@ -331,13 +340,13 @@ namespace detail {
     }
   }
 
-  template <typename Manager, typename... Irqs>
+  template <typename... Irqs>
   constexpr auto make_vector_table() {
     constexpr std::size_t n =
       std::max({std::size_t{16},
                 (std::size_t{stdx::to_underlying(Irqs::irq_number)} + 1)...});
     return [&]<std::size_t... I>(std::index_sequence<I...>) {
-      return vector_table<n>{&_estack, {vector<Manager, I + 1, Irqs...>()...}};
+      return vector_table<n>{&_estack, {vector<I + 1, Irqs...>()...}};
     }(std::make_index_sequence<n - 1>{});
   }
 } // namespace detail
@@ -346,7 +355,8 @@ namespace detail {
 /// Every image lists it, with no IRQs if it uses none.
 /// @tparam Irqs each component's `irq` type (hal::clock::irq, a USART's
 /// irq...),
-///   each once (see hal::interrupts).
+///   each once (see hal::interrupts). Those on one vector all run, so each
+///   checks its own flags; the last one listed sets the priority.
 template <typename... Irqs>
 struct interrupts_of {
   /// cib's interrupt manager over the listed IRQs.
@@ -356,7 +366,7 @@ struct interrupts_of {
   /// At the start of flash (linker script: .isr_vector first).
   [[gnu::used,
     gnu::section(".isr_vector")]] static constexpr auto vector_table =
-    detail::make_vector_table<manager, Irqs...>();
+    detail::make_vector_table<Irqs...>();
 
   /// Instantiates the vector table and enables the IRQs.
   static constexpr auto init = flow::action<"hal_interrupts">([] {
