@@ -229,6 +229,25 @@ if (options::write(s, 1000 * ms)) options::apply();  // resets; nothing stored i
 flash. Level 2, which is for ever, is never written. On F1 and F3 a power cut
 while storing leaves read-out protection on. Host test: `options`.
 
+## Backup SRAM
+
+`hal::backup_sram<mcu::pwr>` (`<hal/platform/power.hpp>`) is the RAM that a backup
+battery (VBAT) keeps: 4 KB on F2, F405 to F479, F7 and H7, 2 or 4 KB on H5, 2 KB on U5.
+Other parts have none, and it does not compile there.
+
+```cpp
+using ram = hal::backup_sram<mcu::pwr>;
+ram::enable();
+while (not ram::ready()) {} // before standby or losing power
+auto &saved = *reinterpret_cast<settings *>(ram::data().data());
+```
+
+It holds random bytes after the first power-up: keep a magic number or a CRC with the
+data. Keep the data aligned. On H7 clean the data cache after writing, and write whole
+words: the memory's ECC may hold back a part of one until the next write. On U5 it is
+kept only when the core runs from the LDO. For a few words on any other part, use the
+RTC's `backup()` or `hal::tamp`. Host test: `backup_sram`.
+
 ## Pin interrupts
 
 `hal::pin_irq<Pin, Edge>` (`<hal/platform/exti.hpp>`) is a pin's EXTI line:

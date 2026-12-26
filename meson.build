@@ -143,6 +143,7 @@ host_tests = {
   'rng': ['rng', ['!wb05', '!wb06', '!wb07', '!wb09', '!wl33']], # WB0x, WL3x: another IP
   'crs': ['crs', []],
   'tamp': ['tamp', []],
+  'backup_sram': ['pwr', ['f2', 'f405', 'f407', 'f415', 'f417', 'f427', 'f429', 'f437', 'f439', 'f446', 'f469', 'f479', 'f7', 'h5', '!h503', '!h523', '!h533', 'h7', 'u5']], # the test has the 4 KB H5s
   'lcd': ['lcd', ['!l0']], # L0: no LCDEN in the part data
   'dts': ['dts', ['!n6']],  # N6: another IP
   'math': ['cordic', []], # and fmac

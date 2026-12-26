@@ -10,6 +10,7 @@
 /// shortcut: no tamper detection, monotonic counter or secure/privileged
 /// split; reading needs no init() but the clock. Add them with the first app.
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/backup_domain.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/power.hpp>
 
@@ -42,25 +43,9 @@ struct tamp_v1 {
     }(std::make_integer_sequence<unsigned, 32>{});
   }();
 
-  /// PWR's register holding DBP.
-  static constexpr auto dbp_reg = [] {
-    if constexpr (detail::has_field<"pwr", "dbpcr", "dbp", mcu::pwr>) {
-      return stdx::ct_string{"dbpcr"}; // H5, N6
-    } else if constexpr (detail::has_field<"pwr", "dbpr", "dbp", mcu::pwr>) {
-      return stdx::ct_string{"dbpr"}; // U5
-    } else if constexpr (detail::has_field<"pwr", "cr1", "dbp", mcu::pwr>) {
-      return stdx::ct_string{"cr1"};
-    } else {
-      return stdx::ct_string{"cr"};
-    }
-  }();
-
   /// TAMP's clock, PWR's, and write access to the backup domain.
   static void init() {
-    if constexpr (detail::has_enable<mcu::pwr>) {
-      enable_clock<mcu::pwr>();
-    }
-    detail::set<"pwr", dbp_reg>(mcu::pwr, detail::value<"dbp">{1});
+    open_backup_domain();
     if constexpr (detail::has_enable<G>) {
       enable_clock<G>();
     }

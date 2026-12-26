@@ -29,9 +29,9 @@ auto main() -> int {
     mock::reset();
     bkp::init();
     constexpr auto bit =
-      std::string_view{bkp::dbp_reg}.starts_with("dbp") ? 1U : 1U << 8;
+      std::string_view{hal::ip::dbp_reg}.starts_with("dbp") ? 1U : 1U << 8;
     expect((mock::regs[d::clk::reg_address<decltype(mcu::pwr), "pwr",
-                                           bkp::dbp_reg>] &
+                                           hal::ip::dbp_reg>] &
             bit) != 0U);
   };
 

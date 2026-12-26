@@ -4,7 +4,7 @@
 /// stm32 implementation of <hal/power.hpp>: ip::pwr_v1 (CR/CSR: F0 to F4;
 /// CR1/CSR1/CSR2: F7), ip::pwr_v2 (CR1.LPMS, SR1/SCR: C0, G0, G4, L4, L5, U0,
 /// WB, WL), ip::pwr_v3 (PMCR or CPUCR/CSR3: H5, H7, N6), ip::pwr_v4 (PWRC:
-/// WB0x, WL3x, `mcu::pwrc`).
+/// WB0x, WL3x, `mcu::pwrc`); and the backup SRAM, ip::bkpsram_v1.
 ///
 /// @code
 /// using power = hal::power<mcu::pwr>;
@@ -12,7 +12,12 @@
 /// if (power::stop(hal::wake_source::rtc) == hal::wake_source::rtc) {
 ///   rtc::alarm_fired();
 /// }
+///
+/// using ram = hal::backup_sram<mcu::pwr>;
+/// ram::enable();
+/// ram::data()[0] = std::byte{1}; // still there after standby
 /// @endcode
+#include <hal/platform/ip/bkpsram_v1.hpp>
 #include <hal/platform/ip/pwr_v1.hpp>
 #include <hal/platform/ip/pwr_v2.hpp>
 #include <hal/platform/ip/pwr_v3.hpp>
@@ -58,6 +63,11 @@ namespace detail {
 /// @tparam G the instance (`mcu::pwr`).
 template <auto G>
 struct power : decltype(detail::select_pwr<G>()) {};
+
+/// RAM kept in standby and on VBAT (F2, F405 to F479, F7, H5, H7, U5).
+/// @tparam G its regulator's instance (`mcu::pwr`).
+template <auto G>
+struct backup_sram : ip::bkpsram_v1<G> {};
 
 /// @}
 } // namespace erworks::hal
