@@ -34,7 +34,8 @@ struct rtc_v2 {
   static constexpr std::uint32_t prediv_s =
     rtc_detail::rtc_hz<C.source> / 128U - 1U;
   static constexpr std::uint32_t prer    = 127U << 16U | prediv_s;
-  /// Backup registers the part has (BKP0R...).
+  /// Backup registers in the SVD (BKP0R...). Some parts have fewer (F303: 16,
+  /// or 5 on F303x6/x8): see the reference manual.
   static constexpr unsigned      backups = [] {
     unsigned n = 0;
     [&]<unsigned... I>(std::integer_sequence<unsigned, I...>) {

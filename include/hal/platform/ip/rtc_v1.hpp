@@ -30,7 +30,8 @@ struct rtc_v1 {
   static constexpr std::uint32_t alrie   = 1U << 1;
   /// PRL: RTC clocks a second, less one.
   static constexpr std::uint32_t prl     = rtc_detail::rtc_hz<C.source> - 1U;
-  /// Backup registers the part has.
+  /// Backup registers of the largest F1: low and medium density parts have
+  /// only 10, and the rest do nothing there.
   static constexpr unsigned      backups = [] {
     unsigned n = 0;
     [&]<unsigned... I>(std::integer_sequence<unsigned, I...>) {
