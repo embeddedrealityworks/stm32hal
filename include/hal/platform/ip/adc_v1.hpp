@@ -231,16 +231,21 @@ namespace ip {
   /// @tparam C channels, order, rate, scans per half.
   /// @tparam Handler a stream_sink of frame_type.
   /// @tparam Dma the ADC's DMA channel or stream.
-  template <auto G, adc_scan_config C, typename Handler, typename Dma>
+  /// @tparam Timer paces the scans.
+  template <auto            G,
+            adc_scan_config C,
+            typename Handler,
+            typename Dma,
+            auto Timer = mcu::tim3>
   struct adc_scan_base {
     static constexpr adc_scan_config settings =
       C; ///< The scan settings (hal::adc_stream).
     using frame_type =
       frame<std::uint16_t, C.channels>; ///< One scan's codes, in order.
     /// Paces the scans: its TRGO is EXTSEL's trigger.
-    /// shortcut: TIM3 only; pick the trigger when two scans need different
-    /// timers.
-    using trigger = periodic_v1<mcu::tim3, C.rate>;
+    /// shortcut: one timer a part; pick the trigger when two scans need
+    /// different ones.
+    using trigger = periodic_v1<Timer, C.rate>;
 
     static_assert(
       requires { Dma::irq_name; },

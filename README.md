@@ -268,14 +268,15 @@ if (press::wait(0 * ms)) { /* pressed since the last look */ }
 ## ADC stream
 
 `hal::adc_scan<G, {channels, rate, order, frames}, Handler, Dma>` scans
-`order` on every TIM3 update (TRGO) into a circular DMA buffer and calls
-`Handler::consume(half)` for each finished half (F1: ADC1, F3: ADC1 and ADC2,
-F2/F4/F7). A cib component; list its `irq` in `hal::interrupts`.
+`order` on every TIM3 update (TRGO; TIM2 on L41x to L44x) into a circular DMA buffer and calls
+`Handler::consume(half)` for each finished half (F1: ADC1; F3, G4: ADC1 and
+ADC2; F2, F4, F7, L4). A cib component; list its `irq` in `hal::interrupts`.
 
 ```cpp
 struct pots { static void consume(std::span<hal::frame<std::uint16_t, 2> const>); };
 using scan = hal::adc_scan<mcu::adc1, {.channels = 2, .rate = 100 * Hz, .order = {0, 1}},
-                           pots, hal::dma<mcu::dma2, 0, 0>>;   // F1, F3: hal::dma<mcu::dma1, 1>
+                           pots, hal::dma<mcu::dma2, 0, 0>>;   // F1, F3, L4: hal::dma<mcu::dma1, 1>
+// G4, L4+: hal::dma<mcu::dma1, 1, 5>, any channel with the ADC's DMAMUX request
 scan::start();
 ```
 
@@ -284,7 +285,7 @@ scan::start();
 `hal::dac_wave<G, {channels, rate, frames}, Handler, Dma>`
 (`<hal/platform/dac_wave.hpp>`) plays a circular DMA
 buffer, one frame on every TIM6 update, and calls `Handler::render(half)` to
-refill each half (F1 to F4). Codes are 0 to 4095; with two channels both outputs
+refill each half (F1 to F4, G4, L4). Codes are 0 to 4095; with two channels both outputs
 change at once. A cib component; list its `irq` in `hal::interrupts`. Host test:
 `dac_wave`.
 
@@ -292,6 +293,7 @@ change at once. A cib component; list its `irq` in `hal::interrupts`. Host test:
 struct tone { static void render(std::span<hal::frame<std::uint16_t, 1>>); };
 using wave = hal::dac_wave<mcu::dac, {.rate = 48000 * Hz}, tone,
                            hal::dma<mcu::dma2, 3>>;   // F2, F4: hal::dma<mcu::dma1, 5, 7>
+// L4: hal::dma<mcu::dma1, 3, 6>; G4, L4R, L4S: hal::dma<mcu::dma1, 1, 6>, any channel
 hal::pin<mcu::gpioa, 4>{}.analog();
 wave::start();
 ```

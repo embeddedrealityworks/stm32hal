@@ -1,6 +1,6 @@
-// F3 ADC (ISR/CR/CFGR) on mock registers, as ADC2. Hooks play the hardware:
-// calibration ends at once, ADEN sets ADRDY, ADSTART ends a conversion with
-// a code per channel.
+// F3, G4 and L4 ADC (ISR/CR/CFGR) on mock registers, as ADC2 (L4+: ADC). Hooks
+// play the hardware: calibration ends at once, ADEN sets ADRDY, ADSTART ends a
+// conversion with a code per channel.
 #include <hal/platform/adc.hpp>
 #include <hal/platform/dma.hpp>
 
@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 using boost::ut::expect;
 using boost::ut::operator""_test;
@@ -21,13 +22,29 @@ std::uint32_t volatile ms_ticks{};
 } // namespace erworks::hal::detail
 
 namespace {
-using adc_t = hal::adc<mcu::adc2>;
+constexpr auto             G      = mcu::HOST_INSTANCE;
+constexpr std::string_view family = mcu::config::mcu_family;
+constexpr std::string_view line   = mcu::config::mcu_line;
+constexpr bool             f3     = family == "f3";
+// From ST's headers: EXTSEL's place, and the code of the timer's TRGO.
+constexpr bool             tim2   = line == "l433";
+constexpr std::uint32_t    extsel = family == "g4" ? 4U << 5U
+                                    : tim2         ? 11U << 6U
+                                                   : 4U << 6U;
+constexpr auto             timer  = [] {
+  if constexpr (tim2) {
+    return mcu::tim2;
+  } else {
+    return mcu::tim3;
+  }
+}();
+
+using adc_t = hal::adc<G>;
 constexpr adc_t adc{};
-static_assert(
-  std::derived_from<adc_t, hal::ip::adc_v3<mcu::adc2, hal::adc_config{}>>);
+static_assert(std::derived_from<adc_t, hal::ip::adc_v3<G, hal::adc_config{}>>);
 
 auto addr(auto reg) {
-  return mock::address(mcu::adc2, reg);
+  return mock::address(G, reg);
 }
 
 constexpr std::uint32_t aden = 1U << 0U, adstart = 1U << 2U, adcal = 1U << 31U;
@@ -70,13 +87,13 @@ struct pots {
 };
 
 using scan = hal::adc_scan<
-  mcu::adc2,
+  G,
   {
     .channels = 6, .rate = 100 * Hz, .order = {1, 2, 3, 4, 5, 18},
               .frames = 2
 },
   pots,
-  hal::dma<mcu::dma2, 1>>;
+  hal::dma<mcu::dma2, 1, family == "g4" ? 36 : 0>>;
 static_assert(hal::adc_stream<scan>);
 
 auto dma(auto reg) {
@@ -85,37 +102,39 @@ auto dma(auto reg) {
 } // namespace
 
 auto main() -> int {
-  "stream: sequence over two registers, TIM3 TRGO, circular DMA"_test = [] {
-    hardware();
-    expect(adc_t::init().has_value()); // on already: starts all the same
-    mock::log.clear();
-    scan::start();
-    expect(scan::running());
-    expect(mock::regs[addr("sqr1"_r)] ==
-           (5U | 1U << 6U | 2U << 12U | 3U << 18U | 4U << 24U));
-    expect(mock::regs[addr("sqr2"_r)] == (5U | 18U << 6U));
-    expect(mock::regs[addr("sqr3"_r)] == 0U);
-    // DMAEN, DMACFG, EXTSEL 4, EXTEN rising.
-    expect(mock::regs[addr("cfgr"_r)] == (3U | 4U << 6U | 1U << 10U));
-    expect((mock::regs[addr("cr"_r)] & 0x1FU) == (aden | adstart));
-    expect(mock::regs[dma("cpar1"_r)] == addr("dr"_r));
-    expect(mock::regs[dma("cndtr1"_r)] == 24U); // 2 halves x 2 scans x 6
-    // 16 bits both sides, MINC, CIRC, HTIE, TCIE, EN; from the peripheral.
-    expect(mock::regs[dma("ccr1"_r)] == 0x5A7U);
-    expect(mock::regs[mock::address(mcu::tim3, "cr2"_r)] == 0x20U);
-    // The ADC was off before its calibration, and CFGR written before ADSTART.
-    bool off = false, calibrated_off = false, set_up = false;
-    for (auto const &a : mock::log) {
-      if (a.store and a.address == addr("cr"_r)) {
-        off            = off or (a.value & addis) != 0;
-        calibrated_off = calibrated_off or (off and (a.value & adcal) != 0);
-        expect((a.value & adstart) == 0U or set_up);
-      } else if (a.store and a.address == addr("cfgr"_r)) {
-        set_up = (a.value & 1U) != 0;
+  "stream: sequence over two registers, the timer's TRGO, circular DMA"_test =
+    [] {
+      hardware();
+      expect(adc_t::init().has_value()); // on already: starts all the same
+      mock::log.clear();
+      scan::start();
+      expect(scan::running());
+      expect(mock::regs[addr("sqr1"_r)] ==
+             (5U | 1U << 6U | 2U << 12U | 3U << 18U | 4U << 24U));
+      expect(mock::regs[addr("sqr2"_r)] == (5U | 18U << 6U));
+      expect(mock::regs[addr("sqr3"_r)] == 0U);
+      // DMAEN, DMACFG, EXTSEL, EXTEN rising.
+      expect(mock::regs[addr("cfgr"_r)] == (3U | extsel | 1U << 10U));
+      expect((mock::regs[addr("cr"_r)] & 0x1FU) == (aden | adstart));
+      expect(mock::regs[dma("cpar1"_r)] == addr("dr"_r));
+      expect(mock::regs[dma("cndtr1"_r)] == 24U); // 2 halves x 2 scans x 6
+      // 16 bits both sides, MINC, CIRC, HTIE, TCIE, EN; from the peripheral.
+      expect(mock::regs[dma("ccr1"_r)] == 0x5A7U);
+      expect(mock::regs[mock::address(timer, "cr2"_r)] == 0x20U);
+      // The ADC was off before its calibration, and CFGR written before
+      // ADSTART.
+      bool off = false, calibrated_off = false, set_up = false;
+      for (auto const &a : mock::log) {
+        if (a.store and a.address == addr("cr"_r)) {
+          off            = off or (a.value & addis) != 0;
+          calibrated_off = calibrated_off or (off and (a.value & adcal) != 0);
+          expect((a.value & adstart) == 0U or set_up);
+        } else if (a.store and a.address == addr("cfgr"_r)) {
+          set_up = (a.value & 1U) != 0;
+        }
       }
-    }
-    expect(calibrated_off);
-  };
+      expect(calibrated_off);
+    };
 
   "stream: halves to consume, everything off after stop"_test = [] {
     hardware();
@@ -133,7 +152,7 @@ auto main() -> int {
     expect(pots::calls == 2U and pots::first == 20U and pots::last == 35U);
     scan::stop();
     expect(not scan::running());
-    expect(mock::regs[mock::address(mcu::tim3, "cr1"_r)] == 0U);
+    expect(mock::regs[mock::address(timer, "cr1"_r)] == 0U);
     expect((mock::regs[addr("cr"_r)] & 0x1FU) == 0U);
     expect(mock::regs[addr("cfgr"_r)] == 0U);
     // Single conversions work again.
@@ -155,8 +174,9 @@ auto main() -> int {
       hardware();
       expect(adc_t::init().has_value());
       auto const ccr = mock::regs[mock::address(mcu::adc_common, "ccr"_r)];
-      expect(((ccr >> 16U) & 3U) == 2U); // CKMODE: HCLK / 2
-      expect(((mock::regs[addr("cr"_r)] >> 28U) & 3U) == 1U); // ADVREGEN on
+      // CKMODE: HCLK / 2, or 4; ADVREGEN on, out of deep power-down.
+      expect(((ccr >> 16U) & 3U) == (f3 ? 2U : 3U));
+      expect(((mock::regs[addr("cr"_r)] >> 28U) & 3U) == 1U);
       expect(mock::regs[addr("smpr1"_r)] == 0x3FFF'FFF8U);
       expect(mock::regs[addr("smpr2"_r)] == 0x07FF'FFFFU);
       // ADVREGEN went through 00 before 01, and ADCAL ran before ADEN.

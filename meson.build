@@ -123,9 +123,9 @@ host_tests = {
   'can': ['can1|can', []],
   'fdcan': ['fdcan1|fdcan', ['c0', 'g0', 'g4', 'gb', 'h5', 'l5', 'u3', 'u5', 'h7', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
   'adc': ['adc1', ['f1', 'f2', 'f4']],
-  'adc_v3': ['adc2', ['f3']],
+  'adc_v3': ['adc2|adc', ['f3', 'g4', 'l4']],
   'dac': ['dac|dac1|dac3', ['!wl33']], # dac3: G4's on-chip DAC
-  'dac_wave': ['dac|dac1', ['f1', 'f2', 'f3', 'f4']],
+  'dac_wave': ['dac|dac1', ['f1', 'f2', 'f3', 'f4', 'g4', 'l4', '!l412', '!l422']],
   'dma': ['dma1', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']], # fixed requests or CHSEL; and adc1
   'dma_families': ['dma1|gpdma1', ['g4', 'h5', 'h7', 'l4', 'u5']],
   'families': ['rcc', ['g4', 'h7', 'n6', 'wb', 'wl']],

@@ -2,8 +2,8 @@
 
 /// @defgroup dac_wave_v1 dac_wave_v1
 /// @ingroup ip
-/// Waveforms on the dac_v1 DAC (F1, F2, F3, F4), paced by TIM6 and fed by a
-/// circular DMA buffer.
+/// Waveforms on the dac_v1 DAC (F1, F2, F3, F4, G4, L4), paced by TIM6 and fed
+/// by a circular DMA buffer.
 #include <hal/dac.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/interrupt.hpp>
@@ -27,7 +27,7 @@ namespace erworks::hal::ip {
 /// @addtogroup dac_wave_v1
 /// @{
 
-/// Waveforms (hal::dac_stream) on F1, F2, F3 and F4: each TIM6 update (TRGO)
+/// Waveforms (hal::dac_stream) on F1 to F4, G4 and L4: each TIM6 update (TRGO)
 /// puts out one frame of a circular buffer and has the DMA fetch the next;
 /// Handler::render fills the halves. With two channels both change at once.
 ///
@@ -36,7 +36,9 @@ namespace erworks::hal::ip {
 /// @tparam C channels, rate, samples per half.
 /// @tparam Handler a stream_source of frame_type; codes are 0 to 4095.
 /// @tparam Dma DAC channel 1's DMA, for two channels too: F1 and F3
-/// hal::dma<mcu::dma2, 3>, F2 and F4 hal::dma<mcu::dma1, 5, 7>.
+/// hal::dma<mcu::dma2, 3>, F2 and F4 hal::dma<mcu::dma1, 5, 7>, L4
+/// hal::dma<mcu::dma1, 3, 6>, G4 and L4R/S any with DMAMUX request 6 (DAC1),
+/// L4P/Q 7.
 template <auto G, dac_wave_config C, typename Handler, typename Dma>
 struct dac_wave_v1 {
   static constexpr dac_wave_config settings =
@@ -44,18 +46,25 @@ struct dac_wave_v1 {
   using frame_type =
     frame<std::uint16_t,
           C.channels>; ///< One sample's codes, channel 1 first.
-  /// Paces the samples: its TRGO is TSEL's trigger 0.
+  /// Paces the samples with its TRGO.
   using trigger = periodic_v1<mcu::tim6, C.rate>;
 
-  static_assert(
-    [] {
-      constexpr std::string_view f = mcu::config::mcu_family;
-      return f == "f1" or f == "f2" or f == "f3" or f == "f4";
-    }(),
-    "hal: DAC stream of this family not implemented yet (F1, F2, F3, F4)");
+  /// @cond INTERNAL
+  using dac                                = dac_v1<G, dac_config{}>;
+  static constexpr std::string_view family = mcu::config::mcu_family;
+  static constexpr bool             l4plus = [] {
+    constexpr std::string_view line = mcu::config::mcu_line;
+    return line.starts_with("l4p") or line.starts_with("l4q") or
+           line.starts_with("l4r") or line.starts_with("l4s");
+  }();
+  /// @endcond
+  static_assert(family == "f1" or family == "f2" or family == "f3" or
+                  family == "f4" or family == "g4" or family == "l4",
+                "hal: DAC stream of this family not implemented yet (F1 to F4, "
+                "G4, L4)");
   static_assert(C.channels == 1 or C.channels == 2,
                 "hal: DAC stream of 1 or 2 channels");
-  static_assert(C.channels == 1 or dac_v1<G, dac_config{}>::two_channels,
+  static_assert(C.channels == 1 or dac::two_channels,
                 "hal: this DAC has one channel");
   static_assert(hz<C.rate> <= 1'000'000,
                 "hal: the DAC makes 1 million samples a second at most");
@@ -73,10 +82,16 @@ struct dac_wave_v1 {
   /// @cond INTERNAL
   static constexpr bool          has_sr   = detail::has_reg<"dac", "sr", G>;
   static constexpr std::uint32_t underrun = 1U << 13; // DMAUDR1
-  // EN, TEN, DMAEN of channel 1; channel 2's are 16 up, and its TSEL is
-  // cleared: trigger 0. Channel 1's DMA feeds both.
-  static constexpr std::uint32_t dmaen = 1U << 12, ten = 1U << 2, en = 1U,
-                                 select = 7U << 3;
+  // EN, TEN, TSEL, DMAEN of channel 1; channel 2's are 16 up. Channel 1's DMA
+  // feeds both. TIM6 is trigger 0, 5 on L4+ and 7 on G4, where TSEL has 4 bits
+  // from bit 2 and TEN is bit 1 (L4+'s SVDs have the older layout).
+  static constexpr bool          wide     = l4plus or family == "g4";
+  static constexpr std::uint32_t dmaen = 1U << 12, en = 1U,
+                                 ten    = wide ? 1U << 1 : 1U << 2,
+                                 select = wide ? 0xFU << 2 : 7U << 3,
+                                 tim6   = l4plus           ? 5U << 2
+                                          : family == "g4" ? 7U << 2
+                                                           : 0U;
   static constexpr std::uint32_t both   = C.channels == 2 ? 0x10001U : 1U;
   /// @endcond
 
@@ -102,7 +117,11 @@ struct dac_wave_v1 {
                                       buffer.data(), 2 * C.frames);
     }
     auto const cr = detail::get_reg<"dac", "cr">(G) & ~(select * both);
-    detail::set_reg<"dac", "cr">(G, cr | (en | ten) * both | dmaen);
+    if ((cr & 0x10001U) == 0) { // else hal::dac's init() has done it
+      dac::set_mode();
+    }
+    detail::set_reg<"dac", "cr">(G, cr | (en | ten | tim6) * both | dmaen);
+    dac::wait_ready(en * both);
     trigger::start();
   }
 

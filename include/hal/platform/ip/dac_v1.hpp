@@ -33,8 +33,14 @@ namespace ip {
   /// @tparam C its configuration.
   template <auto G, dac_config C>
   struct dac_v1 : dac_base {
-    /// U0, WL and smaller parts have channel 1 only.
-    static constexpr bool two_channels   = detail::has_reg<"dac", "dhr12r2", G>;
+    /// U0, WL and smaller parts have channel 1 only; so do L45x and L46x,
+    /// whatever their SVDs say.
+    static constexpr bool two_channels =
+      detail::has_reg<"dac", "dhr12r2", G> and[] {
+      constexpr std::string_view line = mcu::config::mcu_line;
+      return not line.starts_with("l45") and not line.starts_with("l46");
+    }
+    ();
     static constexpr unsigned   channels = two_channels ? 2 : 1; ///< Outputs.
     static constexpr unsigned   bits     = 12; ///< Resolution.
     static constexpr millivolts full_scale =
@@ -63,6 +69,19 @@ namespace ip {
     /// void in hal::dac_device); write() then goes ahead.
     static void init() {
       enable_clock<G>();
+      set_mode();
+      // EN1 (bit 0), EN2 (bit 16); trigger off, buffer on: BOFFx = 0 on
+      // F1-F4/L1, and the reset MCR (MODEx = 0) where the buffer moved there
+      // (G4, L4, U5...).
+      constexpr std::uint32_t enabled =
+        (C.channel1 ? 1U : 0U) | (two_channels and C.channel2 ? 1U << 16U : 0U);
+      detail::set_reg<"dac", "cr">(G, enabled);
+      wait_ready(enabled);
+    }
+
+    /// MCR, where it needs more than its reset value: while both channels are
+    /// off.
+    static void set_mode() {
       if constexpr (hfsel or internal) {
         // MODEx 0 (pin, buffered) where the buffer moved to MCR (G0, G4, H5,
         // H7, L4, L5, U0, U3, U5), or 3 on G4's internal DACs.
@@ -70,16 +89,13 @@ namespace ip {
         detail::set_reg<"dac", "mcr">(G, hfsel_code << 14 | mode |
                                            (two_channels ? mode << 16 : 0U));
       }
-      // EN1 (bit 0), EN2 (bit 16); trigger off, buffer on: BOFFx = 0 on
-      // F1-F4/L1, and the reset MCR (MODEx = 0) where the buffer moved there
-      // (G4, L4, U5...).
-      detail::set_reg<"dac", "cr">(
-        G, (C.channel1 ? 1U : 0U) |
-             (two_channels and C.channel2 ? 1U << 16U : 0U));
+    }
+
+    /// Waits for DACxRDY, where SR has them.
+    /// @param enabled the channels, as CR's EN bits (0 and 16).
+    static void wait_ready(std::uint32_t enabled) {
       if constexpr (ready_flags) {
-        std::uint32_t const want =
-          (C.channel1 ? 1U << 11 : 0U) |
-          (two_channels and C.channel2 ? 1U << 27 : 0U);
+        std::uint32_t const want = enabled << 11U;
         static_cast<void>(detail::poll([want] -> result<bool> {
           return (detail::get_reg<"dac", "sr">(G) & want) == want;
         }));
