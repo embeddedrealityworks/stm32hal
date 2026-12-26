@@ -196,6 +196,23 @@ tick::start(); tick::wait(20 * ms);
 
 Host test: `tim` with `tim1` and `tim3`.
 
+## Option bytes
+
+`hal::options<mcu::flash>` (`<hal/platform/flash.hpp>`, F1 to F4) reads and
+stores the read-out protection, write protection, hardware watchdog and resets
+in stop and standby; the other option bytes keep their values.
+
+```cpp
+using options = hal::options<mcu::flash>;
+auto s = options::read();
+s.write_protected |= options::write_bit(0);          // the first 4 KB (F1, F3) or sector
+if (options::write(s, 1000 * ms)) options::apply();  // resets; nothing stored if unchanged
+```
+
+`protect(level1, ...)` keeps debuggers out; going back to `none` erases the whole
+flash. Level 2, which is for ever, is never written. On F1 and F3 a power cut
+while storing leaves read-out protection on. Host test: `options`.
+
 ## Pin interrupts
 
 `hal::pin_irq<Pin, Edge>` (`<hal/platform/exti.hpp>`) is a pin's EXTI line:

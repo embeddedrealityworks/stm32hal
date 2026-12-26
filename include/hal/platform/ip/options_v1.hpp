@@ -1,0 +1,321 @@
+#pragma once
+
+/// @defgroup options_v1 options_v1
+/// @ingroup ip
+/// Option bytes: in memory, erased and programmed together (F1, F3), or in a
+/// register (OPTCR: F2, F4).
+///
+/// Level 2 of the read-out protection, which can never be undone, is never
+/// written; on a chip that has it nothing can be changed any more.
+#include <hal/flash.hpp>
+#include <hal/platform/boot.hpp>
+#include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/flash_v1.hpp>
+
+#include <stm32/mcu.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+namespace erworks::hal {
+/// @addtogroup options_v1
+/// @{
+
+/// What the option bytes hold.
+struct option_settings {
+  readout_protection protection = readout_protection::none; ///< Read-out.
+  bool               hardware_watchdog = false; ///< IWDG on from reset.
+  bool               reset_in_stop     = false; ///< Entering stop resets.
+  bool               reset_in_standby  = false; ///< Entering standby resets.
+  /// Write-protected flash, a bit for each unit: see write_bit().
+  std::uint32_t      write_protected   = 0;
+
+  /// Field by field.
+  friend constexpr auto operator==(option_settings const &,
+                                   option_settings const &) -> bool = default;
+};
+
+namespace ip {
+  /// @addtogroup options_v1
+  /// @{
+
+  /// Where F1 and F3 map the option bytes. Host tests pass a buffer instead.
+  struct mapped_options {
+    /// The read-out protection byte's address.
+    static auto base() -> std::uintptr_t {
+      return 0x1FFF'F800U;
+    }
+  };
+
+  /// What both kinds do with read() and write().
+  /// @tparam Options the kind.
+  template <typename Options>
+  struct options_base {
+    /// The stored read-out protection; level 2 reads as level1.
+    static auto protection() -> readout_protection {
+      return Options::read().protection;
+    }
+
+    /// Stores the read-out protection.
+    /// Going from level1 back to none ERASES THE WHOLE FLASH, this program
+    /// included.
+    /// @return as write().
+    static auto protect(readout_protection p, milliseconds timeout)
+      -> result<> {
+      auto s       = Options::read();
+      s.protection = p;
+      return Options::write(s, timeout);
+    }
+
+    /// Whether the option bytes make the chip boot from flash whatever the
+    /// BOOT0 pin says: these families cannot, the pin decides.
+    /// @return false.
+    static auto boot_from_flash() -> bool {
+      return false;
+    }
+
+    /// @return nothing for false; Error::absent for true.
+    static auto set_boot_from_flash(bool on, milliseconds /*timeout*/)
+      -> result<> {
+      if (on) {
+        return std::unexpected(Error::absent);
+      }
+      return {};
+    }
+  };
+
+  /// Option bytes in memory (F1, F3): each a byte and its complement.
+  ///
+  /// They are erased together, so write() stores all of them again. Without
+  /// power in that moment (some 50 ms) the chip is left with read-out
+  /// protection on, and a debugger can only free it by erasing the flash.
+  /// @tparam G the instance (`mcu::flash`).
+  /// @tparam Mem where the option bytes are mapped.
+  template <auto G, typename Mem = mapped_options>
+  struct option_bytes_v1 : options_base<option_bytes_v1<G, Mem>> {
+    /// @cond INTERNAL
+    static constexpr bool f1 =
+      std::string_view{mcu::config::mcu_family} == "f1";
+    static constexpr std::uint8_t  level0 = f1 ? 0xA5 : 0xAA, level1 = 0xBB,
+                                   level2 = 0xCC; // F1: no level 2
+    static constexpr std::uint32_t optpg = 1U << 4, opter = 1U << 5,
+                                   strt = 1U << 6, lock = 1U << 7,
+                                   optwre = 1U << 9, launch = 1U << 13;
+    static constexpr std::uint32_t bsy = 1U << 0, pgerr = 1U << 2,
+                                   wrprterr = 1U << 4;
+    // RDP, USER, two of the user's own, WRP0-3.
+    using bytes                             = std::array<std::uint8_t, 8>;
+    /// @endcond
+
+    /// write_protected's bit for a flash address, counted from 0: 4 KB each,
+    /// the last one for all from 124 KB on.
+    static constexpr auto write_bit(std::uint32_t addr) -> std::uint32_t {
+      return 1U << std::min<std::uint32_t>(addr / 4096U, 31U);
+    }
+
+    /// What is stored, in force since the last reset or from the next one on.
+    static auto read() -> option_settings {
+      auto const b = load();
+      return {.protection        = b[0] == level0 ? readout_protection::none
+                                                  : readout_protection::level1,
+              .hardware_watchdog = (b[1] & 1U) == 0,
+              .reset_in_stop     = (b[1] & 2U) == 0,
+              .reset_in_standby  = (b[1] & 4U) == 0,
+              .write_protected =
+                ~(b[4] | std::uint32_t{b[5]} << 8U |
+                  std::uint32_t{b[6]} << 16U | std::uint32_t{b[7]} << 24U)};
+    }
+
+    /// Stores s, in force from the next reset on (F3: a power-on one, or
+    /// apply()); the option bytes that s doesn't have stay. Does nothing when s
+    /// is what is stored already.
+    /// @param s what to store; protection none where it was level1 erases the
+    /// whole flash.
+    /// @param timeout for each step: the erase, and up to eight bytes.
+    /// @return nothing; Error::denied at level 2, or when the flash refuses;
+    /// Error::bus when the bytes don't read back as written; Error::timeout.
+    static auto write(option_settings const &s, milliseconds timeout)
+      -> result<> {
+      if (read() == s) {
+        return {};
+      }
+      auto b = load();
+      if (not f1 and b[0] == level2) {
+        return std::unexpected(Error::denied);
+      }
+      b[0] = s.protection == readout_protection::none ? level0 : level1;
+      b[1] = static_cast<std::uint8_t>(
+        (b[1] & ~7U) | (s.hardware_watchdog ? 0U : 1U) |
+        (s.reset_in_stop ? 0U : 2U) | (s.reset_in_standby ? 0U : 4U));
+      for (unsigned i = 0; i < 4; ++i) {
+        b[4 + i] = static_cast<std::uint8_t>(~s.write_protected >> (8U * i));
+      }
+
+      unlock();
+      auto const r = store(b, timeout);
+      detail::set_reg<"flash", "cr">(G, lock); // and OPTWRE off
+      if (r and load() != b) {
+        return std::unexpected(Error::bus);
+      }
+      return r;
+    }
+
+    /// Resets the chip, which puts what is stored into force.
+    [[noreturn]] static void apply() {
+      if constexpr (not f1) {
+        unlock();
+        detail::set_reg<"flash", "cr">(G, optwre | launch);
+      }
+      system_reset();
+    }
+
+  private:
+    static auto at(std::size_t i) -> std::uint16_t volatile & {
+      return reinterpret_cast<std::uint16_t volatile *>(Mem::base())[i];
+    }
+
+    /// The bytes; one whose complement is wrong counts as erased, as it does
+    /// for the chip.
+    static auto load() -> bytes {
+      bytes b{};
+      for (std::size_t i = 0; i < b.size(); ++i) {
+        unsigned const v = at(i);
+        b[i] = ((v ^ v >> 8U) & 0xFFU) == 0xFFU ? static_cast<std::uint8_t>(v)
+                                                : std::uint8_t{0xFF};
+      }
+      return b;
+    }
+
+    static void unlock() {
+      flash_detail::unlock<G, lock>();
+      detail::set_reg<"flash", "optkeyr">(G, flash_detail::key1);
+      detail::set_reg<"flash", "optkeyr">(G, flash_detail::key2);
+    }
+
+    static auto wait(milliseconds timeout) -> result<> {
+      return flash_detail::wait<G, bsy, wrprterr, pgerr>(timeout);
+    }
+
+    /// Erases, then programs: the read-out protection first, as it is on
+    /// meanwhile.
+    static auto store(bytes const &b, milliseconds timeout) -> result<> {
+      if (auto r = wait(timeout); not r) {
+        return r;
+      }
+      detail::set_reg<"flash", "cr">(G, optwre | opter);
+      detail::set_reg<"flash", "cr">(G, optwre | opter | strt);
+      if (auto r = wait(timeout); not r) {
+        return r;
+      }
+      detail::set_reg<"flash", "cr">(G, optwre | optpg);
+      for (std::size_t i = 0; i < b.size(); ++i) {
+        if (b[i] == 0xFF) {
+          continue; // as erased
+        }
+        at(i) = static_cast<std::uint16_t>(b[i] | (~b[i] & 0xFFU) << 8U);
+        if (auto r = wait(timeout); not r) {
+          return r;
+        }
+      }
+      return {};
+    }
+  };
+
+  /// Option bytes in OPTCR (F2, F4), which the flash stores when told to.
+  /// @tparam G the instance (`mcu::flash`).
+  template <auto G>
+  struct option_bytes_v2 : options_base<option_bytes_v2<G>> {
+    /// @cond INTERNAL
+    static constexpr std::uint32_t level0 = 0xAA, level1 = 0x55, level2 = 0xCC;
+    static constexpr std::uint32_t optlock = 1U << 0, optstrt = 1U << 1,
+                                   wdg_sw = 1U << 5, nrst_stop = 1U << 6,
+                                   nrst_stdby = 1U << 7, rdp = 0xFFU << 8U,
+                                   sprmod = 1U << 31U;
+    static constexpr std::uint32_t nwrp =
+      detail::field_mask<"flash", "optcr", "nwrp", G>;
+    static constexpr std::uint32_t ours =
+      wdg_sw | nrst_stop | nrst_stdby | rdp | nwrp;
+    using sectors = flash_sectors<G, 1024>;
+    /// @endcond
+
+    /// write_protected's bit for a flash address, counted from 0: one for each
+    /// sector.
+    static constexpr auto write_bit(std::uint32_t addr) -> std::uint32_t {
+      return 1U << sectors::sector(addr);
+    }
+
+    /// What is stored, in force since the last reset or from the next one on.
+    static auto read() -> option_settings {
+      auto const v = detail::get_reg<"flash", "optcr">(G);
+      return {.protection        = (v & rdp) >> 8U == level0
+                                     ? readout_protection::none
+                                     : readout_protection::level1,
+              .hardware_watchdog = (v & wdg_sw) == 0,
+              .reset_in_stop     = (v & nrst_stop) == 0,
+              .reset_in_standby  = (v & nrst_stdby) == 0,
+              // With SPRMOD a 1 protects (from reads as data too).
+              .write_protected = (((v & sprmod) != 0 ? v : ~v) & nwrp) >> 16U};
+    }
+
+    /// Stores s, in force from the next reset on (the read-out protection: a
+    /// power-on one); the option bytes that s doesn't have stay. Does nothing
+    /// when s is what is stored already.
+    /// @param s what to store; protection none where it was level1 erases the
+    /// whole flash: allow that 30 s.
+    /// @param timeout for the whole.
+    /// @return nothing; Error::denied at level 2, with SPRMOD (sectors
+    /// protected from being read as data) on, for a sector the chip doesn't
+    /// have, or when the flash refuses; Error::bus; Error::timeout.
+    static auto write(option_settings const &s, milliseconds timeout)
+      -> result<> {
+      if (read() == s) {
+        return {};
+      }
+      auto const old = detail::get_reg<"flash", "optcr">(G);
+      if ((old & rdp) >> 8U == level2 or (old & sprmod) != 0 or
+          (s.write_protected & ~(nwrp >> 16U)) != 0) {
+        return std::unexpected(Error::denied);
+      }
+      auto const next =
+        (old & ~(ours | optstrt | optlock)) |
+        (s.protection == readout_protection::none ? level0 : level1) << 8U |
+        (s.hardware_watchdog ? 0U : wdg_sw) |
+        (s.reset_in_stop ? 0U : nrst_stop) |
+        (s.reset_in_standby ? 0U : nrst_stdby) |
+        (~(s.write_protected << 16U) & nwrp);
+
+      if (auto r = wait(timeout); not r) {
+        return r;
+      }
+      if ((old & optlock) != 0) {
+        detail::set_reg<"flash", "optkeyr">(G, 0x0819'2A3BU);
+        detail::set_reg<"flash", "optkeyr">(G, 0x4C5D'6E7FU);
+      }
+      detail::set_reg<"flash", "optcr">(G, next);
+      detail::set_reg<"flash", "optcr">(G, next | optstrt);
+      auto const r = wait(timeout);
+      detail::set_reg<"flash", "optcr">(G, next | optlock);
+      return r;
+    }
+
+    /// Resets the chip, which puts what is stored into force, but for the
+    /// read-out protection: that takes a power cycle.
+    [[noreturn]] static void apply() {
+      system_reset();
+    }
+
+  private:
+    static auto wait(milliseconds timeout) -> result<> {
+      return flash_detail::wait<G, sectors::bsy, sectors::wrperr, sectors::bad>(
+        timeout);
+    }
+  };
+
+  /// @}
+} // namespace ip
+
+/// @}
+} // namespace erworks::hal

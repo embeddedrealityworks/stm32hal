@@ -17,8 +17,10 @@
 #include <hal/platform/ip/flash_v2.hpp>
 #include <hal/platform/ip/flash_v3.hpp>
 #include <hal/platform/ip/flash_v4.hpp>
+#include <hal/platform/ip/options_v1.hpp>
 
 #include <cstdint>
+#include <string_view>
 
 namespace erworks::hal {
 /// @addtogroup flash
@@ -71,6 +73,40 @@ namespace detail {
 /// @tparam Mem where it is mapped; host tests pass a buffer.
 template <auto G, std::uint32_t Kb, typename Mem = ip::mapped_flash>
 struct flash : decltype(detail::select_flash<G, Kb, Mem>()) {};
+
+namespace detail {
+  template <auto G>
+  auto select_options() {
+    constexpr std::string_view f = mcu::config::mcu_family;
+    if constexpr (f == "f1" or f == "f3") {
+      return ip::option_bytes_v1<G>{};
+    } else if constexpr (f == "f2" or f == "f4") {
+      return ip::option_bytes_v2<G>{};
+    } else {
+      static_assert(group<G>, "hal: flash not on this part");
+      static_assert(!group<G>, "hal: option bytes of this family not "
+                               "implemented yet (F1, F2, F3, F4)");
+    }
+  }
+} // namespace detail
+
+/// The option bytes, a hal::option_bytes: read-out and write protection, the
+/// hardware watchdog, resets in stop and standby. ip::option_bytes_v1 (F1, F3)
+/// or ip::option_bytes_v2 (F2, F4).
+/// @code
+/// using options = hal::options<mcu::flash>;
+/// auto s = options::read();
+/// s.write_protected |= options::write_bit(0); // the bootloader
+/// if (options::write(s, 1000 * ms)) {         // nothing to do: no wear
+///   options::apply();                         // resets
+/// }
+/// @endcode
+///
+/// Read-out protection level1 keeps debuggers out, and taking it off again
+/// erases the whole flash.
+/// @tparam G the instance (`mcu::flash`).
+template <auto G>
+struct options : decltype(detail::select_options<G>()) {};
 
 /// @}
 } // namespace erworks::hal

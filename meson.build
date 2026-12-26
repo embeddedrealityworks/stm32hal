@@ -176,6 +176,7 @@ host_tests = {
   'gpio': ['gpioa', []],
   'watchdog': ['iwdg', []], # and wwdg
   'flash': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4']],
+  'options': ['flash', ['f1', 'f2', 'f3', 'f4']],
   'crc': ['crc', []],
   'rtc': ['rtc', ['f1', 'f2', 'f3', 'f4']],
   'power': ['pwr', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']],
