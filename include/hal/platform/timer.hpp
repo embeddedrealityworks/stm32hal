@@ -11,6 +11,8 @@
 /// led::init();  led::duty(1, 250);                   // CH1 at 25 %
 /// using knob = hal::encoder<mcu::tim4, {.filter = 6}>;
 /// knob::init(); auto n = knob::count();
+/// using fan = hal::capture<mcu::tim3, 1>;            // period, high time
+/// fan::init(); auto p = fan::read(100 * ms);
 /// using tick = hal::periodic<mcu::tim3, 100 * Hz>;   // also an ADC trigger
 /// tick::start(); tick::wait(20 * ms);
 /// @endcode
@@ -73,6 +75,15 @@ struct bridge : decltype(detail::select_bridge<G, C>()) {};
 /// @tparam C direction, filter.
 template <auto G, encoder_config C = encoder_config{}>
 struct encoder : ip::encoder_v1<G, C> {
+  static_assert((detail::check_timer<G>(), true));
+};
+
+/// Period and high time of a signal on channel 1 or 2 (ip::capture_v1), a
+/// hal::pulse_capture.
+/// @tparam G the timer instance.
+/// @tparam Channel the pin's channel.
+template <auto G, unsigned Channel>
+struct capture : ip::capture_v1<G, Channel> {
   static_assert((detail::check_timer<G>(), true));
 };
 

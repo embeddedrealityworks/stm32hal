@@ -186,6 +186,8 @@ using half = hal::bridge<mcu::tim1, {.dead_time_ns = 500}>;    // CHx + CHxN
 half::init(); half::duty(1, 500); half::outputs(true);
 using knob = hal::encoder<mcu::tim4, {.filter = 6}>;           // 4 counts a detent
 knob::init(); auto n = knob::count();
+using fan  = hal::capture<mcu::tim3, 1>;                       // CH1 or CH2, 1 us, to 65 ms
+fan::init();  auto p = fan::read(100 * ms);                    // p->period_us, p->width_us
 using shot = hal::pulse_out<mcu::tim3>;                        // one pulse, CH1
 shot::init(150); shot::fire();                                 // 150 us
 using tick = hal::periodic<mcu::tim3, 100 * Hz>;               // and TRGO

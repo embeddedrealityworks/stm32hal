@@ -4,7 +4,8 @@
 /// @ingroup ip
 /// General-purpose and advanced timers (TIMx with CCMR/CCER, F1, F3, F4: the
 /// same register names): one timer instance in one role. PWM, complementary
-/// PWM with dead time, quadrature encoder, one pulse, and a periodic update
+/// PWM with dead time, quadrature encoder, input capture, one pulse, and a
+/// periodic update
 /// event that also triggers ADCs (TRGO). Channels are 1 to 4, as the
 /// datasheets name them; the pins are the app's (alternate function).
 ///
@@ -247,6 +248,83 @@ namespace ip {
     static void reset() {
       detail::set_reg<"tim", "cnt">(G, 0);
     }
+  };
+
+  /// Period and high time of the signal on channel 1 or 2 (hal::pulse_capture),
+  /// in the timer's PWM input mode: both channels capture that one pin, one at
+  /// its rising edge, which also restarts the count, the other at its falling
+  /// edge. In microseconds, periods up to 65 ms; a signal that is slower or
+  /// stands still reads as Error::timeout.
+  /// @tparam G the timer instance.
+  /// @tparam Channel the pin's channel, 1 or 2; the other one is in use too.
+  template <auto G, unsigned Channel>
+  struct capture_v1 : tim_v1<G> {
+    static_assert(Channel == 1 or Channel == 2,
+                  "hal: capture on channel 1 or 2 (PWM input mode)");
+    static_assert(detail::has_reg<"tim", "smcr", G> and
+                    detail::has_reg<"tim", "ccr2", G>,
+                  "hal: capture needs a timer with two channels and a slave "
+                  "mode (not TIM10, 11, 13, 14, 16, 17)");
+    static_assert(tim_v1<G>::clk % 1'000'000 == 0,
+                  "hal: capture counts microseconds: timer clock a whole MHz");
+
+    /// Clock at 1 MHz, both captures, reset mode, counting.
+    static void init() {
+      using namespace detail::tim;
+      constexpr bool first = Channel == 1;
+      enable_clock<G>();
+      detail::set_reg<"tim", "cr1">(G, 0);
+      detail::set_reg<"tim", "smcr">(G, 0);
+      detail::set_reg<"tim", "ccer">(G, 0); // CCxS changes only while off
+      detail::set_reg<"tim", "psc">(G, tim_v1<G>::clk / 1'000'000 - 1);
+      detail::set_reg<"tim", "arr">(G, 0xFFFF);
+      // CC1S, CC2S: 1 its own pin, 2 the other channel's.
+      detail::set_reg<"tim", ccmr<G, '1'>>(G, first ? 1U | 2U << 8U
+                                                    : 2U | 1U << 8U);
+      // CC1E, CC2E, and CCxP (falling) for the one that takes the width.
+      detail::set_reg<"tim", "ccer">(G, 0x11U | (first ? 1U << 5U : 1U << 1U));
+      // TS: TI1FP1 or TI2FP2; SMS: reset mode.
+      detail::set_reg<"tim", "smcr">(G, (first ? 5U : 6U) << 4U | 4U);
+      detail::set_reg<"tim", "egr">(G, ug); // load PSC
+      detail::set_reg<"tim", "sr">(G, 0);
+      synced = false;
+      detail::set_reg<"tim", "cr1">(G, urs | cen);
+    }
+
+    /// The last full period since the last read(), or the next one. Called late
+    /// in a changing signal, the width may already be the next pulse's.
+    /// @param timeout how long to wait; after init() or a pause in the signal
+    /// it takes two rising edges.
+    /// @return the period and the high time, to 1 us; or Error::timeout.
+    static auto read(milliseconds timeout) -> result<pulse> {
+      constexpr std::uint32_t rising  = 1U << Channel; // CCxIF
+      auto const              expired = clock{}.deadline(timeout);
+      while (true) {
+        auto const status = detail::get_reg<"tim", "sr">(G);
+        if ((status & detail::tim::uif) != 0) {
+          // It counted past 65 ms: the next edge ends no period we know.
+          synced = false;
+          detail::set_reg<"tim", "sr">(G, ~(detail::tim::uif | rising));
+        } else if ((status & rising) != 0) {
+          detail::set_reg<"tim", "sr">(G, ~rising); // rc_w0
+          auto const first  = detail::get_reg<"tim", "ccr1">(G) & 0xFFFFU;
+          auto const second = detail::get_reg<"tim", "ccr2">(G) & 0xFFFFU;
+          if (synced) {
+            // The count restarts just after the capture: one short.
+            return Channel == 1 ? pulse{first + 1, second + 1}
+                                : pulse{second + 1, first + 1};
+          }
+          synced = true;
+        }
+        if (expired()) {
+          return std::unexpected(Error::timeout);
+        }
+      }
+    }
+
+  private:
+    static constexpr std::uint32_t urs = 1U << 2U; // CR1: UIF on overflow only
+    static inline bool synced = false; ///< The count began at a rising edge.
   };
 
   /// One pulse on channel 1 (hal::one_pulse): fire() makes one high pulse of

@@ -104,6 +104,66 @@ auto main() -> int {
     expect(e::count() == 0);
   };
 
+  "capture: PWM input mode on either channel"_test = [&] {
+    mock::reset();
+    using c = hal::capture<t3, 1>;
+    static_assert(hal::pulse_capture<c>);
+    c::init();
+    expect(mock::regs[addr<t3, "psc">()] == c::clk / 1'000'000 - 1);
+    expect(mock::regs[addr<t3, "arr">()] == 0xFFFFU);
+    expect(mock::regs[addr<t3, hal::ip::ccmr<t3, '1'>>()] == 0x0201U);
+    expect(mock::regs[addr<t3, "ccer">()] == 0x31U);
+    expect(mock::regs[addr<t3, "smcr">()] == 0x54U);
+    expect(mock::regs[addr<t3, "cr1">()] == 0x5U); // URS, CEN
+    hal::capture<t3, 2>::init();
+    expect(mock::regs[addr<t3, hal::ip::ccmr<t3, '1'>>()] == 0x0102U);
+    expect(mock::regs[addr<t3, "ccer">()] == 0x13U);
+    expect(mock::regs[addr<t3, "smcr">()] == 0x64U);
+  };
+
+  "capture: a period needs two edges, and none after an overflow"_test = [&] {
+    mock::reset();
+    using c = hal::capture<t3, 2>;
+    c::init();
+    // SR is rc_w0: a stored 0 clears, a 1 does nothing.
+    static std::uint32_t raised;
+    auto const           flags = [&](std::uint32_t v) {
+      mock::regs[addr<t3, "sr">()] = raised = v;
+    };
+    flags(0);
+    mock::on_store[addr<t3, "sr">()] = [](std::uint32_t &v) {
+      v = raised &= v;
+    };
+    mock::regs[addr<t3, "ccr2">()] = 19999;
+    mock::regs[addr<t3, "ccr1">()] = 1499;
+    auto const timeout             = [] {
+      auto const r = c::read(0 * ms);
+      return not r and r.error() == hal::Error::timeout;
+    };
+    expect(timeout()); // nothing yet
+    flags(1U << 1U);   // the falling edge only
+    expect(timeout());
+    flags(1U << 2U); // the first rising edge: counted from init()
+    expect(timeout());
+    flags(0b110U);
+    expect(c::read(0 * ms) == hal::pulse{20000, 1500});
+    expect(timeout()); // each period once
+    flags(0b101U);     // stood still, then an edge
+    expect(timeout());
+    expect(mock::regs[addr<t3, "sr">()] == 0U);
+    flags(0b100U);
+    expect(timeout());
+    flags(0b100U);
+    expect(c::read(0 * ms) == hal::pulse{20000, 1500});
+    // Channel 1 takes them the other way round.
+    using first = hal::capture<t3, 1>;
+    first::init();
+    flags(0b10U);
+    expect(not first::read(0 * ms).has_value());
+    flags(0b10U);
+    expect(first::read(0 * ms) == hal::pulse{1500, 20000});
+  };
+
   "one pulse: 1 MHz, PWM mode 2 from 1 to the width, fired by CEN"_test = [&] {
     mock::reset();
     using o = hal::pulse_out<t3>;
