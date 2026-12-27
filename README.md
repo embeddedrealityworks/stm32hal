@@ -378,6 +378,23 @@ press::enable();
 if (press::wait(0 * ms)) { /* pressed since the last look */ }
 ```
 
+## SD card
+
+`hal::sd_card<G, KernelHz, Dma>` (`<hal/platform/sd.hpp>`) is a `hal::block_device` on SDIO
+or SDMMC. Without a `Dma` it is polled, 8 MHz, a command a block. With one a whole span is
+one command at up to 25 MHz and the CPU is free meanwhile; the card is then a cib component
+with an `irq` for `hal::interrupts`:
+
+```cpp
+using card = hal::sd_card<mcu::sdio, 0, hal::dma<mcu::dma2, 3, 4>>;  // F2, F4, F7
+// F1, L1: hal::dma<mcu::dma2, 4>; L4: hal::dma<mcu::dma2, 4, 7>; L4+, L5, H5, H7: hal::sd_idma
+alignas(4) std::array<std::byte, 4096> buffer;   // not word aligned: polled after all
+card::read(0, buffer) | hal::timeout_after(500 * ms);
+```
+
+With the Cortex-M7's data cache on (F7, H7), clean the span before `write` and invalidate it
+around `read`. On H7 SDMMC1 reaches only the AXI SRAM. Host test: `sd`.
+
 ## LIN
 
 `hal::lin<G, C>` (`<hal/platform/lin.hpp>`) is a LIN 2.x commander on a USART with LIN mode,

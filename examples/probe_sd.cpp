@@ -1,6 +1,7 @@
 // M25 probe, SD card host (built when PROBE_SD is set).
 #include "probe.hpp"
 
+#include <hal/platform/dma.hpp>
 #include <hal/platform/sd.hpp>
 
 #include <array>
@@ -21,4 +22,12 @@ void probe_sd() {
   start(sd::read(0, b));
   start(sd::write(0, b));
   sink = sd::block_count() != 0;
+#ifdef PROBE_SD_DMA
+  using fast = hal::sd_card<mcu::PROBE_SD, kernel, PROBE_SD_DMA>;
+  static_assert(hal::block_device<fast> and sizeof(fast::irq) > 0);
+  start(fast::init());
+  start(fast::read(0, b));
+  start(fast::write(0, b));
+  fast::on_irq();
+#endif
 }

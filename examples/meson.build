@@ -88,6 +88,16 @@ if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 
   probe_args += '-DPROBE_ADC_MORE'
 endif
 
+# The SD card with a DMA: its channel, or the SDMMC's own.
+sd_v2 = part['mcu_family'] in ['h5', 'h7', 'l5'] or part['mcu_line'].startswith('l4p') or part['mcu_line'].startswith('l4q') or part['mcu_line'].startswith('l4r') or part['mcu_line'].startswith('l4s')
+if sd_v2
+  probe_args += '-DPROBE_SD_DMA=hal::sd_idma'
+elif part['mcu_family'] in ['f2', 'f4', 'f7'] and 'dma2' in instances
+  probe_args += '-DPROBE_SD_DMA=hal::dma<mcu::dma2,3,4>'
+elif part['mcu_family'] in ['f1', 'l1', 'l4'] and 'dma2' in instances
+  probe_args += '-DPROBE_SD_DMA=hal::dma<mcu::dma2,4,@0@>'.format(part['mcu_family'] == 'l4' ? 7 : 0)
+endif
+
 # LIN, on the families whose USART1 has it.
 if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5'] and 'usart1' in instances
   probe_args += '-DPROBE_LIN'

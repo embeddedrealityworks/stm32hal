@@ -94,6 +94,21 @@ struct dma_v2 {
                                     extra | 1U);
   }
 
+  /// Turns the stream's FIFO on, whole: for a peripheral that asks for bursts
+  /// (SDIO), with start()'s extra burst_bits.
+  static void use_fifo() {
+    detail::set_reg<"dma", cr>(G, 0); // FCR is writable only while off
+    static_cast<void>(detail::poll([] -> result<bool> {
+      return detail::get<"dma", cr, "en">(G) == 0;
+    }));
+    detail::set_reg<"dma", stdx::ct_string{"s"} + detail::num<N> +
+                             stdx::ct_string{"fcr"}>(G, 7U); // DMDIS, FTH full
+  }
+
+  /// PBURST 4 beats, PL very high, PFCTRL: the peripheral says when it ends,
+  /// and n doesn't count. Memory goes in single words: any aligned one will do.
+  static constexpr std::uint32_t burst_bits = 1U << 21U | 3U << 16U | 1U << 5U;
+
   /// Starts moving n items round and round between periph and mem until
   /// stop(), raising the stream's interrupt at the half (HTIF) and the end
   /// (TCIF) of mem; take_half() says which.
