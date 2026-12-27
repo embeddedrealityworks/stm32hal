@@ -365,6 +365,20 @@ press::enable();
 if (press::wait(0 * ms)) { /* pressed since the last look */ }
 ```
 
+## LIN
+
+`hal::lin<G, C>` (`<hal/platform/lin.hpp>`) is a LIN 2.x commander on a USART with LIN mode,
+every F, G, H and L family: `send(frame)` and `request(id, size)` are senders.
+`hal::lin<G, C, Handler>` is a responder; its Handler answers or takes frames by identifier.
+It needs a LIN transceiver, which gives the USART its own bytes back: without one nothing ever
+completes. A cib component; list its `irq` in `hal::interrupts`. Host test: `lin`.
+
+```cpp
+using bus = hal::lin<mcu::usart1>;                       // 19200 baud
+bus::send({.id = 0x10, .size = 1, .data = {level}});
+bus::request(0x11, 2) | hal::timeout_after(10 * ms);     // nobody there: Error::timeout
+```
+
 ## ADC stream
 
 `hal::adc_scan<G, {channels, rate, order, frames}, Handler, Dma>` scans

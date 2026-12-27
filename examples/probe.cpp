@@ -82,6 +82,9 @@ void run() {
 #ifdef PROBE_ADC3
   probe_adc3();
 #endif
+#ifdef PROBE_LIN
+  probe_lin();
+#endif
 #ifdef PROBE_RTC
   probe_rtc();
 #endif

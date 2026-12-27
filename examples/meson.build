@@ -88,6 +88,12 @@ if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 
   probe_args += '-DPROBE_ADC_MORE'
 endif
 
+# LIN, on the families whose USART1 has it.
+if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5'] and 'usart1' in instances
+  probe_args += '-DPROBE_LIN'
+  probe_srcs += 'probe_lin.cpp'
+endif
+
 # ADC3 to ADC5 have their own common block; scans too, but on H72x and H73x.
 if (part['mcu_family'] in ['f3', 'g4'] or part['mcu_line'] in ['h742', 'h743', 'h745', 'h747', 'h750', 'h753', 'h755', 'h757', 'l471', 'l475', 'l476', 'l486', 'l496', 'l4a6']) and 'adc3' in instances
   probe_args += '-DPROBE_ADC3=' + ('adc4' in instances ? 'adc4' : 'adc3')

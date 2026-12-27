@@ -29,7 +29,8 @@
 namespace erworks::hal {
 /// @ingroup usart_v1
 /// What a USART's line carries besides plain UART framing.
-/// shortcut: no LIN, IrDA or smartcard; add them when a board needs one.
+/// LIN is hal::lin (lin.hpp).
+/// shortcut: no IrDA or smartcard; add them when a board needs one.
 enum class serial_mode : std::uint8_t {
   uart,        ///< Plain asynchronous.
   rs485,       ///< DE pin driven around each transmission.
