@@ -193,7 +193,7 @@ channel's interrupt (`dma_irq`); reads go byte by byte.
 ## Audio
 
 `hal::audio_out<G, C, Handler, Dma>` and `hal::audio_in<...>` are SPI in I2S mode
-(every F, G and H family, L0 and L1; L4 and L5 have SAI instead), each a
+(every F, G and H family, L0 and L1) or SAI (L4, L5 and the larger F4, F7, G4, H5, H7), each a
 `hal::audio_port`. A circular DMA buffer of two halves; the channel's interrupt
 calls `Handler::render(half)` for the one just sent, or
 `Handler::consume(half)` for the one just filled. List the port as a cib
@@ -222,7 +222,20 @@ mic::start();   // the target first, then the controller
 out::start();
 ```
 
-Host tests: `i2s`, `i2s_ports`.
+On SAI the output is block A and the input block B of the same instance. With
+`.role = hal::audio_role::linked` B runs on A's clocks and needs only its SD pin; give both
+the same settings, and start the linked one first. The last argument is the SAI's kernel
+clock where `stm32_kernel_clocks` doesn't set it:
+
+```cpp
+using play = hal::audio_out<mcu::sai1, {.bits = 24}, sine, hal::dma<mcu::dma2, 1, 0>, 49'152'000>;
+using rec  = hal::audio_in<mcu::sai1, {.bits = 24, .role = hal::audio_role::linked},
+                           recorder, hal::dma<mcu::dma2, 5, 0>>;   // F7 SAI1_A, SAI1_B
+rec::start();
+play::start();
+```
+
+Host tests: `i2s`, `i2s_ports`, `sai`.
 
 ## Timers
 

@@ -1,5 +1,5 @@
-// M25 probe, SAI block A transmit over circular DMA (built when PROBE_SAI and
-// PROBE_DMA are set).
+// M25 probe, SAI block A out and block B in, on its clocks, over circular DMA
+// (built when PROBE_SAI and PROBE_DMA are set).
 #include "probe.hpp"
 
 #include <hal/platform/audio.hpp>
@@ -16,6 +16,12 @@ struct silence {
     }
   }
 };
+
+struct meter {
+  static void consume(std::span<hal::frame<std::int32_t, 2> const> half) {
+    sink = half[0].ch[0] != 0;
+  }
+};
 } // namespace
 
 void probe_sai() {
@@ -27,5 +33,13 @@ void probe_sai() {
   out::on_half();
   sink = out::running();
   out::stop();
+  using in = hal::audio_in<
+    mcu::PROBE_SAI,
+    {.rate = 48000 * Hz, .bits = 24, .role = hal::audio_role::linked}, meter,
+    hal::dma<mcu::PROBE_DMA, 2>>;
+  static_assert(hal::audio_port<in> and sizeof(in::irq) > 0);
+  in::start();
+  in::on_half();
+  in::stop();
 #endif
 }

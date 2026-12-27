@@ -370,6 +370,8 @@ namespace ip {
     static_assert(C.bits == 16 or C.bits == 24 or C.bits == 32,
                   "hal: I2S bits are 16, 24 or 32");
     static_assert(C.format != audio_format::tdm, "hal: TDM needs SAI");
+    static_assert(C.role != audio_role::linked,
+                  "hal: linked ports need SAI; here one is a target");
 
     /// The clock settings for C.rate; a target has none.
     static constexpr detail::i2s_clock clock = Regs::clock;

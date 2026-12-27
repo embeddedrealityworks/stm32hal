@@ -172,7 +172,7 @@ host_tests = {
   'spdifrx': ['spdifrx|spdif_rx', []],
   'cec': ['cec|hdmi_cec', []],
   'ucpd': ['ucpd1|ucpd', []],
-  'sai': ['sai1|sai', ['f7', 'g4', 'h5', 'h7', 'l4', 'l5', 'u3', 'u5', 'wb', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
+  'sai': ['sai1|sai', ['f427', 'f429', 'f437', 'f439', 'f446', 'f469', 'f479', 'f7', 'g4', 'h5', 'h7', 'l4', 'l5', 'u3', 'u5', 'wb', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
   'spi': ['spi1', ['f1', 'f2', 'f4', 'l1']],
   'spi_fifo': ['spi1', ['f0', 'f3']],
   'spi_v2': ['spi1', ['h5', 'h7', 'n6', 'u3', 'u5', 'wba']],
