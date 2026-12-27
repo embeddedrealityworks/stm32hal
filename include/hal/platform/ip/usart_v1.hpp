@@ -56,8 +56,8 @@ void on_usart_irq_of() {
 /// @tparam Mode plain, RS-485 or half-duplex.
 template <auto G, serial_config C, serial_mode Mode>
 struct usart_v1 : serial {
-  static constexpr std::uint32_t baud = hz<C.baud>; ///< Bit rate.
-  static constexpr std::uint32_t clk  = bus_hz<G>;  ///< The APB clock.
+  static constexpr std::uint32_t baud = hz<C.baud>;   ///< Bit rate.
+  static constexpr std::uint32_t clk  = kernel_hz<G>; ///< The kernel clock.
   static constexpr bool          isr =
     detail::has_reg<"usart", "isr", G>; ///< The ISR/TDR/RDR layout.
   /// LPUART (C0, G0, G4, H5, L4, U5, WB, WL...): BRR is 256 * clk / baud, 20

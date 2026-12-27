@@ -67,9 +67,9 @@ struct octospi_v1 {
   static_assert(regs != 0, "hal: not an OCTOSPI/XSPI/HSPI instance");
   static constexpr std::uintptr_t window =
     qspi_detail::window(std::string_view{decltype(G)::name});
-  /// DCR2.PRESCALER for C.max_speed from the AHB clock.
+  /// DCR2.PRESCALER for C.max_speed from the kernel clock.
   static constexpr std::uint32_t prescaler = qspi_detail::prescaler(
-    bus_hz<G>,
+    kernel_hz<G>,
     static_cast<std::uint32_t>(
       C.max_speed.numerical_value_in(mp_units::si::hertz)));
 

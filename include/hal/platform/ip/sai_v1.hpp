@@ -17,10 +17,10 @@
 /// kernel clock; one it can't make within 0.1% is an error. I2S, left and
 /// right justified are stereo; PCM and TDM take 1 to 16 slots.
 ///
-/// shortcut: the kernel clock (PLLSAI, PLL2/3, PLLI2S, MSIK...) is set up by
-/// the application and given as KernelHz; controller transmit only, block A
-/// only, no synchronised blocks; add audio_in on block B with the first
-/// codec input.
+/// shortcut: the kernel clock is given as KernelHz: from stm32_kernel_clocks
+/// (H5, H7 PLL2/3), or set up by the application (PLLSAI, PLLI2S, MSIK...);
+/// controller transmit only, block A only, no synchronised blocks; add audio_in
+/// on block B with the first codec input.
 #include <hal/audio.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/interrupt.hpp>
@@ -122,6 +122,9 @@ namespace ip {
     static_assert(KernelHz != 0,
                   "hal: give the SAI kernel clock (audio_out's KernelHz); the "
                   "application sets it up");
+    static_assert(
+      not kernel_clock<G>.given or kernel_clock<G>.hz == KernelHz,
+      "hal: KernelHz is not the clock stm32_kernel_clocks gives this SAI");
     static_assert(C.role == audio_role::controller,
                   "hal: SAI target role not implemented yet");
     static_assert(C.bits == 16 or C.bits == 24 or C.bits == 32,

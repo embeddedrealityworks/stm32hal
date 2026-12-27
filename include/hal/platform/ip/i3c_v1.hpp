@@ -79,7 +79,7 @@ namespace i3c_detail {
 template <auto G>
 struct i3c_v1 {
   static_assert(detail::has_reg<"i3c", "cr", G>, "hal: not an I3C instance");
-  static constexpr std::uint32_t kernel = bus_hz<G>;
+  static constexpr std::uint32_t kernel = kernel_hz<G>;
   /// TIMINGR0: SCLH_I2C, SCLL_OD, SCLH_I3C, SCLL_PP. TIMINGR1: FREE, AVAL.
   static constexpr std::uint32_t pp     = i3c_detail::cycles(kernel, 40),
                                  od     = i3c_detail::cycles(kernel, 200),

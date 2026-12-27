@@ -86,15 +86,6 @@ constexpr auto i2c_v2_timing(std::uint32_t f, std::uint32_t speed)
   return 0;
 }
 
-/// The kernel clock of an I2C v2 instance at reset: HSI 8 MHz where RCC has
-/// CFGR3.I2CxSW (F0, F3), else its APB clock (CCIPR I2CxSEL = 0 elsewhere).
-/// shortcut: the reset selection only, like usart_v1's bus_hz; read the
-/// CCIPR field when an app selects HSI16 or SYSCLK.
-template <auto G>
-constexpr std::uint32_t i2c_v2_kernel_hz =
-  detail::has_field<"rcc", "cfgr3", "i2c1sw", mcu::rcc> ? 8'000'000U
-                                                        : bus_hz<G>;
-
 /// @cond INTERNAL
 // The ISR steps, out of the class: instantiated once the bus type is complete.
 template <typename Bus>
@@ -110,7 +101,7 @@ void on_v2_er_irq_of() {
 /// @endcond
 
 /// I2C v2 (F0, F3, F7, L4, G4...): a hal::i2c_driver; the hardware runs
-/// the bytes. TIMINGR from the reset kernel clock (i2c_v2_kernel_hz).
+/// the bytes. TIMINGR from the kernel clock.
 /// @tparam G the instance.
 /// @tparam C bus speed: 400 kHz if max_speed allows it, else 100 kHz.
 template <auto G, i2c_config C>
@@ -122,8 +113,7 @@ struct i2c_v2 : i2c {
   static_assert(hz<C.max_speed> >= 100'000,
                 "hal: I2C v2 runs at 100 or 400 kHz");
   /// TIMINGR for the kernel clock: PRESC, SCLDEL, SDADEL, SCLH, SCLL.
-  static constexpr std::uint32_t timingr =
-    i2c_v2_timing(i2c_v2_kernel_hz<G>, speed);
+  static constexpr std::uint32_t timingr = i2c_v2_timing(kernel_hz<G>, speed);
   static_assert(
     timingr != 0,
     "hal: no I2C v2 timing for this kernel clock (too slow for the speed?)");

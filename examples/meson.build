@@ -16,7 +16,7 @@ probe_classes = {
   'FLASH': 'flash|flash_ctrl',
   'PWR': 'pwr|pwrc',
   'CAN': 'fdcan1|can1|can',
-  'USB': 'usb|usb_fs|otg_fs_global|otg_fs|otg1_hs_global|otg_hs_global',
+  'USB': 'usb|usb_fs|usb_fs_device|otg_fs_global|otg_fs|otg1_hs_global|otg_hs_global',
   'SD': 'sdio|sdmmc1',
   'QSPI': 'quadspi|octospi1|octospi|xspi1|hspi1',
   'FMC': 'fmc|fsmc',

@@ -2,6 +2,8 @@
 // modelled word by word (written values kept; no toggle semantics).
 #include <hal/platform/usb.hpp>
 
+#include "kernel_clock.hpp"
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -50,6 +52,7 @@ auto pma(unsigned off) -> std::uint32_t & {
 
 void reset() {
   mock::reset();
+  hsi48_runs();
   model::words.clear();
   usb::init();
 }

@@ -101,8 +101,10 @@ namespace detail {
       return stdx::ct_string{"adc12en"};
     } else if constexpr (K == 1 and (n == "adc3" or n == "adc4")) {
       return stdx::ct_string{"adc34en"};
-    } else if constexpr (K == 1 and n == "usb_fs") {
-      return stdx::ct_string{"usben"};
+    } else if constexpr (K == 1 and n.starts_with("usb_fs")) {
+      return stdx::ct_string{"usben"}; // F3, L0; G4's usb_fs_device
+    } else if constexpr (K == 2 and n == "usb_fs") {
+      return stdx::ct_string{"usbf"}; // L4's SVD spelling
     } else if constexpr (K == 1 and n.starts_with("otg_fs")) {
       return stdx::ct_string{"otgfsen"};
     } else if constexpr (K == 2 and n.starts_with("otg_fs")) {
@@ -235,9 +237,26 @@ namespace detail {
     return e;
   }();
 
+  /// L0's SYSCFG (exticr's group) switches VREFINT, which HSI48 needs.
+  constexpr bool l0_vrefint = [] {
+    if constexpr (group<mcu::exticr>) {
+      return has_field<"syscfg", "cfgr3", "enref_rc48mhz", mcu::exticr>;
+    } else {
+      return false;
+    }
+  }();
+
 } // namespace detail
 
-/// Turns on the peripheral's clock. The read back gives the two cycles the
+/// The kernel clock of G (<stm32/clock/kernel.hpp>): chosen by
+/// stm32_kernel_clocks or from what runs. has_mux false: it has no selector.
+/// @tparam G the instance.
+template <auto G>
+constexpr detail::clk::kernel_choice kernel_clock =
+  detail::clk::kernel_of<mcu::config::clocks, detail::rcc_t, decltype(G)::name>;
+
+/// Turns on the peripheral's clock, after selecting its kernel clock where it
+/// has a selector. The read back gives the two cycles the
 /// clock needs before the first access (F4 errata 2.2.12).
 /// @tparam G the instance (`mcu::i2c1`...).
 template <auto G>
@@ -245,6 +264,18 @@ void enable_clock() {
   constexpr auto e     = detail::enable_of<G>;
   constexpr auto reg   = detail::enable_reg<e.reg>;
   constexpr auto field = detail::enable_name<decltype(G)::name, e.field>;
+  if constexpr (kernel_clock<G>.has_mux) {
+    if constexpr (kernel_clock<G>.from == detail::clk::source::hsi48 and
+                  detail::l0_vrefint) {
+      // L0: HSI48 runs from VREFINT: EN_VREFINT and its buffer.
+      enable_clock<mcu::exticr>();
+      detail::set_reg<"syscfg", "cfgr3">(
+        mcu::exticr,
+        detail::get_reg<"syscfg", "cfgr3">(mcu::exticr) | 1U << 13 | 1U);
+    }
+    detail::clk::enable_kernel<mcu::config::clocks, decltype(G)::name>(
+      mcu::rcc);
+  }
   detail::set<"rcc", reg>(mcu::rcc, detail::value<field>{1});
   static_cast<void>(detail::get<"rcc", reg, field>(mcu::rcc));
 }
@@ -263,6 +294,18 @@ constexpr std::uint32_t bus_hz = [] {
     return std::uint32_t{clocks::pclk3_hz};
   default:
     return std::uint32_t{clocks::hclk_hz};
+  }
+}();
+
+/// Frequency G works at: its kernel clock, or its bus clock without a selector.
+/// 0: nothing it can select runs.
+/// @tparam G the instance.
+template <auto G>
+constexpr std::uint32_t kernel_hz = [] {
+  if constexpr (kernel_clock<G>.has_mux) {
+    return kernel_clock<G>.hz;
+  } else {
+    return bus_hz<G>;
   }
 }();
 

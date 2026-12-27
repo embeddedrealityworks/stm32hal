@@ -3,6 +3,8 @@
 // stores, the other FIFOs keeping their TX words.
 #include <hal/platform/usb.hpp>
 
+#include "kernel_clock.hpp"
+
 #include <boost/ut.hpp>
 
 #include <atomic>
@@ -78,6 +80,7 @@ auto r(std::uintptr_t off) -> std::uint32_t & {
 
 void fresh() {
   mock::reset();
+  hsi48_runs();
   mem.clear();
   rx_words.clear();
   rx_status.clear();

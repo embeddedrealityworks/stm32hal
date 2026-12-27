@@ -84,6 +84,14 @@ meson setup build --cross-file subprojects/stm32/tests/data/toolchain.txt \
 meson test -C build   # ioc2cross self-check
 ```
 
+Peripherals with a clock selector in RCC (F0, F3, F4, F7, G0, G4, H5, H7, L0, L4,
+L5) get a kernel clock that runs: `hal::enable_clock<G>()` selects it, HSI48
+included for USB and the RNG, and the drivers compute from `hal::kernel_hz<G>`.
+Choose another with `stm32_kernel_clocks = ['spi1=pll2_p']` in the board file
+(stm32's usage document has the sources and the PLL2/PLL3 properties, which
+`ioc2cross.py` does not carry over yet). An SD card needs its clock running too:
+H5 and H7 from PLL1Q or PLL2R, L4 and L5 from a 48 MHz one.
+
 ## IP selection
 
 The implementation is picked from the registers the

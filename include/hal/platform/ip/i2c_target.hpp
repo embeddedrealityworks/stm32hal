@@ -216,9 +216,8 @@ struct i2c_target_v2 :
   static constexpr std::uint32_t cr1 =
     1U | 1U << 1 | 1U << 2 | 1U << 3 | 1U << 4 | 1U << 5 | 1U << 7;
   /// TIMINGR for 100 kHz: a target uses its SDADEL/SCLDEL.
-  static constexpr std::uint32_t timingr =
-    i2c_v2_timing(i2c_v2_kernel_hz<G>, 100'000);
-  using buffer = target_buffer<N>;
+  static constexpr std::uint32_t timingr = i2c_v2_timing(kernel_hz<G>, 100'000);
+  using buffer                           = target_buffer<N>;
 
   /// Clock, TIMINGR, own address, interrupts, enable.
   static void init() {

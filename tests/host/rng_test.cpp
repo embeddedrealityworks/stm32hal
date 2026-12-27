@@ -4,6 +4,8 @@
 // RNGEN off and on).
 #include <hal/platform/rng.hpp>
 
+#include "kernel_clock.hpp"
+
 #include <boost/ut.hpp>
 
 #include <cstdint>
@@ -29,6 +31,7 @@ std::vector<std::uint32_t> cr_writes;
 
 void attach() {
   mock::reset();
+  hsi48_runs();
   cr_writes.clear();
   mock::on_store[addr<"cr">()] = [](std::uint32_t &v) {
     cr_writes.push_back(v);
@@ -42,6 +45,7 @@ auto main() -> int {
     mock::regs[addr<"cr">()] = 0x0080'0D00;
     rng::init();
     expect(mock::regs[addr<"cr">()] == (0x0080'0D00U | 1U << 2));
+    expect(kernel_clock_selected<G>());
   };
 
   "next: DR once ready"_test = [] {

@@ -18,7 +18,7 @@ using namespace hal::units;
 namespace {
 using lp = hal::usart<mcu::lpuart1, {.baud = 19200 * Hz}>;
 static_assert(lp::low_power);
-constexpr auto clk = hal::bus_hz<mcu::lpuart1>;
+constexpr auto clk = hal::kernel_hz<mcu::lpuart1>;
 static_assert(lp::brr ==
               static_cast<std::uint32_t>((256ULL * clk + 9600U) / 19200U));
 } // namespace

@@ -14,8 +14,9 @@ frequency: their CubeMX default differs from the reset value (F3: HSE), so they
 are recovered from the PLL input frequency CubeMX writes. stm32_sysclk_hz carries
 CubeMX's SYSCLK, which the stm32 subproject checks against its own result.
 
-shortcut: fractional PLL settings and PLL2/PLL3/SAI PLLs are not carried over;
-add keys to CLOCK_KEYS when a build needs them.
+shortcut: fractional PLL settings, PLL2/PLL3 and kernel clocks are not carried
+over: write stm32_pll2_* and stm32_kernel_clocks by hand, and add keys to
+CLOCK_KEYS when a build has an .ioc with them.
 """
 
 import argparse

@@ -3,6 +3,7 @@
 // through the FIFO word by word.
 #include <hal/platform/sd.hpp>
 
+#include "kernel_clock.hpp"
 #include "run.hpp"
 
 #include <boost/ut.hpp>
@@ -140,6 +141,7 @@ struct model {
 namespace {
 void fresh() {
   mock::reset();
+  hsi48_runs();
   mem.clear();
   c    = {};
   base = sd::base;

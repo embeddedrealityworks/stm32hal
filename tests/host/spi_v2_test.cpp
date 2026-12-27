@@ -4,6 +4,7 @@
 #include <hal/platform/dma.hpp>
 #include <hal/platform/spi.hpp>
 
+#include "kernel_clock.hpp"
 #include "run.hpp"
 
 #include <boost/ut.hpp>
@@ -219,7 +220,9 @@ auto main() -> int {
     expect((cfg2 >> 24 & 3U) == 3U);                             // CPHA, CPOL
     auto const cfg1 = mock::regs[addr<"cfg1">()];
     expect((cfg1 & 0x1FU) == 7U);
-    expect((hal::bus_hz<mcu::spi1> >> ((cfg1 >> 28) + 1)) <= 1'000'000U);
+    expect(hal::kernel_hz<mcu::spi1> != 0 and
+           kernel_clock_selected<mcu::spi1>());
+    expect((hal::kernel_hz<mcu::spi1> >> ((cfg1 >> 28) + 1)) <= 1'000'000U);
     expect((mock::regs[addr<"cr1">()] & bus::spe) == 0U and
            (mock::regs[addr<"cr1">()] & bus::ssi) != 0U);
   };

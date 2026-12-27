@@ -136,21 +136,20 @@ namespace fdcan_detail {
 /// @tparam Mem message RAM access (mapped_words on the chip).
 template <auto G, canfd_config C, bool Fd, typename Mem = mapped_words>
 struct fdcan_v1 {
-  /// The kernel clock: PCLK where the reset selection is PCLK (C0, G0) or
-  /// G4's FDCANSEL can pick it; HSE elsewhere, its reset selection.
+  /// The kernel clock: kernel_hz; on families without a table PCLK where the
+  /// reset selection is PCLK (C0), else HSE.
   static constexpr bool pclk_reset =
     detail::has_reg<"rcc", "apbenr1", mcu::rcc>;
-  static constexpr bool pclk_sel =
-    detail::has_field<"rcc", "ccipr", "fdcansel", mcu::rcc>;
   /// The kernel clock's frequency, 0 without a known one.
   static constexpr std::uint32_t kernel_hz =
-    pclk_reset or pclk_sel
-      ? bus_hz<G>
+    kernel_clock<G>.has_mux or pclk_reset
+      ? hal::kernel_hz<G>
       : fdcan_detail::hse_hz<
           stm32::clock::root_t<typename mcu::config::clocks::sysclk>>;
   static_assert(
     kernel_hz != 0,
-    "hal: FDCAN runs from HSE on this part: clock the system from an HSE");
+    "hal: FDCAN needs a running kernel clock: HSE, or a PLL output it can "
+    "select (stm32_kernel_clocks)");
 
   /// The message RAM layout is set in SIDFC, RXF0C, TXBC... (H7), not fixed.
   static constexpr bool configurable = detail::has_reg<"fdcan", "sidfc", G>;
@@ -193,10 +192,6 @@ struct fdcan_v1 {
   /// @return a sender; fails with Error::timeout.
   static auto init() -> async::sender auto {
     return result_of([]() -> result<> {
-      if constexpr (pclk_sel) {
-        detail::set<"rcc", "ccipr">(mcu::rcc,
-                                    detail::value<"fdcansel">{2}); // PCLK1
-      }
       enable_clock<G>();
       detail::set_reg<"fdcan", "cccr">(G, init_bit);
       if (auto r = detail::poll([] -> result<bool> {

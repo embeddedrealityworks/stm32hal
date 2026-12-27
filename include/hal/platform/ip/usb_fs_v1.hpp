@@ -2,16 +2,21 @@
 
 /// @defgroup usb_fs_v1 usb_fs_v1
 /// @ingroup ip
-/// USB full-speed device (F1, F3xB/C: EPnR, CNTR, ISTR, DADDR, BTABLE, 512 B
-/// packet memory with 16-bit words at 32-bit strides): a polled
-/// hal::usb_controller. The application sets the pins (F3: PA11/PA12
-/// alternate 14; F1: nothing) and, without a DPPU bit, re-enumerates by
-/// pulling D+ (PA12) low ~10 ms before init().
+/// USB full-speed device (F0, F1, F3, G4, L0, L1, L4x2/L4x3, L5: EPnR, CNTR,
+/// ISTR, DADDR, BTABLE and a packet memory): a polled hal::usb_controller. The
+/// application sets the pins PA11/PA12 (F3: alternate 14, L4, L5: 10, the
+/// others: nothing), the 48 MHz clock and, on L4 and L5, the USB supply (PWR
+/// USV). Without a DPPU bit it re-enumerates by pulling D+ (PA12) low ~10 ms
+/// before init().
 ///
-/// shortcut: the packet memory layout is the 2x16-bit one (F1, F303xB/C);
-/// F303xD/E, F0, L0 use 1x16 at 16-bit strides: add the stride when one of
-/// those boards comes. Isochronous double buffering isn't done.
+/// The CPU sees the packet memory in one of two ways: 512 bytes with a gap
+/// after every halfword (F1, F302/F303xB/C, F373, L1), or 1 KB without gaps
+/// (the others).
+///
+/// shortcut: isochronous double buffering isn't done; L1's pull-up (SYSCFG
+/// PMC) is the application's.
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/ip/mapped_words.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/usb.hpp>
 
@@ -19,15 +24,53 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace erworks::hal::ip {
 /// @addtogroup usb_fs_v1
 /// @{
 
+/// @cond INTERNAL
+namespace usb_fs_detail {
+  /// The packet memory as the CPU sees it.
+  struct memory {
+    unsigned      stride; ///< Bytes from one halfword to the next.
+    std::uint16_t size;   ///< Bytes the endpoints can use.
+  };
+
+  /// @param family the part's (`mcu::config::mcu_family`).
+  /// @param name its full name: STM32F303VCTX, the size letter at 10.
+  constexpr auto memory_of(std::string_view family, std::string_view name)
+    -> memory {
+    char const flash = name[10];
+    if (family == "f1" or family == "l1" or name.starts_with("STM32F373") or
+        (family == "f3" and (flash == 'B' or flash == 'C'))) {
+      return {4, 512};
+    }
+    // The CAN has the last 256 bytes on F0 and F3.
+    return {2, static_cast<std::uint16_t>(
+                 family == "f0" or family == "f3" ? 768 : 1024)};
+  }
+} // namespace usb_fs_detail
+
+/// @endcond
+
 /// USB FS device controller.
-/// @tparam G the instance (`mcu::usb` on F1, `mcu::usb_fs` on F3).
-template <auto G>
+/// @tparam G the instance (`mcu::usb`, `mcu::usb_fs` or `mcu::usb_fs_device`).
+/// @tparam Mem memory access (mapped_words on the chip).
+template <auto G, typename Mem = mapped_words>
 struct usb_fs_v1 {
+  /// The packet memory of this part.
+  static constexpr auto memory =
+    usb_fs_detail::memory_of(mcu::config::mcu_family, mcu::config::mcu_name);
+
+  /// 48 MHz to run from, checked where the clocks are set: the reset clock is
+  /// for builds that do not run.
+  static_assert(not kernel_clock<G>.has_mux or kernel_clock<G>.hz != 0 or
+                  not mcu::config::clocks::configured,
+                "hal: no 48 MHz for USB: give a PLL output its 48 MHz, or use "
+                "a part with HSI48");
+
   /// Clock on, out of power down and reset, no address.
   static void init() {
     enable_clock<G>();
@@ -61,23 +104,23 @@ struct usb_fs_v1 {
     bool const in   = (ep & 0x80U) != 0 or n == 0;
     bool const out  = (ep & 0x80U) == 0;
     auto const size = static_cast<std::uint16_t>((max + 1U) & ~1U);
-    if (cursor() + (in ? size : 0) + (out ? rx_bytes(max) : 0) > pma_size) {
+    if (cursor() + (in ? size : 0) + (out ? rx_bytes(max) : 0) > memory.size) {
       return;
     }
     std::uint32_t want = 0, mask = 0;
     if (in) {
-      btable(n, 0)  = cursor();
-      btable(n, 1)  = 0;
-      cursor()     += size;
-      want         |= stat_nak << 4U; // DTOG_TX 0
-      mask         |= 0x0070U;
+      btable(n, 0, cursor());
+      btable(n, 1, 0);
+      cursor() += size;
+      want     |= stat_nak << 4U; // DTOG_TX 0
+      mask     |= 0x0070U;
     }
     if (out) {
-      btable(n, 2)  = cursor();
-      btable(n, 3)  = rx_count_field(max);
-      cursor()     += rx_bytes(max);
-      want         |= stat_valid << 12U; // DTOG_RX 0
-      mask         |= 0x7000U;
+      btable(n, 2, cursor());
+      btable(n, 3, rx_count_field(max));
+      cursor() += rx_bytes(max);
+      want     |= stat_valid << 12U; // DTOG_RX 0
+      mask     |= 0x7000U;
     }
     constexpr std::uint8_t types[] = {1, 2, 0,
                                       3}; // control, iso, bulk, interrupt
@@ -111,9 +154,9 @@ struct usb_fs_v1 {
     std::uint16_t const a = btable(n, 0);
     for (std::size_t i = 0; i < tx.size(); i += 2) {
       auto const hi = i + 1 < tx.size() ? tx[i + 1] : std::uint8_t{0};
-      pma(a + i)    = static_cast<std::uint16_t>(tx[i] | (hi << 8U));
+      pma(a + i, static_cast<std::uint16_t>(tx[i] | (hi << 8U)));
     }
-    btable(n, 1) = static_cast<std::uint16_t>(tx.size());
+    btable(n, 1, static_cast<std::uint16_t>(tx.size()));
     ep_write(n, epr(n) & rw_bits, 0x0030U, stat_valid << 4U, 0);
     return true;
   }
@@ -181,14 +224,13 @@ private:
   static constexpr std::uint32_t rw_bits    = 0x070FU; // EP_TYPE, EP_KIND, EA
   static constexpr std::uint32_t stat_stall = 1, stat_nak = 2, stat_valid = 3;
   static constexpr std::uint16_t table_end = 8 * 8; // BTABLE at 0, 8 endpoints
-  static constexpr std::uint16_t pma_size  = 512;
 
   static auto base() -> std::uintptr_t {
     return detail::reg_address<"usb", "ep0r">(G);
   }
 
   static auto epr(std::uint8_t n) -> std::uint32_t {
-    return *reinterpret_cast<std::uint32_t volatile *>(base() + 4U * n);
+    return Mem::load(base() + 4U * n);
   }
 
   /// One EPnR write: rw are the plain bits; the STAT/DTOG bits in mask are
@@ -200,9 +242,9 @@ private:
                        std::uint32_t want,
                        std::uint32_t clear) {
     auto const r = epr(n);
-    *reinterpret_cast<std::uint32_t volatile *>(base() + 4U * n) =
-      (rw & rw_bits) | ((epr_ctr_rx | epr_ctr_tx) & ~clear) |
-      ((r ^ want) & mask);
+    Mem::store(base() + 4U * n, (rw & rw_bits) |
+                                  ((epr_ctr_rx | epr_ctr_tx) & ~clear) |
+                                  ((r ^ want) & mask));
   }
 
   /// ISTR flags are cleared by writing 0; 1 leaves the others.
@@ -211,14 +253,25 @@ private:
   }
 
   /// The 16-bit packet memory word at local byte address a (even).
-  static auto pma(std::uint32_t a) -> std::uint16_t volatile & {
-    return *reinterpret_cast<std::uint16_t volatile *>(base() + 0x400U +
-                                                       2U * a);
+  static auto pma(std::uint32_t a) -> std::uint16_t {
+    return Mem::load16(pma_at(a));
+  }
+
+  static void pma(std::uint32_t a, std::uint16_t v) {
+    Mem::store16(pma_at(a), v);
+  }
+
+  static auto pma_at(std::uint32_t a) -> std::uintptr_t {
+    return base() + 0x400U + a * memory.stride / 2;
   }
 
   /// Buffer table entry k of endpoint n: ADDR_TX, COUNT_TX, ADDR_RX, COUNT_RX.
-  static auto btable(std::uint8_t n, int k) -> std::uint16_t volatile & {
-    return pma(8U * n + 2U * static_cast<std::uint32_t>(k));
+  static auto btable(std::uint8_t n, unsigned k) -> std::uint16_t {
+    return pma(8U * n + 2U * k);
+  }
+
+  static void btable(std::uint8_t n, unsigned k, std::uint16_t v) {
+    pma(8U * n + 2U * k, v);
   }
 
   /// COUNT_RX's BL_SIZE/NUM_BLOCK for a max packet: 2-byte blocks up to 62,

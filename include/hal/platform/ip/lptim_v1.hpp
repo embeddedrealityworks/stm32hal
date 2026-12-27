@@ -47,7 +47,7 @@ namespace lptim_detail {
 /// @tparam Rate ARR matches per second.
 template <auto G, hertz Rate>
 struct lptim_periodic_v1 {
-  static constexpr std::uint32_t clk = bus_hz<G>;
+  static constexpr std::uint32_t clk = kernel_hz<G>;
   static constexpr auto          div = lptim_detail::divider(clk, hz<Rate>);
   static_assert(div.arr != 0, "hal: periodic rate out of the LPTIM's reach");
   /// CR: ENABLE 0, CNTSTRT 2. ISR/ICR: ARRM 1, ARROK 4.

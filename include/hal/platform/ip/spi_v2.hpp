@@ -55,10 +55,7 @@ struct spi_v2 : spi {
   static constexpr bool dma =
     not std::is_same_v<TxDma, no_dma>; ///< Writes go by DMA.
   /// The kernel clock.
-  /// shortcut: taken as the APB clock; H7's SPI1-3 default to PLL1Q, so set
-  /// RCC's SPI kernel clock to PCLK there, or read the mux when a clock
-  /// tree for H7 lands.
-  static constexpr std::uint32_t clk = bus_hz<G>;
+  static constexpr std::uint32_t clk = kernel_hz<G>;
   /// MBR (CFG1 30:28): SCK is clk / 2^(mbr + 1).
   static constexpr std::uint32_t mbr = [] {
     std::uint32_t b = 0;

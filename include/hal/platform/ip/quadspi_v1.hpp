@@ -160,9 +160,9 @@ struct quadspi_v1 {
   }();
   static constexpr std::uintptr_t window =
     qspi_detail::window(std::string_view{decltype(G)::name});
-  /// CR.PRESCALER for C.max_speed from the AHB clock.
+  /// CR.PRESCALER for C.max_speed from the kernel clock.
   static constexpr std::uint32_t prescaler = qspi_detail::prescaler(
-    bus_hz<G>,
+    kernel_hz<G>,
     static_cast<std::uint32_t>(
       C.max_speed.numerical_value_in(mp_units::si::hertz)));
 

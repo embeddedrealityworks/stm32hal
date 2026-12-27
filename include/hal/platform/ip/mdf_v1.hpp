@@ -60,7 +60,7 @@ namespace ip {
 
     /// The total divider and MCICD + 1 for C.rate.
     static constexpr pdm_plan plan =
-      pdm_search(bus_hz<G>, hz<C.rate>, 2048, 128, [](std::uint32_t d) {
+      pdm_search(kernel_hz<G>, hz<C.rate>, 2048, 128, [](std::uint32_t d) {
         return d >= 2 and cck_of(d) != 0;
       });
     static_assert(plan.rate_hz != 0,

@@ -67,11 +67,17 @@ namespace sd_detail {
   template <auto G>
   constexpr bool v1 = detail::has_reg<"sdio", "fifocnt", G> or
                       detail::has_reg<"sdmmc", "fifocnt", G>;
-  /// The kernel clock at reset where it's a known 48 MHz; 0 where not.
+  /// The kernel clock: as selected (H5, H7, L4, L5), or a known 48 MHz; 0
+  /// where not known.
   template <auto G>
   constexpr std::uint32_t kernel_hz = [] {
-    constexpr std::string_view f = mcu::config::mcu_family;
-    return v1<G> or f == "l4" or f == "l5" or f == "u5" ? 48'000'000U : 0U;
+    if constexpr (kernel_clock<G>.has_mux) {
+      return kernel_clock<G>.hz;
+    } else {
+      return v1<G> or mcu::config::mcu_family == std::string_view{"u5"}
+               ? 48'000'000U
+               : 0U;
+    }
   }();
 
   /// v2 CLKCR.CLKDIV for at most hz from kernel k (SDMMC_CK = k / 2 div).
@@ -95,6 +101,8 @@ struct sdio_v1 {
   static_assert(base != 0, "hal: not an SDIO/SDMMC instance");
   static_assert(KernelHz != 0,
                 "hal: give the SDMMC kernel clock: hal::sd_card<G, hz>");
+  static_assert(kernel_clock<G>.hz == 0 or kernel_clock<G>.hz == KernelHz,
+                "hal: the SDMMC kernel clock given is not the one selected");
   /// Register offsets.
   static constexpr std::uintptr_t power = 0x00, clkcr = 0x04, arg = 0x08,
                                   cmd = 0x0C, resp1 = 0x14, dtimer = 0x24,

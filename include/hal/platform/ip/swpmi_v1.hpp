@@ -57,7 +57,7 @@ template <auto G, std::uint32_t BitRate = 1'000'000, bool ClassB = true>
 struct swpmi_v1 {
   static_assert(detail::has_reg<"swpmi", "rfl", G>,
                 "hal: not an SWPMI instance");
-  static constexpr std::uint32_t kernel = bus_hz<G>;
+  static constexpr std::uint32_t kernel = kernel_hz<G>;
   static constexpr int           br     = swpmi_detail::br(kernel, BitRate);
   static constexpr int           br_max =
     detail::has_field<"swpmi", "cr", "swpten", G> ? 255 : 63;
