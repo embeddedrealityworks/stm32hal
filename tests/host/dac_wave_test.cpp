@@ -24,28 +24,56 @@ std::uint32_t volatile ms_ticks{};
 } // namespace erworks::hal::detail
 
 namespace {
-constexpr auto             G       = mcu::HOST_INSTANCE;
-constexpr std::string_view family  = mcu::config::mcu_family;
-constexpr bool             streams = family == "f2" or family == "f4";
-constexpr std::string_view line    = mcu::config::mcu_line;
+constexpr auto             G      = mcu::HOST_INSTANCE;
+constexpr std::string_view family = mcu::config::mcu_family;
+constexpr std::string_view line   = mcu::config::mcu_line;
+constexpr bool             h7     = family == "h7";
+constexpr bool             gp     = family == "h5"; // GPDMA
+constexpr bool             streams =
+  family == "f2" or family == "f4" or family == "f7" or h7;
+constexpr bool l4plus = line == "l4r5";
 // From ST's headers: TEN, TSEL's place, and its code for TIM6.
-constexpr bool             g4      = family == "g4";
-constexpr bool             l4plus  = line == "l4r5";
-constexpr std::uint32_t    ten     = g4 or l4plus ? 1U << 1U : 1U << 2U;
-constexpr std::uint32_t    tsel    = g4 or l4plus ? 0xFU << 2U : 7U << 3U;
-constexpr std::uint32_t    tim6    = g4 ? 7U << 2U : l4plus ? 5U << 2U : 0U;
+constexpr bool wide =
+  family == "g0" or family == "g4" or gp or h7 or family == "l5" or l4plus;
+constexpr std::uint32_t ten  = wide ? 1U << 1U : 1U << 2U;
+constexpr std::uint32_t tsel = wide ? 0xFU << 2U : 7U << 3U;
+constexpr std::uint32_t tim6 = family == "g4" ? 7U << 2U : wide ? 5U << 2U : 0U;
+// DAC channel 1's DMA request, and its interrupt's number.
+constexpr unsigned      request = h7                         ? 67
+                                  : gp                       ? 2
+                                  : family == "g0"           ? 8
+                                  : family == "l5"           ? 7
+                                  : family == "g4" or l4plus ? 6
+                                  : family == "l0"           ? 9
+                                  : streams                  ? 7
+                                                             : 0;
 
-// DAC channel 1's DMA.
-template <bool Streams>
-auto pick_dma() {
-  if constexpr (Streams) {
-    return hal::dma<mcu::dma1, 5, 7>{};
-  } else {
-    return hal::dma<mcu::dma2, 3, g4 or l4plus ? 6 : 0>{};
-  }
-}
+// Where it is fixed: F0 DMA1 channel 3, L0 and L1 channel 2, F1 and F3 DMA2
+// channel 3, F2 to F7 DMA1 stream 5.
+#if defined(HOST_FAMILY_F2) || defined(HOST_FAMILY_F4) ||                      \
+  defined(HOST_FAMILY_F7) || defined(HOST_FAMILY_H7)
+using dma = hal::dma<mcu::dma1, 5, request>;
+#elif defined(HOST_FAMILY_H5)
+using dma = hal::dma<mcu::gpdma1, 0, request>;
+#elif defined(HOST_FAMILY_L0) || defined(HOST_FAMILY_L1)
+using dma = hal::dma<mcu::dma1, 2, request>;
+#elif defined(HOST_FAMILY_F0) || defined(HOST_FAMILY_G0) ||                    \
+  defined(HOST_FAMILY_L5)
+using dma = hal::dma<mcu::dma1, 3, request>;
+#else
+using dma = hal::dma<mcu::dma2, 3, request>;
+#endif
 
-using dma = decltype(pick_dma<streams>());
+// Its interrupt, shared by channels 2 and 3 on F0, G0 and L0.
+static_assert(hal::device_irq<dma::irq_name> ==
+              hal::irq_num_t{
+                16U + (streams          ? 16U
+                       : gp             ? 27U
+                       : family == "l1" ? 12U
+                       : family == "l5" ? 31U
+                       : family == "f0" or family == "g0" or family == "l0"
+                         ? 10U
+                         : 58U)});
 
 // Numbers the samples: 0, 1, 2...; channel 2 counts from 1000.
 template <std::size_t N>
@@ -64,8 +92,13 @@ struct counter {
 
 using mono =
   hal::dac_wave<G, {.rate = 8000 * Hz, .frames = 4}, counter<1>, dma>;
-using stereo = hal::
-  dac_wave<G, {.channels = 2, .rate = 8000 * Hz, .frames = 4}, counter<2>, dma>;
+constexpr unsigned channels = hal::dac<G>::channels;
+// Both channels; on a one-channel part the same as mono.
+using stereo =
+  hal::dac_wave<G,
+                {.channels = channels, .rate = 8000 * Hz, .frames = 4},
+                counter<channels>,
+                dma>;
 static_assert(hal::dac_stream<mono> and hal::dac_stream<stereo>);
 
 template <stdx::ct_string R, typename GT = decltype(G)>
@@ -73,41 +106,73 @@ constexpr auto addr = hal::detail::clk::reg_address<GT, "dac", R>;
 constexpr auto tim_cr1 =
   hal::detail::clk::reg_address<decltype(mcu::tim6), "tim", "cr1">;
 
-// The DMA's registers and flags: a channel (F1, F3) or a stream (F2, F4).
-template <stdx::ct_string R, auto D = dma::instance>
+// The DMA's registers and flags: a stream (F2, F4, F7, H7), a GPDMA channel
+// (H5) or a channel.
+template <stdx::ct_string R, stdx::ct_string P = "dma", auto D = dma::instance>
 auto dma_reg() -> std::uint32_t & {
-  return mock::regs[hal::detail::clk::reg_address<decltype(D), "dma", R>];
+  return mock::regs[hal::detail::clk::reg_address<decltype(D), P, R>];
 }
 
 struct channel {
   std::uint32_t &to, &count, &control, &flags;
   std::uint32_t  half, full;       // HTIF, TCIF
-  std::uint32_t  halfwords, words; // the control register for each size
+  std::uint32_t &width;            // the register with the sizes
+  std::uint32_t  sizes;            // their bits,
+  std::uint32_t  halfwords, words; // and values
+  std::uint32_t  mode_mask, mode;  // control: circular, to peripheral, on
+  std::uint32_t  items;            // count, in 4-frame halves of mono
 };
 
-template <bool Streams>
+template <typename M = void>
 auto channel_of() -> channel {
-  if constexpr (Streams) { // stream 5, flags in HISR from bit 6
+  if constexpr (streams) { // stream 5, flags in HISR from bit 6
+    auto &cr = dma_reg<"s5cr">();
     return {dma_reg<"s5par">(),
             dma_reg<"s5ndtr">(),
-            dma_reg<"s5cr">(),
+            cr,
             dma_reg<"hisr">(),
             1U << 10U,
             1U << 11U,
+            cr,
+            0xFU << 11U,
             1U << 11U | 1U << 13U,
-            2U << 11U | 2U << 13U};
-  } else { // channel 3, flags from bit 8
-    return {dma_reg<"cpar3">(),   dma_reg<"cndtr3">(), dma_reg<"ccr3">(),
-            dma_reg<"isr">(),     1U << 10U,           1U << 9U,
-            1U << 8U | 1U << 10U, 2U << 8U | 2U << 10U};
+            2U << 11U | 2U << 13U,
+            7U << 25U | 1U << 8U | 3U << 6U | 1U,
+            (h7 ? 0U : 7U << 25U) | 1U << 8U | 1U << 6U | 1U,
+            8};
+  } else if constexpr (gp) { // bytes; round and round by its linked list
+    return {dma_reg<"c0dar", "gpdma">(),
+            dma_reg<"c0br1", "gpdma">(),
+            dma_reg<"c0cr", "gpdma">(),
+            dma_reg<"c0sr", "gpdma">(),
+            1U << 9U,
+            1U << 8U,
+            dma_reg<"c0tr1", "gpdma">(),
+            3U << 16U | 3U,
+            1U << 16U | 1U,
+            2U << 16U | 2U,
+            1U,
+            1U,
+            16};
+  } else {
+    constexpr auto n     = family == "l0" or family == "l1" ? 2U : 3U;
+    constexpr auto shift = 4 * (n - 1);
+    auto          &cr    = dma_reg<hal::detail::indexed<"ccr", n>>();
+    return {dma_reg<hal::detail::indexed<"cpar", n>>(),
+            dma_reg<hal::detail::indexed<"cndtr", n>>(),
+            cr,
+            dma_reg<"isr">(),
+            4U << shift,
+            2U << shift,
+            cr,
+            0xFU << 8U,
+            1U << 8U | 1U << 10U,
+            2U << 8U | 2U << 10U,
+            1U << 5U | 1U << 4U | 1U,
+            1U << 5U | 1U << 4U | 1U,
+            8};
   }
 }
-
-constexpr std::uint32_t sizes = streams ? 0xFU << 11U : 0xFU << 8U;
-constexpr std::uint32_t mode =
-  streams ? 7U << 25U | 1U << 8U | 1U << 6U | 1U : 1U << 5U | 1U << 4U | 1U;
-constexpr std::uint32_t mode_mask =
-  streams ? 7U << 25U | 1U << 8U | 3U << 6U | 1U : 1U << 5U | 1U << 4U | 1U;
 
 template <typename W>
 auto codes() -> std::vector<unsigned> {
@@ -176,6 +241,24 @@ void underrun_test() {
     };
   }
 }
+
+template <typename W>
+void two_channel_test() {
+  if constexpr (sizeof(typename W::frame_type) == 4) {
+    "two channels: one word for both"_test = [] {
+      hardware();
+      counter<channels>::next = 0;
+      W::start();
+      auto const c = channel_of();
+      expect(c.to == addr<"dhr12rd"> and c.count == c.items * (gp ? 2 : 1));
+      expect((c.width & c.sizes) == c.words);
+      expect(W::buffer[1].ch[0] == 1U and W::buffer[1].ch[1] == 1001U);
+      // EN, TEN of both; channel 1's DMA only.
+      expect(mock::regs[addr<"cr">] ==
+             ((tim6 | ten | 1U) * 0x10001U | 1U << 12U));
+    };
+  }
+}
 } // namespace
 
 auto main() -> int {
@@ -185,11 +268,11 @@ auto main() -> int {
     // Channel 2 in use by hal::dac, channel 1 with another trigger.
     mock::regs[addr<"cr">] = 1U << 16U | (tsel & ~tim6);
     mono::start();
-    auto const c = channel_of<streams>();
+    auto const c = channel_of();
     expect(codes<mono>() == std::vector<unsigned>{0, 1, 2, 3, 4, 5, 6, 7});
-    expect(c.to == addr<"dhr12r1"> and c.count == 8U);
-    expect((c.control & sizes) == c.halfwords);
-    expect((c.control & mode_mask) == mode);
+    expect(c.to == addr<"dhr12r1"> and c.count == c.items);
+    expect((c.width & c.sizes) == c.halfwords);
+    expect((c.control & c.mode_mask) == c.mode);
     expect(mock::regs[addr<"cr">] == (1U << 16U | 1U << 12U | tim6 | ten | 1U));
     // The timer goes last, at 8 kHz, its update on TRGO.
     expect(mock::log.back().store and mock::log.back().address == tim_cr1);
@@ -203,7 +286,7 @@ auto main() -> int {
     hardware();
     counter<1>::next = 0;
     mono::start();
-    auto const c = channel_of<streams>();
+    auto const c = channel_of();
     c.flags      = c.half;
     mono::on_half();
     expect(codes<mono>() == std::vector<unsigned>{8, 9, 10, 11, 4, 5, 6, 7});
@@ -216,19 +299,7 @@ auto main() -> int {
     expect(counter<1>::next == 16U);
   };
 
-  "two channels: one word for both"_test = [] {
-    hardware();
-    counter<2>::next = 0;
-    stereo::start();
-    auto const c = channel_of<streams>();
-    expect(c.to == addr<"dhr12rd"> and c.count == 8U);
-    expect((c.control & sizes) == c.words);
-    expect(stereo::buffer[1].ch[0] == 1U and stereo::buffer[1].ch[1] == 1001U);
-    static_assert(sizeof(stereo::frame_type) == 4);
-    // EN, TEN of both; channel 1's DMA only.
-    expect(mock::regs[addr<"cr">] ==
-           ((tim6 | ten | 1U) * 0x10001U | 1U << 12U));
-  };
+  two_channel_test<stereo>();
 
   "stop: the output holds, and write() works again"_test = [] {
     hardware();
@@ -236,7 +307,8 @@ auto main() -> int {
     stereo::stop();
     expect(not stereo::running());
     expect(mock::regs[tim_cr1] == 0U);
-    expect(mock::regs[addr<"cr">] == (tim6 * 0x10001U | 1U << 16U | 1U));
+    expect(mock::regs[addr<"cr">] ==
+           ((tim6 | 1U) * (channels == 2 ? 0x10001U : 1U)));
     constexpr hal::dac<G> dac{};
     expect(wait_for(dac.write(0, 0x123), 1 * ms).has_value());
     expect(mock::regs[addr<"dhr12r1">] == 0x123U);

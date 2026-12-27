@@ -8,6 +8,7 @@
 #include <boost/ut.hpp>
 
 #include <cstdint>
+#include <string_view>
 
 using boost::ut::expect;
 using boost::ut::operator""_test;
@@ -26,6 +27,11 @@ struct dac_t : hal::dac<G> {
 };
 
 constexpr dac_t dac{};
+
+// ST's headers have no EN2 for these lines, their SVDs do.
+constexpr std::string_view line = mcu::config::mcu_line;
+static_assert(dac_t::channels == 1 or
+              not(line == "l053" or line == "l451" or line == "l452"));
 
 // A register's address: names are "cr" or "dac_cr" depending on the part.
 template <stdx::ct_string R, typename GT = decltype(G)>

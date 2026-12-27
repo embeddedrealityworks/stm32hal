@@ -14,6 +14,8 @@ extern "C" __attribute__((weak)) void EXTI2_3_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void EXTI4_15_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void TSC_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void DMA1_CH1_IRQHandler() { _default(); }
+extern "C" __attribute__((weak)) void DMA1_CH2_3_IRQHandler() { _default(); }
+extern "C" __attribute__((weak)) void DMA1_CH4_5_6_7_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void ADC_COMP_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void TIM1_BRK_UP_TRG_COM_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void TIM1_CC_IRQHandler() { _default(); }
@@ -47,8 +49,8 @@ extern "C" const volatile std::uintptr_t device_vector_table[]
     reinterpret_cast<std::uintptr_t>(&EXTI4_15_IRQHandler), // 7: EXTI4_15
     reinterpret_cast<std::uintptr_t>(&TSC_IRQHandler), // 8: TSC
     reinterpret_cast<std::uintptr_t>(&DMA1_CH1_IRQHandler), // 9: DMA1_CH1
-    0, // 10: Reserved
-    0, // 11: Reserved
+    reinterpret_cast<std::uintptr_t>(&DMA1_CH2_3_IRQHandler), // 10: DMA1_CH2_3
+    reinterpret_cast<std::uintptr_t>(&DMA1_CH4_5_6_7_IRQHandler), // 11: DMA1_CH4_5_6_7
     reinterpret_cast<std::uintptr_t>(&ADC_COMP_IRQHandler), // 12: ADC_COMP
     reinterpret_cast<std::uintptr_t>(&TIM1_BRK_UP_TRG_COM_IRQHandler), // 13: TIM1_BRK_UP_TRG_COM
     reinterpret_cast<std::uintptr_t>(&TIM1_CC_IRQHandler), // 14: TIM1_CC

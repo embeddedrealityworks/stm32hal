@@ -2,7 +2,7 @@
 
 /// @defgroup dac_wave_v1 dac_wave_v1
 /// @ingroup ip
-/// Waveforms on the dac_v1 DAC (F1, F2, F3, F4, G4, L4), paced by TIM6 and fed
+/// Waveforms on the dac_v1 DAC (F, G, H5, H7, L), paced by TIM6 and fed
 /// by a circular DMA buffer.
 #include <hal/dac.hpp>
 #include <hal/platform/detail/regs.hpp>
@@ -27,18 +27,32 @@ namespace erworks::hal::ip {
 /// @addtogroup dac_wave_v1
 /// @{
 
-/// Waveforms (hal::dac_stream) on F1 to F4, G4 and L4: each TIM6 update (TRGO)
-/// puts out one frame of a circular buffer and has the DMA fetch the next;
-/// Handler::render fills the halves. With two channels both change at once.
+/// Waveforms (hal::dac_stream): each TIM6 update (TRGO) puts out one frame of a
+/// circular buffer and has the DMA fetch the next; Handler::render fills the
+/// halves. With two channels both change at once.
 ///
-/// shortcut: the others need their TSEL codes and DMAMUX requests looked up.
+/// The DMA reads memory, not the Cortex-M7's data cache: with the cache on (F7,
+/// H7), clean the half at the end of render(). On H7 keep .bss out of the DTCM
+/// RAM, which the DMA doesn't reach.
+///
+/// shortcut: other families need their TSEL codes and DMA requests looked up.
 /// @tparam G the instance.
 /// @tparam C channels, rate, samples per half.
 /// @tparam Handler a stream_source of frame_type; codes are 0 to 4095.
-/// @tparam Dma DAC channel 1's DMA, for two channels too: F1 and F3
-/// hal::dma<mcu::dma2, 3>, F2 and F4 hal::dma<mcu::dma1, 5, 7>, L4
-/// hal::dma<mcu::dma1, 3, 6>, G4 and L4R/S any with DMAMUX request 6 (DAC1),
-/// L4P/Q 7.
+/// @tparam Dma DAC channel 1's DMA, for two channels too:
+/// | Family     | Dma                                             |
+/// |------------|-------------------------------------------------|
+/// | F0         | `hal::dma<mcu::dma1, 3>`                        |
+/// | F1, F3     | `hal::dma<mcu::dma2, 3>`                        |
+/// | F2, F4, F7 | `hal::dma<mcu::dma1, 5, 7>`                     |
+/// | L0         | `hal::dma<mcu::dma1, 2, 9>`                     |
+/// | L1         | `hal::dma<mcu::dma1, 2>`                        |
+/// | L4         | `hal::dma<mcu::dma1, 3, 6>`                     |
+/// | G4, L4R/S  | any channel with DMAMUX request 6               |
+/// | L4P/Q, L5  | any channel with DMAMUX request 7               |
+/// | G0         | any channel with DMAMUX request 8               |
+/// | H7         | any DMA1 or DMA2 stream with DMAMUX request 67  |
+/// | H5         | any GPDMA channel with request 2                |
 template <auto G, dac_wave_config C, typename Handler, typename Dma>
 struct dac_wave_v1 {
   static constexpr dac_wave_config settings =
@@ -58,10 +72,11 @@ struct dac_wave_v1 {
            line.starts_with("l4r") or line.starts_with("l4s");
   }();
   /// @endcond
-  static_assert(family == "f1" or family == "f2" or family == "f3" or
-                  family == "f4" or family == "g4" or family == "l4",
-                "hal: DAC stream of this family not implemented yet (F1 to F4, "
-                "G4, L4)");
+  static_assert(family.starts_with("f") or family.starts_with("l") or
+                  family == "g0" or family == "g4" or family == "h5" or
+                  family == "h7",
+                "hal: DAC stream of this family not implemented yet (F, G, H5, "
+                "H7, L)");
   static_assert(C.channels == 1 or C.channels == 2,
                 "hal: DAC stream of 1 or 2 channels");
   static_assert(C.channels == 1 or dac::two_channels,
@@ -83,15 +98,17 @@ struct dac_wave_v1 {
   static constexpr bool          has_sr   = detail::has_reg<"dac", "sr", G>;
   static constexpr std::uint32_t underrun = 1U << 13; // DMAUDR1
   // EN, TEN, TSEL, DMAEN of channel 1; channel 2's are 16 up. Channel 1's DMA
-  // feeds both. TIM6 is trigger 0, 5 on L4+ and 7 on G4, where TSEL has 4 bits
-  // from bit 2 and TEN is bit 1 (L4+'s SVDs have the older layout).
-  static constexpr bool          wide     = l4plus or family == "g4";
+  // feeds both. In the newer layout TSEL has 4 bits from bit 2, TEN is bit 1
+  // and TIM6 is trigger 5 (G4: 7), else 0 (L4+'s SVDs have the older one).
+  static constexpr bool          wide     = l4plus or family == "l5" or
+                                            family.starts_with("g") or
+                                            family.starts_with("h");
   static constexpr std::uint32_t dmaen = 1U << 12, en = 1U,
                                  ten    = wide ? 1U << 1 : 1U << 2,
                                  select = wide ? 0xFU << 2 : 7U << 3,
-                                 tim6   = l4plus           ? 5U << 2
-                                          : family == "g4" ? 7U << 2
-                                                           : 0U;
+                                 tim6   = family == "g4" ? 7U << 2
+                                          : wide         ? 5U << 2
+                                                         : 0U;
   static constexpr std::uint32_t both   = C.channels == 2 ? 0x10001U : 1U;
   /// @endcond
 

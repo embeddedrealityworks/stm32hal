@@ -303,7 +303,7 @@ scan::start();
 `hal::dac_wave<G, {channels, rate, frames}, Handler, Dma>`
 (`<hal/platform/dac_wave.hpp>`) plays a circular DMA
 buffer, one frame on every TIM6 update, and calls `Handler::render(half)` to
-refill each half (F1 to F4, G4, L4). Codes are 0 to 4095; with two channels both outputs
+refill each half (every F, G, H and L part with this DAC and TIM6). Codes are 0 to 4095; with two channels both outputs
 change at once. A cib component; list its `irq` in `hal::interrupts`. Host test:
 `dac_wave`.
 
@@ -311,10 +311,14 @@ change at once. A cib component; list its `irq` in `hal::interrupts`. Host test:
 struct tone { static void render(std::span<hal::frame<std::uint16_t, 1>>); };
 using wave = hal::dac_wave<mcu::dac, {.rate = 48000 * Hz}, tone,
                            hal::dma<mcu::dma2, 3>>;   // F2, F4: hal::dma<mcu::dma1, 5, 7>
-// L4: hal::dma<mcu::dma1, 3, 6>; G4, L4R, L4S: hal::dma<mcu::dma1, 1, 6>, any channel
+// L4: hal::dma<mcu::dma1, 3, 6>; H5: hal::dma<mcu::gpdma1, 0, 2>, any channel;
+// ip::dac_wave_v1's reference lists every family's.
 hal::pin<mcu::gpioa, 4>{}.analog();
 wave::start();
 ```
+
+The DMA does not see the Cortex-M7's data cache: with it on (F7, H7), clean the
+half at the end of `render`, and on H7 keep the buffer out of the DTCM RAM.
 
 ## API reference
 

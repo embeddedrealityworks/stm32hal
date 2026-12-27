@@ -33,12 +33,15 @@ namespace ip {
   /// @tparam C its configuration.
   template <auto G, dac_config C>
   struct dac_v1 : dac_base {
-    /// U0, WL and smaller parts have channel 1 only; so do L45x and L46x,
-    /// whatever their SVDs say.
+    /// U0, WL and smaller parts have channel 1 only; so do the lines below
+    /// (ST's headers have no EN2), whatever their SVDs say.
     static constexpr bool two_channels =
       detail::has_reg<"dac", "dhr12r2", G> and[] {
       constexpr std::string_view line = mcu::config::mcu_line;
-      return not line.starts_with("l45") and not line.starts_with("l46");
+      return not(line.starts_with("l45") or line.starts_with("l46") or
+                 line.starts_with("l05") or line.starts_with("l06") or
+                 line == "f051" or line == "f058" or line == "f301" or
+                 line == "f302" or line == "f318");
     }
     ();
     static constexpr unsigned   channels = two_channels ? 2 : 1; ///< Outputs.

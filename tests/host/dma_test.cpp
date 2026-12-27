@@ -21,6 +21,21 @@ namespace erworks::hal::detail {
 std::uint32_t volatile ms_ticks{};
 } // namespace erworks::hal::detail
 
+// The spellings of a vector shared by channels: a list, or its ends.
+using hal::detail::serves_channel;
+constexpr auto g0 = "dma1_channel4_5_6_7_dmamux_dma2_channel1_2_3_4_5";
+static_assert(serves_channel("dma1_channel2_3", "dma1", 3) and
+              not serves_channel("dma1_channel2_3", "dma1", 1) and
+              not serves_channel("dma1_channel2_3", "dma2", 2));
+static_assert(serves_channel(g0, "dma1", 7) and
+              serves_channel(g0, "dma2", 1) and
+              not serves_channel(g0, "dma1", 1) and
+              not serves_channel(g0, "dma2", 6));
+static_assert(serves_channel("dma1_channel4_7", "dma1", 6) and
+              serves_channel("dmamux_dma1_channel4_5", "dma1", 5) and
+              serves_channel("dma1_ch1_irq", "dma1", 1) and
+              not serves_channel("dmamux1_ovr", "dma1", 1));
+
 namespace {
 constexpr bool streams = hal::detail::has_reg<"dma", "s0cr", mcu::dma1>;
 

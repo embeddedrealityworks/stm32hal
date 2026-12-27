@@ -44,6 +44,40 @@ namespace detail {
       return exact_irq<More...>();
     }
   }
+
+  /// Whether vector irq serves channel n of controller dma. It can list
+  /// several, or give the first and last: "dma1_channel4_5_6_7_dmamux_dma2_
+  /// channel1_2", "dma1_channel4_7".
+  constexpr auto serves_channel(std::string_view irq,
+                                std::string_view dma,
+                                unsigned         n) -> bool {
+    bool     ours = false;
+    unsigned last = 0;
+    bool     any  = false; // a channel of ours before this one
+    while (not irq.empty()) {
+      auto tok = irq.substr(0, irq.find('_'));
+      irq.remove_prefix(std::min(irq.size(), tok.size() + 1));
+      if (tok.find("dma") != std::string_view::npos) {
+        ours = tok == dma;
+        any  = false;
+        continue;
+      }
+      if (tok.starts_with("ch")) {
+        tok.remove_prefix(
+          std::min(tok.size(), tok.find_first_of("0123456789")));
+      }
+      if (not ours or tok.size() != 1 or tok[0] < '0' or tok[0] > '9') {
+        continue;
+      }
+      auto const k = static_cast<unsigned>(tok[0] - '0');
+      if (k == n or (any and std::min(last, k) < n and n < std::max(last, k))) {
+        return true;
+      }
+      last = k;
+      any  = true;
+    }
+    return false;
+  }
 } // namespace detail
 
 /// Transfer direction, seen from memory.
@@ -158,12 +192,23 @@ namespace ip {
     }
 
     /// The channel's interrupt name, as the part's vector table spells it
-    /// ("dma1_ch1", "dma1_channel1", "bdma_channel0").
-    static constexpr auto irq_name =
-      detail::exact_irq<stdx::ct_string{decltype(G)::name} +
-                          stdx::ct_string{"_channel"} + detail::num<N>,
-                        stdx::ct_string{decltype(G)::name} +
-                          stdx::ct_string{"_ch"} + detail::num<N>>();
+    /// ("dma1_ch1", "dma1_channel2_3", "bdma_channel0").
+    static constexpr auto irq_name = [] {
+      constexpr auto e = std::ranges::find_if(
+        detail::device_irqs, [](detail::irq_entry const &irq) {
+          return detail::serves_channel(irq.name,
+                                        std::string_view{decltype(G)::name}, N);
+        });
+      if constexpr (e != std::ranges::end(detail::device_irqs)) {
+        return stdx::ct_string<e->name.size() + 1>{e->name.data(),
+                                                   e->name.size()};
+      } else { // one for the whole controller (H7A3's BDMA1, WB0)
+        static_assert(has_device_irq<stdx::ct_string{decltype(G)::name}>,
+                      "hal: no interrupt for this DMA channel in the part's "
+                      "vector table");
+        return stdx::ct_string{decltype(G)::name};
+      }
+    }();
 
     /// How the transfer ended, and the channel is off; nullopt while it runs.
     /// @return nothing, or Error::bus on a transfer error (TEIF).

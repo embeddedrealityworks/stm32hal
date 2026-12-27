@@ -9,7 +9,7 @@ namespace erworks::hal {
 /// @addtogroup dac
 /// @{
 
-/// A waveform on the DAC, paced by TIM6 (ip::dac_wave_v1, F1 to F4, G4, L4): a
+/// A waveform on the DAC, paced by TIM6 (ip::dac_wave_v1: F, G, H5, H7, L): a
 /// hal::dac_stream and a cib component; list its irq in hal::interrupts. The
 /// application sets the pins (analog()).
 /// @code
@@ -23,9 +23,7 @@ namespace erworks::hal {
 /// @tparam G the instance (`mcu::dac`).
 /// @tparam C channels, rate, samples per half.
 /// @tparam Handler a stream_source of its frame_type.
-/// @tparam Dma DAC channel 1's DMA (F1, F3: `hal::dma<mcu::dma2, 3>`; F2, F4:
-/// `hal::dma<mcu::dma1, 5, 7>`; L4: `hal::dma<mcu::dma1, 3, 6>`; G4 and L4+:
-/// any channel with its DMAMUX request).
+/// @tparam Dma DAC channel 1's DMA; ip::dac_wave_v1 lists each family's.
 template <auto G, dac_wave_config C, typename Handler, typename Dma>
 struct dac_wave : decltype([] {
   static_assert(detail::group<G>, "hal: DAC not on this part");
