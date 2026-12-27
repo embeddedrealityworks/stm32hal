@@ -1,5 +1,5 @@
 // The option bytes on mock registers: a RAM buffer that OPTER | STRT erases
-// (F1, F3), or OPTCR (F2, F4).
+// (F0, F1, F3), or OPTCR (F2, F4, F7).
 #include <hal/platform/flash.hpp>
 
 #include <boost/ut.hpp>
@@ -24,7 +24,7 @@ using hal::readout_protection;
 namespace {
 constexpr auto             fl     = mcu::flash;
 constexpr std::string_view family = mcu::config::mcu_family;
-constexpr bool             memory = family == "f1" or family == "f3";
+constexpr bool memory = family == "f0" or family == "f1" or family == "f3";
 
 static_assert(hal::option_bytes<hal::options<fl>>);
 
@@ -162,7 +162,7 @@ void register_tests() {
   if constexpr (not memory) {
     using options                       = hal::options<G>;
     // Read-out allowed, nothing protected, BOR off, OPTLOCK, a reserved bit.
-    static constexpr std::uint32_t free = 0x4000'AAEDU | options::nwrp;
+    static constexpr std::uint32_t free = 0x6000'AAEDU | options::nwrp;
     static auto const              chip = [](std::uint32_t v) {
       mock::reset();
       mock::regs[addr<"optcr">()] = v;
@@ -188,7 +188,8 @@ void register_tests() {
       expect(options::read() == s);
       expect(stores<"optkeyr">() ==
              std::vector<std::uint32_t>{0x0819'2A3B, 0x4C5D'6E7F});
-      auto const v = free & ~(1U << 6U | 1U << 16U | 1U << 21U | 1U);
+      auto const v = free & ~(1U << 6U | 1U << 16U |
+                              options::write_bit(0x20000) << 16U | 1U);
       expect(stores<"optcr">() ==
              std::vector<std::uint32_t>{v, v | 2U, v | 1U});
     };
@@ -215,7 +216,19 @@ void register_tests() {
         expect(stores<"optcr">().empty());
       };
       refused((free & ~0xFF00U) | 0xCC00U, {});
-      refused(free | 1U << 31U, {});
+      if (family == "f7") {     // no SPRMOD; two banks have other sectors
+        chip(free | 1U << 31U); // IWDG_STOP, as from the factory
+        expect(options::read() == hal::option_settings{});
+        expect(options::write({.write_protected = 1}, 0 * ms).has_value());
+        chip(free & ~(1U << 29U));
+        expect(options::write({.write_protected = 1}, 0 * ms).has_value() ==
+               (options::ndbank == 0));
+        static_assert(family != "f7" or
+                      options::write_bit(0x40000) ==
+                        1U << (options::line >= "f74" ? 5U : 6U));
+      } else {
+        refused(free | 1U << 31U, {});
+      }
       refused(free, {.write_protected = 1U << 15U});
     };
 

@@ -18,6 +18,7 @@
 #include <hal/platform/ip/flash_v3.hpp>
 #include <hal/platform/ip/flash_v4.hpp>
 #include <hal/platform/ip/options_v1.hpp>
+#include <hal/platform/ip/options_v3.hpp>
 
 #include <cstdint>
 #include <string_view>
@@ -75,24 +76,32 @@ template <auto G, std::uint32_t Kb, typename Mem = ip::mapped_flash>
 struct flash : decltype(detail::select_flash<G, Kb, Mem>()) {};
 
 namespace detail {
-  template <auto G>
+  template <auto G, std::uint32_t Kb>
   auto select_options() {
     constexpr std::string_view f = mcu::config::mcu_family;
-    if constexpr (f == "f1" or f == "f3") {
+    if constexpr (f == "f0" or f == "f1" or f == "f3") {
       return ip::option_bytes_v1<G>{};
-    } else if constexpr (f == "f2" or f == "f4") {
+    } else if constexpr (f == "f2" or f == "f4" or f == "f7") {
       return ip::option_bytes_v2<G>{};
+    } else if constexpr (f == "g0" or f == "g4" or f == "l4" or f == "l5") {
+      return ip::option_bytes_v3<G, Kb>{};
+    } else if constexpr (f == "l0" or f == "l1") {
+      return ip::option_bytes_v4<G, Kb>{};
+    } else if constexpr (f == "h5" or
+                         (f == "h7" and not has_reg<"flash", "icr", G>)) {
+      return ip::option_bytes_v5<G, Kb>{};
     } else {
       static_assert(group<G>, "hal: flash not on this part");
       static_assert(!group<G>, "hal: option bytes of this family not "
-                               "implemented yet (F1, F2, F3, F4)");
+                               "implemented yet (F, G, H5, H7, L)");
     }
   }
 } // namespace detail
 
 /// The option bytes, a hal::option_bytes: read-out and write protection, the
-/// hardware watchdog, resets in stop and standby. ip::option_bytes_v1 (F1, F3)
-/// or ip::option_bytes_v2 (F2, F4).
+/// hardware watchdog, resets in stop and standby. ip::option_bytes_v1 (F0, F1,
+/// F3), ip::option_bytes_v2 (F2, F4, F7), ip::option_bytes_v3 (G0, G4, L4, L5),
+/// ip::option_bytes_v4 (L0, L1) or ip::option_bytes_v5 (H5, H7).
 /// @code
 /// using options = hal::options<mcu::flash>;
 /// auto s = options::read();
@@ -105,8 +114,9 @@ namespace detail {
 /// Read-out protection level1 keeps debuggers out, and taking it off again
 /// erases the whole flash.
 /// @tparam G the instance (`mcu::flash`).
-template <auto G>
-struct options : decltype(detail::select_options<G>()) {};
+/// @tparam Kb the flash size in KB; not needed on F.
+template <auto G, std::uint32_t Kb = 0>
+struct options : decltype(detail::select_options<G, Kb>()) {};
 
 /// @}
 } // namespace erworks::hal

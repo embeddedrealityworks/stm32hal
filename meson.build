@@ -177,8 +177,9 @@ host_tests = {
   'exti': ['exti', []],
   'gpio': ['gpioa', []],
   'watchdog': ['iwdg', []], # and wwdg
-  'flash': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4']],
-  'options': ['flash', ['f1', 'f2', 'f3', 'f4']],
+  'flash': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']],
+  'options': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']],
+  'options_v3': ['flash', ['g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
   'crc': ['crc', []],
   'rtc': ['rtc', ['f1', 'f2', 'f3', 'f4']],
   'power': ['pwr', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']],

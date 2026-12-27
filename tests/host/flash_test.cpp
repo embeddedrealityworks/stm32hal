@@ -54,7 +54,17 @@ void locked() {
   mock::regs[addr<"cr">()] = flash::lock;
 }
 
-// Templates, so the other IP's branch is never compiled.
+// In sector 1 (page 16).
+template <typename F>
+constexpr std::uint32_t second_of = [] {
+  if constexpr (requires { F::small; }) {
+    return F::small + 0x100;
+  } else {
+    return 0x4100U;
+  }
+}();
+constexpr std::uint32_t second = second_of<flash>;
+
 template <typename F>
 void erase_regs() {
   if constexpr (requires { F::sector(0); }) {
@@ -70,9 +80,22 @@ void erase_regs() {
 template <typename F>
 void blocks() {
   if constexpr (requires { F::sector(0); }) {
-    static_assert(F::sector(0x0000) == 0 and F::sector(0x7FFF) == 1);
-    static_assert(F::sector(0x10000) == 4 and F::sector(0x20000) == 5);
-    static_assert(F::sector(0x60000) == 7);
+    constexpr std::string_view line = mcu::config::mcu_line;
+    static_assert((F::small == 0x8000) ==
+                  (line.starts_with("f74") or line.starts_with("f75") or
+                   line.starts_with("f76") or line.starts_with("f77")));
+    // F74x to F77x: 4 x 32 KB, 128 KB, then 256 KB (RM0385 table 3).
+    if constexpr (F::small == 0x8000) {
+      static_assert(F::sector(0x7FFF) == 0 and F::sector(0x8000) == 1);
+      static_assert(F::sector(0x20000) == 4 and F::sector(0x40000) == 5);
+      static_assert(F::sector(0xC0000) == 7);
+      expect(F::block_at(0x23456) == hal::flash_block{0x20000, 0x20000});
+      expect(F::block_at(0x80001) == hal::flash_block{0x80000, 0x40000});
+      return;
+    }
+    static_assert(F::small == 0x8000 or
+                  (F::sector(0x7FFF) == 1 and F::sector(0x10000) == 4 and
+                   F::sector(0x20000) == 5 and F::sector(0x60000) == 7));
     expect(F::block_at(0x12345) == hal::flash_block{0x10000, 0x10000});
     expect(F::block_at(0x40001) == hal::flash_block{0x40000, 0x20000});
   } else {
@@ -86,7 +109,7 @@ static_assert(hal::flash_memory<flash>);
 auto main() -> int {
   "erase: unlock, start, lock again"_test = [] {
     locked();
-    expect(wait_for(flash::erase(0x4100), 100 * ms).has_value());
+    expect(wait_for(flash::erase(second), 100 * ms).has_value());
     expect(stores<"keyr">() ==
            std::vector<std::uint32_t>{0x4567'0123, 0xCDEF'89AB});
     erase_regs<flash>();

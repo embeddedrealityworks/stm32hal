@@ -85,7 +85,8 @@ struct flash_words {
   static constexpr std::uint32_t sector    = snb8  ? 128U * 1024U
                                              : isr ? size / 4 // SSN: two bits
                                                    : 8192U;
-  static constexpr bool          two_banks = (per_bank or bksel) and Kb > 128;
+  /// H5 always; H750 and H7B0 (128 KB) have bank 1 only.
+  static constexpr bool          two_banks = bksel or (per_bank and Kb > 128);
 
   // CR, SR (and CCR, same positions) bits.
   static constexpr std::uint32_t lock = 1U << 0, pg = 1U << 1, ser = 1U << 2,

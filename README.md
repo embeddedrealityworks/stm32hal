@@ -223,20 +223,29 @@ H7 keep them out of the DTCM RAM. Host tests: `spi_async`, `spi_v2`, `targets`.
 
 ## Option bytes
 
-`hal::options<mcu::flash>` (`<hal/platform/flash.hpp>`, F1 to F4) reads and
-stores the read-out protection, write protection, hardware watchdog and resets
-in stop and standby; the other option bytes keep their values.
+`hal::options<mcu::flash, kb>` (`<hal/platform/flash.hpp>`: every F, G, H and L
+family but H7R and H7S; F needs no `kb`) reads and stores the read-out
+protection, write protection, hardware watchdog and resets in stop and standby;
+the other option bytes keep their values.
 
 ```cpp
-using options = hal::options<mcu::flash>;
+using options = hal::options<mcu::flash, 512>;       // the flash size, in KB
 auto s = options::read();
-s.write_protected |= options::write_bit(0);          // the first 4 KB (F1, F3) or sector
+s.write_protected |= options::write_bit(0);          // the unit that holds address 0
 if (options::write(s, 1000 * ms)) options::apply();  // resets; nothing stored if unchanged
 ```
 
+A bit of `write_protected` is 4 KB on F0, F1 and F3, a sector on F2, F4 and F7, and
+`options::write_unit` bytes on the others: a 32nd of the flash, or what the chip can
+protect at least. G0, G4, L4 and L5 have two ranges for each bank; a
+`write_protected` that needs more is refused.
+
 `protect(level1, ...)` keeps debuggers out; going back to `none` erases the whole
-flash. Level 2, which is for ever, is never written. On F1 and F3 a power cut
-while storing leaves read-out protection on. Host test: `options`.
+flash. Level 2, which is for ever, is never written. H5 has product states
+instead, which `protect()` leaves alone: a closed H5 opens again only with keys
+stored in it before. On F0, F1, F3, L0 and L1 a power cut while storing can leave
+read-out protection on. `set_boot_from_flash(true, ...)` makes G0, G4, L4 (not L47x,
+L48x) and L5 ignore the BOOT0 pin. Host tests: `options`, `options_v3`.
 
 ## Backup SRAM
 

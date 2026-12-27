@@ -2,8 +2,8 @@
 
 /// @defgroup options_v1 options_v1
 /// @ingroup ip
-/// Option bytes: in memory, erased and programmed together (F1, F3), or in a
-/// register (OPTCR: F2, F4).
+/// Option bytes: in memory, erased and programmed together (F0, F1, F3), or in
+/// a register (OPTCR: F2, F4, F7). The others are in options_v3.
 ///
 /// Level 2 of the read-out protection, which can never be undone, is never
 /// written; on a chip that has it nothing can be changed any more.
@@ -42,7 +42,8 @@ namespace ip {
   /// @addtogroup options_v1
   /// @{
 
-  /// Where F1 and F3 map the option bytes. Host tests pass a buffer instead.
+  /// Where F0, F1 and F3 map the option bytes. Host tests pass a buffer
+  /// instead.
   struct mapped_options {
     /// The read-out protection byte's address.
     static auto base() -> std::uintptr_t {
@@ -87,11 +88,14 @@ namespace ip {
     }
   };
 
-  /// Option bytes in memory (F1, F3): each a byte and its complement.
+  /// Option bytes in memory (F0, F1, F3): each a byte and its complement.
   ///
   /// They are erased together, so write() stores all of them again. Without
   /// power in that moment (some 50 ms) the chip is left with read-out
   /// protection on, and a debugger can only free it by erasing the flash.
+  ///
+  /// shortcut: F04x and F09x can take BOOT0 from an option byte (BOOT_SEL);
+  /// set_boot_from_flash() doesn't; add it with a board that needs it.
   /// @tparam G the instance (`mcu::flash`).
   /// @tparam Mem where the option bytes are mapped.
   template <auto G, typename Mem = mapped_options>
@@ -129,7 +133,7 @@ namespace ip {
                   std::uint32_t{b[6]} << 16U | std::uint32_t{b[7]} << 24U)};
     }
 
-    /// Stores s, in force from the next reset on (F3: a power-on one, or
+    /// Stores s, in force from the next reset on (F0, F3: a power-on one, or
     /// apply()); the option bytes that s doesn't have stay. Does nothing when s
     /// is what is stored already.
     /// @param s what to store; protection none where it was level1 erases the
@@ -224,7 +228,7 @@ namespace ip {
     }
   };
 
-  /// Option bytes in OPTCR (F2, F4), which the flash stores when told to.
+  /// Option bytes in OPTCR (F2, F4, F7), which the flash stores when told to.
   /// @tparam G the instance (`mcu::flash`).
   template <auto G>
   struct option_bytes_v2 : options_base<option_bytes_v2<G>> {
@@ -232,17 +236,30 @@ namespace ip {
     static constexpr std::uint32_t level0 = 0xAA, level1 = 0x55, level2 = 0xCC;
     static constexpr std::uint32_t optlock = 1U << 0, optstrt = 1U << 1,
                                    wdg_sw = 1U << 5, nrst_stop = 1U << 6,
-                                   nrst_stdby = 1U << 7, rdp = 0xFFU << 8U,
-                                   sprmod = 1U << 31U;
-    static constexpr std::uint32_t nwrp =
-      detail::field_mask<"flash", "optcr", "nwrp", G>;
+                                   nrst_stdby = 1U << 7, rdp = 0xFFU << 8U;
+    static constexpr std::string_view line = mcu::config::mcu_line;
+    static constexpr bool             f7   = line.starts_with("f7");
+    /// F76x, F77x: 12 sectors, or 24 smaller ones with nDBANK 0.
+    static constexpr bool             f7_big =
+      line.starts_with("f76") or line.starts_with("f77");
+    static constexpr std::uint32_t ndbank = f7_big ? 1U << 29U : 0U;
+    /// F7 has IWDG_STOP there.
+    static constexpr std::uint32_t sprmod = f7 ? 0U : 1U << 31U;
+    /// Some F7 SVDs give the 8 sector parts 12 bits.
+    static constexpr std::uint32_t nwrp   = [] {
+      if constexpr (f7) {
+        return (f7_big ? 0xFFFU : 0xFFU) << 16U;
+      } else {
+        return detail::field_mask<"flash", "optcr", "nwrp", G>;
+      }
+    }();
     static constexpr std::uint32_t ours =
       wdg_sw | nrst_stop | nrst_stdby | rdp | nwrp;
     using sectors = flash_sectors<G, 1024>;
     /// @endcond
 
     /// write_protected's bit for a flash address, counted from 0: one for each
-    /// sector.
+    /// sector (F76x, F77x: of a single-bank flash, as from the factory).
     static constexpr auto write_bit(std::uint32_t addr) -> std::uint32_t {
       return 1U << sectors::sector(addr);
     }
@@ -268,7 +285,8 @@ namespace ip {
     /// @param timeout for the whole.
     /// @return nothing; Error::denied at level 2, with SPRMOD (sectors
     /// protected from being read as data) on, for a sector the chip doesn't
-    /// have, or when the flash refuses; Error::bus; Error::timeout.
+    /// have or a flash in two banks (F76x, F77x), or when the flash refuses;
+    /// Error::bus; Error::timeout.
     static auto write(option_settings const &s, milliseconds timeout)
       -> result<> {
       if (read() == s) {
@@ -276,7 +294,9 @@ namespace ip {
       }
       auto const old = detail::get_reg<"flash", "optcr">(G);
       if ((old & rdp) >> 8U == level2 or (old & sprmod) != 0 or
-          (s.write_protected & ~(nwrp >> 16U)) != 0) {
+          (s.write_protected & ~(nwrp >> 16U)) != 0 or
+          (ndbank != 0 and (old & ndbank) == 0 and
+           s.write_protected != read().write_protected)) {
         return std::unexpected(Error::denied);
       }
       auto const next =

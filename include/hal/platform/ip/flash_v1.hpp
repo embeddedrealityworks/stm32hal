@@ -3,7 +3,7 @@
 /// @defgroup flash_v1 flash_v1
 /// @ingroup ip
 /// Internal flash, the two register sets: pages (KEYR/SR/CR/AR: F0, F1, F3)
-/// and sectors (KEYR/SR/CR with SNB, OPTCR: F2, F4). Polled, with time
+/// and sectors (KEYR/SR/CR with SNB, OPTCR: F2, F4, F7). Polled, with time
 /// limits on hal::clock. Code runs from the same bank, so the CPU stalls during
 /// each erase and program; nothing else needs doing for that.
 #include <hal/flash.hpp>
@@ -177,14 +177,22 @@ struct flash_pages {
   }
 };
 
-/// Sector flash (F2, F4, single bank up to 1 MB): 4 x 16 KB, 64 KB, then
-/// 128 KB sectors; programmed in words (PSIZE x32: VDD 2.7-3.6 V).
+/// Sector flash (F2, F4, F7, single bank up to 1 MB): 4 x 16 KB, 64 KB, then
+/// 128 KB sectors; twice that on F74x to F77x, which go to 2 MB. Programmed in
+/// words (PSIZE x32: VDD 2.7-3.6 V).
+/// shortcut: F76x and F77x with their flash in two banks (nDBANK 0) have the
+/// smaller sectors; add them with a board that is set so.
 /// @tparam G the instance (`mcu::flash`).
 /// @tparam Kb the flash size (the cross file's stm32_flash_kb).
 /// @tparam Mem where the flash is mapped.
 template <auto G, std::uint32_t Kb, typename Mem = mapped_flash>
 struct flash_sectors {
-  static_assert(Kb <= 1024,
+  /// The first four sectors' size.
+  static constexpr std::uint32_t small = [] {
+    constexpr std::string_view l = mcu::config::mcu_line;
+    return l.starts_with("f7") and l[2] >= '4' ? 0x8000U : 0x4000U;
+  }();
+  static_assert(Kb <= small / 16,
                 "hal: dual-bank F4 flash (sectors 12-23) not implemented yet");
   static constexpr std::uint32_t size         = Kb * 1024U; ///< Bytes.
   static constexpr std::uint32_t program_size = 4;          ///< Words.
@@ -201,20 +209,20 @@ struct flash_sectors {
 
   /// The sector holding addr.
   static auto block_at(std::uint32_t addr) -> flash_block {
-    if (addr < 0x10000U) {
-      return {addr / 0x4000U * 0x4000U, 0x4000U};
+    if (addr < 4 * small) {
+      return {addr / small * small, small};
     }
-    if (addr < 0x20000U) {
-      return {0x10000U, 0x10000U};
+    if (addr < 8 * small) {
+      return {4 * small, 4 * small};
     }
-    return {addr / 0x20000U * 0x20000U, 0x20000U};
+    return {addr / (8 * small) * (8 * small), 8 * small};
   }
 
   /// SNB for addr.
   static constexpr auto sector(std::uint32_t addr) -> std::uint32_t {
-    return addr < 0x10000U   ? addr / 0x4000U
-           : addr < 0x20000U ? 4U
-                             : 4U + addr / 0x20000U;
+    return addr < 4 * small   ? addr / small
+           : addr < 8 * small ? 4U
+                              : 4U + addr / (8 * small);
   }
 
   /// Erases the sector holding addr (up to 2 s for 128 KB).

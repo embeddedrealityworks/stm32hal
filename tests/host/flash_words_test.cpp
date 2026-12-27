@@ -45,6 +45,8 @@ constexpr bool             h5 = line.starts_with("h5");
 static_assert(fw::sector == (h5 ? 8192U : 128U * 1024U) and
               fw::program_size == (h5 ? 16U : 32U));
 static_assert(fw::bksel == h5 and fw::per_bank == not h5 and fw::two_banks);
+// Every H5 has two banks (H503: 2 x 64 KB); H750 has bank 1 only.
+static_assert(hal::ip::flash_words<fl, 128, ram>::two_banks == h5);
 
 template <stdx::ct_string R, int B = 0>
 auto addr() {
