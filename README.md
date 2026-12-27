@@ -192,11 +192,11 @@ channel's interrupt (`dma_irq`); reads go byte by byte.
 
 ## Audio
 
-`hal::audio_out<G, C, Handler, Dma>` is SPI in I2S mode (F2, F4, F7), a
-`hal::audio_port`: transmit, the MCU driving the clocks, PLLI2S and the
-prescaler picked at compile time for `C.rate` (within 0.1% or an error). A
-circular DMA v2 buffer of two halves; the stream's interrupt calls
-`Handler::render(half)` for the one just sent. List the port as a cib
+`hal::audio_out<G, C, Handler, Dma>` and `hal::audio_in<...>` are SPI in I2S mode
+(every F, G and H family, L0 and L1; L4 and L5 have SAI instead), each a
+`hal::audio_port`. A circular DMA buffer of two halves; the channel's interrupt
+calls `Handler::render(half)` for the one just sent, or
+`Handler::consume(half)` for the one just filled. List the port as a cib
 component and its `irq` in `hal::interrupts`:
 
 ```cpp
@@ -206,8 +206,23 @@ using out = hal::audio_out<mcu::spi2, {.rate = 48'000 * Hz, .bits = 24, .mclk = 
 out::start();   // after the pins (AF5 on the F411's PB10, PB12, PB15)
 ```
 
-SYSCLK must come from the PLL (PLLI2S shares its input). Host test:
-`i2s` with `spi2`.
+`C.rate` is made within 0.1%, or the build stops and says the nearest rate: ask for
+that one (47872 Hz from 72 MHz). F2, F4 and F7 pick PLLI2S, and SYSCLK must come
+from the PLL, whose input it shares; ports that run together need one rate, or
+`stm32_pll2_*`. H5 and H7 use the SPI's kernel clock, G0 and G4 the one
+`stm32_kernel_clocks` gives `i2s1`, `i2s2` or `i2s3` (else SYSCLK), the others SYSCLK.
+
+In and out at once take two ports on one set of clock wires, the second with
+`.role = hal::audio_role::target`: another SPI, or on F3 and F4 the port's other half:
+
+```cpp
+using mic = hal::audio_in<mcu::i2s2ext, {.bits = 24, .role = hal::audio_role::target},
+                          recorder, hal::dma<mcu::dma1, 3, 3>>;   // F4 I2S2_EXT_RX
+mic::start();   // the target first, then the controller
+out::start();
+```
+
+Host tests: `i2s`, `i2s_ports`.
 
 ## Timers
 

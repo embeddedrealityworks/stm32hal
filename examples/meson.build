@@ -83,6 +83,13 @@ if part['mcu_family'] in ['c0', 'g0', 'h5', 'u3'] and 'usb' in instances and 'pr
   probe_srcs += 'probe_usb_host.cpp'
 endif
 
+# I2S: the SPIs that have it, which the SVDs do not tell (hal::detail::has_i2s).
+i2s_spi = part['mcu_family'] == 'g0' ? 'spi1' : 'spi2'
+if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1'] and i2s_spi in instances and part['mcu_line'] not in ['f0x0', 'f410']
+  probe_args += '-DPROBE_I2S=' + i2s_spi
+  probe_srcs += 'probe_i2s.cpp'
+endif
+
 # The WL's SUBGHZ radio sits on spi3, a name other families use for a plain SPI.
 if part['mcu_family'] == 'wl' and part['mcu_line'] != 'wl33' and 'spi3' in instances
   probe_args += '-DPROBE_SUBGHZ'

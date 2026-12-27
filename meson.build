@@ -133,6 +133,7 @@ host_tests = {
   'families': ['rcc', ['g4', 'h7', 'n6', 'wb', 'wl']],
   'i2c': ['i2c1', ['f1', 'f2', 'f4', 'l1']],
   'i2c_v2': ['i2c1', ['f0', 'f3']],
+  'i2s_ports': [sysclk == 'pll' or part['mcu_family'] not in ['f2', 'f4', 'f7'] ? 'spi2|spi1' : '', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', '!f0x0', '!f410', '!l031', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
   'i2s': [sysclk == 'pll' ? 'spi2' : '', ['f2', 'f4', 'f7']],
   'i3c': ['i3c1|i3c', ['h5', 'u3', 'n6']],
   'mdios': ['mdios', []],

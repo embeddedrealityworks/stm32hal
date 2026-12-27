@@ -73,9 +73,7 @@ struct bxcan {
   static auto init() -> async::sender auto {
     return result_of([]() -> result<> {
       if constexpr (slave) { // CAN2 works through CAN1: its clock on too
-        constexpr auto e = detail::find_enable<"can1">();
-        detail::set<"rcc", detail::enable_reg<e.reg>>(
-          mcu::rcc, detail::value<detail::enable_name<"can1", e.field>>{1});
+        detail::enable_by_name<"can1">();
       }
       enable_clock<G>();
       modify<"mcr">(sleep, inrq);

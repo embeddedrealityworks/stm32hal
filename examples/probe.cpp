@@ -79,6 +79,9 @@ void run() {
 #ifdef PROBE_ETH
   probe_eth();
 #endif
+#ifdef PROBE_I2S
+  probe_i2s();
+#endif
 #ifdef PROBE_SAI
   probe_sai();
 #endif

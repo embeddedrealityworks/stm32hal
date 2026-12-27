@@ -105,7 +105,9 @@ auto main() -> int {
     [] {
       start();
       constexpr auto c = out::clock;
-      expect(mock::regs[rcc("plli2scfgr"_r)] == (c.r << 28U | c.n << 6U | 8U));
+      expect(mock::regs[rcc("plli2scfgr"_r)] ==
+             (c.r << 28U | c.n << 6U |
+              hal::detail::pll_m<mcu::config::clocks, mcu::spi2>()));
       expect((mock::regs[rcc("cr"_r)] & (1U << 27U)) != 0U);
       // I2SMOD, I2SE, I2SCFG 10, Philips, DATLEN 01, CHLEN.
       expect(mock::regs[spi("i2scfgr"_r)] ==

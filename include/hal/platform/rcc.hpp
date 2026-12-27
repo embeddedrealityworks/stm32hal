@@ -241,6 +241,19 @@ namespace detail {
     return e;
   }();
 
+  /// Sets the enable bit of the peripheral called Name, for one that works
+  /// through another. The read back gives the two cycles the clock needs before
+  /// the first access (F4 errata 2.2.12).
+  template <stdx::ct_string Name>
+  void enable_by_name() {
+    constexpr auto e = find_enable<Name>();
+    static_assert(e.bus != Bus::none, "hal: no RCC enable bit of that name");
+    constexpr auto reg   = enable_reg<e.reg>;
+    constexpr auto field = enable_name<Name, e.field>;
+    set<"rcc", reg>(mcu::rcc, value<field>{1});
+    static_cast<void>(get<"rcc", reg, field>(mcu::rcc));
+  }
+
   /// L0's SYSCFG (exticr's group) switches VREFINT, which HSI48 needs.
   constexpr bool l0_vrefint = [] {
     if constexpr (group<mcu::exticr>) {
@@ -260,14 +273,11 @@ constexpr detail::clk::kernel_choice kernel_clock =
   detail::clk::kernel_of<mcu::config::clocks, detail::rcc_t, decltype(G)::name>;
 
 /// Turns on the peripheral's clock, after selecting its kernel clock where it
-/// has a selector. The read back gives the two cycles the
-/// clock needs before the first access (F4 errata 2.2.12).
+/// has a selector.
 /// @tparam G the instance (`mcu::i2c1`...).
 template <auto G>
 void enable_clock() {
-  constexpr auto e     = detail::enable_of<G>;
-  constexpr auto reg   = detail::enable_reg<e.reg>;
-  constexpr auto field = detail::enable_name<decltype(G)::name, e.field>;
+  static_assert(detail::enable_of<G>.bus != detail::Bus::none);
   if constexpr (kernel_clock<G>.has_mux) {
     if constexpr (kernel_clock<G>.from == detail::clk::source::hsi48 and
                   detail::l0_vrefint) {
@@ -280,8 +290,7 @@ void enable_clock() {
     detail::clk::enable_kernel<mcu::config::clocks, decltype(G)::name>(
       mcu::rcc);
   }
-  detail::set<"rcc", reg>(mcu::rcc, detail::value<field>{1});
-  static_cast<void>(detail::get<"rcc", reg, field>(mcu::rcc));
+  detail::enable_by_name<decltype(G)::name>();
 }
 
 /// Frequency of the bus clocking G, from the clock options.

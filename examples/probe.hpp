@@ -57,6 +57,7 @@ void probe_sd();
 void probe_qspi();
 void probe_fmc();
 void probe_eth();
+void probe_i2s();
 void probe_sai();
 void probe_i3c();
 void probe_ucpd();
