@@ -44,6 +44,9 @@ auto main() -> int {
   "init: group 6, IO1 samples, IO2 is the key"_test = [] {
     hardware(1, 0);
     key::init();
+#if defined(HOST_FAMILY_L0) // RCC_AHBENR.TSCEN, which the SVD calls TOUCHEN
+    expect((mock::regs[0x4002'1030U] & 1U << 16U) != 0U);
+#endif
     expect(reg<"ioscr">() == 1U << 20U);
     expect(reg<"ioccr">() == 1U << 21U);
     expect(reg<"iogcsr">() == 1U << 5U);
