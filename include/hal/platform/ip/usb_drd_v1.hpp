@@ -43,6 +43,13 @@ namespace usb_drd_detail {
       return 0;
     }
   }
+
+  /// At least ns at HCLK (4 cycles a turn, more in truth).
+  inline void wait_ns(std::uint32_t ns) {
+    for (std::uint32_t volatile i =
+           mcu::config::clocks::hclk_hz / 1'000'000 * (ns / 100) / 40 + 1;
+         i != 0; i = i - 1) {}
+  }
 } // namespace usb_drd_detail
 
 /// @endcond
@@ -64,8 +71,7 @@ struct usb_drd_v1 {
   static void init() {
     enable_clock<G>();
     detail::set_reg<"usb", "cntr">(G, cntr_usbrst); // PDWN off, still in reset
-    for (std::uint32_t volatile i = 0; i < 200; i = i + 1) { // tSTARTUP, 1 us
-    }
+    usb_drd_detail::wait_ns(1000);                  // tSTARTUP
     detail::set_reg<"usb", "cntr">(G, 0);
     detail::set_reg<"usb", "istr">(G, 0);
     cursor() = table_end;
@@ -154,6 +160,8 @@ struct usb_drd_v1 {
 
   /// Copies the received packet (up to rx.size()) and re-arms the endpoint.
   static auto read(std::uint8_t ep, std::span<std::uint8_t> rx) -> std::size_t {
+    // Erratum: the count may come up to 800 ns after VTRX.
+    usb_drd_detail::wait_ns(800);
     auto const        n    = static_cast<std::uint8_t>(ep & 0x7FU);
     auto const        rxbd = Mem::load(pma + 8U * n + 4U);
     auto const        a    = rxbd & 0xFFFFU;
@@ -205,6 +213,13 @@ struct usb_drd_v1 {
     8 * 8; ///< The buffer table: 8 endpoints, TXBD and RXBD.
   static constexpr std::uint16_t pma_size = 1024; ///< Packet memory used.
 
+  /// RXBD's BLSIZE/NUM_BLOCK (bits 31:26 there, 15:10 here) for a max
+  /// packet: 2-byte blocks up to 62, 32-byte blocks above.
+  static constexpr auto rx_count_field(std::uint16_t max) -> std::uint32_t {
+    return max <= 62 ? ((max + 1U) / 2U) << 10U
+                     : 0x8000U | (((max + 31U) / 32U - 1U) << 10U);
+  }
+
 private:
   static constexpr std::uint32_t cntr_usbrst = 1U << 0U;
   static constexpr std::uint32_t daddr_ef    = 1U << 7U;
@@ -241,13 +256,6 @@ private:
   /// ISTR flags are cleared by writing 0; 1 leaves the others.
   static void clear_istr(std::uint32_t bits) {
     detail::set_reg<"usb", "istr">(G, ~bits & 0xFF80U);
-  }
-
-  /// RXBD's BLSIZE/NUM_BLOCK (bits 31:26 there, 15:10 here) for a max
-  /// packet: 2-byte blocks up to 62, 32-byte blocks above.
-  static constexpr auto rx_count_field(std::uint16_t max) -> std::uint32_t {
-    return max <= 62 ? ((max + 1U) / 2U) << 10U
-                     : 0x8000U | (((max + 31U) / 32U - 1U) << 10U);
   }
 
   static constexpr auto rx_bytes(std::uint16_t max) -> std::uint16_t {

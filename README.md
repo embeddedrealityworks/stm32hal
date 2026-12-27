@@ -103,6 +103,30 @@ MODER) and RCC names. DMA v1 (CCRx channels, F1/F3) and v2 (SxCR
 streams, F4) likewise. A family with another IP fails to compile with
 `hal: ... not implemented yet`.
 
+## USB host
+
+`hal::usb_host<G>` is a `hal::usb_host_controller` for one low- or full-speed
+device, no hub, for the middleware's `usb::host` (keyboards, sticks). Its calls
+wait: call them from the main loop.
+
+| Parts | Instance |
+|---|---|
+| F107, F2, F4, F7, L4 (L47x and up) | `mcu::otg_fs_global`, `mcu::otg_hs_global`; F107 `mcu::usb_otg_global` |
+| H7 (not H7R, H7S) | `mcu::otg1_hs_global` |
+| U5 | `mcu::otg_fs` |
+| C0, G0, H5, U3 with USB | `mcu::usb` |
+
+The USB of F0, F1 (but F107), F3, G4, L0, L1, L4x2, L4x3 and L5 is a device
+only. OTG pins need their alternate function (10, on the OTG HS cores 12), the
+board gives the device its 5 V, and, as for `hal::usb`, the application turns the
+USB supply on where PWR has one. Host tests: `otg_host`, `usb_drd_host`.
+
+```cpp
+usb::host<hal::usb_host<mcu::otg_fs_global>, hal::clock, usb::keyboard> host;
+host.init();
+for (;;) { host.task(); /* host.get<usb::keyboard>().next() */ }
+```
+
 ## CAN
 
 `hal::can<G, {.bitrate, .mode}>` is bxCAN (F1 `can1`, F3 `can`, F4 `can1`):
@@ -286,17 +310,23 @@ if (press::wait(0 * ms)) { /* pressed since the last look */ }
 ## ADC stream
 
 `hal::adc_scan<G, {channels, rate, order, frames}, Handler, Dma>` scans
-`order` on every TIM3 update (TRGO; TIM2 on L41x to L44x) into a circular DMA buffer and calls
-`Handler::consume(half)` for each finished half (F1: ADC1; F3, G4: ADC1 and
-ADC2; F2, F4, F7, L4). A cib component; list its `irq` in `hal::interrupts`.
+`order` on every TIM3 update (TRGO; TIM2 on L0 and L41x to L44x) into a circular DMA buffer and calls
+`Handler::consume(half)` for each finished half, on every F, G, H (not H7R, H7S) and
+L family: ADC1 on F1, ADC1 and ADC2 on F3, G4, H5, H7 and L5. F0, G0 and L0 convert
+from the lowest channel to the highest, so `order` has to be sorted. A cib component;
+list its `irq` in `hal::interrupts`. Host tests: `adc`, `adc_v3`, `adc_scan`.
 
 ```cpp
 struct pots { static void consume(std::span<hal::frame<std::uint16_t, 2> const>); };
 using scan = hal::adc_scan<mcu::adc1, {.channels = 2, .rate = 100 * Hz, .order = {0, 1}},
-                           pots, hal::dma<mcu::dma2, 0, 0>>;   // F1, F3, L4: hal::dma<mcu::dma1, 1>
-// G4, L4+: hal::dma<mcu::dma1, 1, 5>, any channel with the ADC's DMAMUX request
+                           pots, hal::dma<mcu::dma2, 0, 0>>;   // F0, F1, F3, L0, L1, L4: hal::dma<mcu::dma1, 1>
+// G0, G4, L4+, L5: hal::dma<mcu::dma1, 1, 5>; H7: hal::dma<mcu::dma1, 0, 9>;
+// H5: hal::dma<mcu::gpdma1, 0, 0>: any channel or stream with the ADC's request
 scan::start();
 ```
+
+With the Cortex-M7's data cache on (F7, H7), invalidate the half at the start of
+`consume`; on H7 keep the buffer out of the DTCM RAM.
 
 ## DAC stream
 

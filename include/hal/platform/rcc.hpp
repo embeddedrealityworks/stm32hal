@@ -106,8 +106,9 @@ namespace detail {
       return stdx::ct_string{"usben"}; // F3, L0; G4's usb_fs_device
     } else if constexpr (K == 2 and n == "usb_fs") {
       return stdx::ct_string{"usbf"}; // L4's SVD spelling
-    } else if constexpr (K == 1 and n.starts_with("otg_fs")) {
-      return stdx::ct_string{"otgfsen"};
+    } else if constexpr (K == 1 and (n.starts_with("otg_fs") or
+                                     n.starts_with("usb_otg"))) {
+      return stdx::ct_string{"otgfsen"}; // usb_otg_global: F107
     } else if constexpr (K == 2 and n.starts_with("otg_fs")) {
       return stdx::ct_string{"otgen"}; // H5, U5
     } else if constexpr (K == 1 and n.starts_with("otg_hs")) {

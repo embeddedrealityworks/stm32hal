@@ -152,24 +152,31 @@ struct otg_fs_v1 {
                                  usbaep    = 1U << 15;
   static constexpr unsigned      endpoints = 4, max_packet = 64;
 
-  /// Clock, core reset, forced device mode, no VBUS sensing, the FIFOs,
-  /// disconnected (connect() pulls D+ up).
-  static void init() {
+  /// Clock, core reset, a forced mode, no VBUS sensing; the host (otg_host_v1)
+  /// begins with it too.
+  /// @param mode GUSBCFG's FDMOD or FHMOD.
+  static void start(std::uint32_t mode) {
     enable_clock<G>();
     wait_clear(grstctl, 0, 1U << 31); // AHBIDL
     wr(grstctl, 1U);                  // CSRST
     wait_clear(grstctl, 1U, 0);
-    wr(gusbcfg, 1U << 30 | 6U << 10 |
-                  1U << 6); // FDMOD, TRDT 6 (AHB over 32 MHz), PHYSEL
+    wr(gusbcfg, mode | 6U << 10 | 1U << 6); // TRDT 6 (AHB over 32 MHz), PHYSEL
     clock{}.delay(
       25 * mp_units::si::milli<mp_units::si::second>); // force mode takes 25 ms
     if constexpr (vbden) {
       wr(gccfg, 1U << 16); // PWRDWN off (transceiver on), VBDEN off
-      wr(0, rd(0) | 1U << 6 | 1U << 7); // GOTGCTL BVALOEN, BVALOVAL
     } else {
       wr(gccfg, 1U << 16 | 1U << 21); // PWRDWN off, NOVBUSSENS
     }
     wr(pcgcctl, 0);
+  }
+
+  /// start() as a device, the FIFOs, disconnected (connect() pulls D+ up).
+  static void init() {
+    start(1U << 30); // FDMOD
+    if constexpr (vbden) {
+      wr(0, rd(0) | 1U << 6 | 1U << 7); // GOTGCTL BVALOEN, BVALOVAL
+    }
     wr(dcfg, 3U);      // full speed
     wr(dctl, 1U << 1); // SDIS: disconnected
     wr(grxfsiz, 128);
@@ -309,19 +316,29 @@ struct otg_fs_v1 {
     return {};
   }
 
+  /// The register at off.
+  static auto rd(std::uintptr_t off) -> std::uint32_t {
+    return Mem::load(core + off);
+  }
+
+  /// Stores v in the register at off.
+  static void wr(std::uintptr_t off, std::uint32_t v) {
+    Mem::store(core + off, v);
+  }
+
+  /// All FIFOs empty.
+  static void flush() {
+    wr(grstctl, 0x10U << 6 | 1U << 5); // TXFFLSH, all FIFOs
+    wait_clear(grstctl, 1U << 5, 0);
+    wr(grstctl, 1U << 4); // RXFFLSH
+    wait_clear(grstctl, 1U << 4, 0);
+  }
+
 private:
   static inline std::array<std::array<std::uint8_t, max_packet>, endpoints>
                                                      rx_buf{};
   static inline std::array<std::size_t, endpoints>   rx_len{};
   static inline std::array<std::uint16_t, endpoints> mps{64, 64, 64, 64};
-
-  static auto rd(std::uintptr_t off) -> std::uint32_t {
-    return Mem::load(core + off);
-  }
-
-  static void wr(std::uintptr_t off, std::uint32_t v) {
-    Mem::store(core + off, v);
-  }
 
   // Bits set to wait while (set), or clear to wait for (clear); a stuck
   // core gives up after a while rather than hang init().
@@ -333,13 +350,6 @@ private:
         return;
       }
     }
-  }
-
-  static void flush() {
-    wr(grstctl, 0x10U << 6 | 1U << 5); // TXFFLSH, all FIFOs
-    wait_clear(grstctl, 1U << 5, 0);
-    wr(grstctl, 1U << 4); // RXFFLSH
-    wait_clear(grstctl, 1U << 4, 0);
   }
 
   static void arm_out(unsigned n) {

@@ -58,9 +58,10 @@ template <auto G, adc_config C = adc_config{}, typename Dma = no_dma>
 struct adc : decltype(detail::select_adc<G, C, Dma>()) {};
 
 /// Continuous timer-paced scans into a circular buffer (ip::adc_scan_v1,
-/// F1/F2/F4/F7, ip::adc_scan_v3, F3/G4/L4), a hal::adc_stream and a cib
-/// component; list its irq in hal::interrupts. TIM3 paces it (TIM2 on L41x to
-/// L44x).
+/// F1/F2/F4/F7/L1, ip::adc_scan_v2, F0/G0/L0, ip::adc_scan_v3,
+/// F3/G4/H5/H7/L4/L5), a hal::adc_stream and a cib component; list its irq in
+/// hal::interrupts. TIM3 paces it (TIM2 on L0 and L41x to L44x). On F0, G0 and
+/// L0 order goes from the lowest channel to the highest.
 /// @code
 /// struct pots {
 ///   static void consume(std::span<hal::frame<std::uint16_t, 2> const>);
@@ -74,9 +75,10 @@ struct adc : decltype(detail::select_adc<G, C, Dma>()) {};
 /// @tparam G the instance.
 /// @tparam C channels, order, rate, scans per half.
 /// @tparam Handler a stream_sink of its frame_type.
-/// @tparam Dma the ADC's DMA stream, on F1, F3 and L4 channel (ADC1:
-/// `hal::dma<mcu::dma1, 1>`), on G4 and L4+ any channel with its DMAMUX request
-/// (ADC1: `hal::dma<mcu::dma1, 1, 5>`).
+/// @tparam Dma the ADC's DMA stream, on F0, F1, F3, L0, L1 and L4 channel
+/// (ADC1: `hal::dma<mcu::dma1, 1>`), on the others any with its request (ADC1
+/// on G0, G4, L4+, L5: `hal::dma<mcu::dma1, 1, 5>`; H7: `hal::dma<mcu::dma1, 0,
+/// 9>`; H5: `hal::dma<mcu::gpdma1, 0, 0>`).
 template <auto G, adc_scan_config C, typename Handler, typename Dma>
 struct adc_scan : decltype([] {
   if constexpr (detail::has_reg<"adc", "sr", G>) {
@@ -84,6 +86,10 @@ struct adc_scan : decltype([] {
   } else if constexpr (detail::has_reg<"adc", "isr", G> and
                        detail::has_reg<"adc", "sqr1", G>) {
     return ip::adc_scan_v3<G, C, Handler, Dma>{};
+  } else if constexpr (detail::has_reg<"adc", "cfgr1", G> and
+                       detail::has_reg<"adc", ip::adc_v2_detail::chselr<G>,
+                                       G>) {
+    return ip::adc_scan_v2<G, C, Handler, Dma>{};
   } else {
     static_assert(detail::group<G>, "hal: ADC not on this part");
     static_assert(!detail::group<G>,

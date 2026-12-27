@@ -7,7 +7,7 @@
 /// has its prescaler in RCC CFGR; F2/F4 have it in the ADC common block; L1
 /// (HSI16-clocked) in the ADC's own CCR.
 /// With a DMA channel, scan() converts up to 16 channels in one sequence;
-/// adc_scan_v1 scans continuously on a timer into a circular buffer (not L1).
+/// adc_scan_v1 scans continuously on a timer into a circular buffer.
 #include <hal/adc.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/interrupt.hpp>
@@ -227,6 +227,10 @@ namespace ip {
 
   /// What the continuous scans of every ADC share: the circular buffer and the
   /// DMA interrupt that hands each finished half to Handler::consume.
+  ///
+  /// The DMA writes memory, not the Cortex-M7's data cache: with the cache on
+  /// (F7, H7), invalidate the half at the start of consume(). On H7 keep .bss
+  /// out of the DTCM RAM, which the DMA doesn't reach.
   /// @tparam G the instance.
   /// @tparam C channels, order, rate, scans per half.
   /// @tparam Handler a stream_sink of frame_type.
@@ -304,26 +308,25 @@ namespace ip {
       cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*on_irq));
   };
 
-  /// Continuous scans (hal::adc_stream, F1/F2/F4/F7): TIM3's update event
+  /// Continuous scans (hal::adc_stream, F1/F2/F4/F7/L1): TIM3's update event
   /// (TRGO) starts each scan of C.order and the DMA moves the codes round a
   /// circular buffer.
   /// @tparam G the instance (F1: ADC1, the only one with both).
   /// @tparam C channels, order, rate, scans per half.
   /// @tparam Handler a stream_sink of frame_type.
-  /// @tparam Dma the ADC's DMA (F1: DMA1 channel 1; F4 ADC1: DMA2 stream 0 or
-  /// 4, channel 0).
+  /// @tparam Dma the ADC's DMA (F1, L1: DMA1 channel 1; F4 ADC1: DMA2 stream 0
+  /// or 4, channel 0).
   template <auto G, adc_scan_config C, typename Handler, typename Dma>
   struct adc_scan_v1 : adc_scan_base<G, C, Handler, Dma> {
     using base = adc_scan_base<G, C, Handler, Dma>; ///< The shared part.
     using adc  = adc_v1<G, adc_config{}, Dma>;      ///< Sets the ADC up.
 
-    static_assert(not adc::l1, "hal: ADC stream on L1 not implemented yet");
     static_assert(not adc::f1 or (base::name != stdx::ct_string{"adc2"} and
                                   base::name != stdx::ct_string{"adc3"}),
                   "hal: ADC stream on F1 is ADC1 only: ADC2 has no DMA, ADC3 "
                   "no TIM3 trigger");
     /// Longest sample time and 12 bits: ADC clocks a conversion.
-    static constexpr std::uint32_t cycles = adc::f1 ? 252 : 492;
+    static constexpr std::uint32_t cycles = adc::f1 ? 252 : adc::l1 ? 396 : 492;
     static_assert(std::uint64_t{cycles} * C.channels * hz<C.rate> < adc::adcclk,
                   "hal: ADC scan takes longer than its period: lower the rate "
                   "or the channels");
@@ -337,13 +340,22 @@ namespace ip {
         return;
       }
       detail::set_reg<"adc", "sr">(G, 0); // an old OVR would hold it up
-      std::uint32_t sqr[3] = {(C.channels - 1U) << 20U, 0, 0};
+      // Six positions a register, the length in SQR1.
+      constexpr std::uint32_t length = (C.channels - 1U) << 20U;
+      std::uint32_t           sq[3]{};
       for (std::uint32_t i = 0; i < C.channels; ++i) {
-        sqr[2 - i / 6] |= (C.order[i] & 0x1FU) << (5U * (i % 6));
+        sq[i / 6] |= (C.order[i] & 0x1FU) << (5U * (i % 6));
       }
-      detail::set_reg<"adc", "sqr1">(G, sqr[0]);
-      detail::set_reg<"adc", "sqr2">(G, sqr[1]);
-      detail::set_reg<"adc", "sqr3">(G, sqr[2]);
+      if constexpr (adc::l1) {
+        detail::set_reg<"adc", "sqr1">(G, length);
+        detail::set_reg<"adc", "sqr3">(G, sq[2]);
+        detail::set_reg<"adc", "sqr4">(G, sq[1]);
+        detail::set_reg<"adc", "sqr5">(G, sq[0]);
+      } else {
+        detail::set_reg<"adc", "sqr1">(G, length | sq[2]);
+        detail::set_reg<"adc", "sqr2">(G, sq[1]);
+        detail::set_reg<"adc", "sqr3">(G, sq[0]);
+      }
       detail::set<"adc", "cr1">(G, detail::value<"scan">{1});
       Dma::template start_circular<2>(
         DmaDir::to_memory, detail::reg_address<"adc", "dr">(G),
@@ -352,11 +364,11 @@ namespace ip {
         detail::set<"adc", "cr2">(G, detail::value<"dma">{1},
                                   detail::value<"extsel">{4});
       } else {
-        // DDS: requests go on after the last one (circular); EXTSEL 8 TIM3
-        // TRGO, EXTEN rising.
+        // DDS: requests go on after the last one (circular); EXTSEL 8 (L1: 4)
+        // TIM3 TRGO, EXTEN rising.
         detail::set<"adc", "cr2">(
           G, detail::value<"dma">{1}, detail::value<"dds">{1},
-          detail::value<"extsel">{8}, detail::value<"exten">{1});
+          detail::value<"extsel">{adc::l1 ? 4 : 8}, detail::value<"exten">{1});
       }
       base::trigger::start();
     }

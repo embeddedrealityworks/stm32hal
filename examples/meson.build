@@ -16,7 +16,8 @@ probe_classes = {
   'FLASH': 'flash|flash_ctrl',
   'PWR': 'pwr|pwrc',
   'CAN': 'fdcan1|can1|can',
-  'USB': 'usb|usb_fs|usb_fs_device|otg_fs_global|otg_fs|otg1_hs_global|otg_hs_global',
+  'USB': 'usb_otg_global|usb|usb_fs|usb_fs_device|otg_fs_global|otg_fs|otg1_hs_global|otg_hs_global',
+  'USB_HOST': 'otg_fs_global|otg_fs|usb_otg_global|otg1_hs_global|otg_hs_global',
   'SD': 'sdio|sdmmc1',
   'QSPI': 'quadspi|octospi1|octospi|xspi1|hspi1',
   'FMC': 'fmc|fsmc',
@@ -75,6 +76,12 @@ foreach cls, alts : probe_classes
     probe_srcs += 'probe_' + cls.to_lower() + '.cpp'
   endif
 endforeach
+
+# The dual-role USB: `usb` is a device only elsewhere.
+if part['mcu_family'] in ['c0', 'g0', 'h5', 'u3'] and 'usb' in instances and 'probe_usb_host.cpp' not in probe_srcs
+  probe_args += '-DPROBE_USB_HOST=usb'
+  probe_srcs += 'probe_usb_host.cpp'
+endif
 
 # The WL's SUBGHZ radio sits on spi3, a name other families use for a plain SPI.
 if part['mcu_family'] == 'wl' and part['mcu_line'] != 'wl33' and 'spi3' in instances

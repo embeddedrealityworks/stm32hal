@@ -8,7 +8,7 @@
 /// leaves deep power-down (where CR has DEEPPWD), runs the voltage regulator
 /// start-up, the single-ended calibration and the enable (RM0316 15.3,
 /// RM0440 21.4.6, RM0351 18.4.6). adc_scan_v3 scans continuously on a timer
-/// into a circular buffer (F3, G4, L4).
+/// into a circular buffer (F3, G4, H5, H7, L4, L5).
 #include <hal/adc.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/adc_v1.hpp> // adc_config
@@ -183,17 +183,19 @@ inline constexpr auto scan_timer = [] {
   }
 }();
 
-/// Continuous scans (hal::adc_stream) on F3's and G4's ADC1 and ADC2 and L4's
-/// ADCs: the update event (TRGO) of scan_timer starts each scan of C.order and
-/// the DMA moves the codes round a circular buffer.
+/// Continuous scans (hal::adc_stream) on ADC1 and ADC2 (F3, G4, H5, H7, L5) and
+/// L4's ADCs: the update event (TRGO) of scan_timer starts each scan of C.order
+/// and the DMA moves the codes round a circular buffer.
 ///
-/// shortcut: the others need their EXTSEL codes and, on H7, U5 and N6, another
-/// DMA setting looked up; F3's and G4's ADC3 to ADC5 their own common block.
+/// shortcut: the others need their EXTSEL codes and, on U5 and N6, another DMA
+/// setting looked up; ADC3 to ADC5 but on L4 their own common block.
 /// @tparam G the instance.
 /// @tparam C channels, order, rate, scans per half.
 /// @tparam Handler a stream_sink of frame_type.
 /// @tparam Dma the ADC's DMA channel (F303, L4: ADC1 DMA1 channel 1; F303's
-/// ADC2 DMA2 channel 1; G4, L4+: any, ADC1 is DMAMUX request 5).
+/// ADC2 DMA2 channel 1; any on the others, ADC1's request being 5 on G4, L4+
+/// and L5, 9 on H7 (a stream), 0 on H5 (GPDMA); ADC2's 36 on G4, 6 on L5, 10 on
+/// H7, 1 on H5).
 template <auto G, adc_scan_config C, typename Handler, typename Dma>
 struct adc_scan_v3 : adc_scan_base<G, C, Handler, Dma, scan_timer> {
   using base =
@@ -203,27 +205,38 @@ struct adc_scan_v3 : adc_scan_base<G, C, Handler, Dma, scan_timer> {
   /// @cond INTERNAL
   static constexpr std::string_view family = mcu::config::mcu_family;
   /// @endcond
-  static_assert(family == "f3" or family == "g4" or family == "l4",
+  static_assert(family == "f3" or family == "g4" or family == "h5" or
+                  family == "h7" or family == "l4" or family == "l5",
                 "hal: ADC stream of this family not implemented yet");
   static_assert(family == "l4" or (base::name != stdx::ct_string{"adc3"} and
                                    base::name != stdx::ct_string{"adc4"} and
                                    base::name != stdx::ct_string{"adc5"}),
-                "hal: ADC stream on F3 and G4 is ADC1 or ADC2");
-  /// CFGR.EXTSEL, 5 bits from bit 5 on G4, else 4 from bit 6 (in raw bits: some
-  /// SVDs split it). TIM3's TRGO is trigger 4, TIM2's 11.
+                "hal: ADC stream on this family is ADC1 or ADC2");
+  /// EXTSEL as wide as on G4, H5 and H7.
+  static constexpr bool wide =
+    family == "g4" or family == "h5" or family == "h7";
+  /// CFGR.EXTSEL, 5 bits from bit 5 when wide, else 4 from bit 6 (in raw bits:
+  /// some SVDs split it). TIM3's TRGO is trigger 4, TIM2's 11.
   static constexpr std::uint32_t extsel   = (scan_on_tim2 ? 11U : 4U)
-                                            << (family == "g4" ? 5U : 6U);
-  /// CFGR's bits for a scan: DMAEN, DMACFG (circular), EXTEN (rising).
+                                            << (wide ? 5U : 6U);
+  /// CFGR's bits for a scan: DMAEN, DMACFG (circular; both are H7's DMNGT),
+  /// EXTEN (rising).
   static constexpr std::uint32_t scanning = 3U | extsel | 1U << 10U;
   /// All of those fields.
   static constexpr std::uint32_t scan_mask =
-    3U | (family == "g4" ? 0x1FU << 5U : 0xFU << 6U) | 3U << 10U;
+    3U | (wide ? 0x1FU << 5U : 0xFU << 6U) | 3U << 10U;
 
-  /// Longest sample time (601.5 cycles, 640.5 on G4 and L4) and 12 bits: ADC
-  /// clocks a conversion.
-  static constexpr std::uint32_t cycles = adc::deep_power_down ? 653 : 614;
+  /// Longest sample time (601.5 cycles, 640.5 with deep power-down, H7 810.5)
+  /// and the conversion: ADC clocks.
+  static constexpr std::uint32_t cycles  = adc::boost             ? 819
+                                           : adc::deep_power_down ? 653
+                                                                  : 614;
+  /// HCLK for each ADC clock. H7 from revision V on halves CKMODE's.
+  static constexpr std::uint32_t divider = adc::boost             ? 8
+                                           : adc::deep_power_down ? 4
+                                                                  : 2;
   static_assert(std::uint64_t{cycles} * C.channels * hz<C.rate> <
-                  mcu::config::clocks::hclk_hz / (adc::deep_power_down ? 4 : 2),
+                  mcu::config::clocks::hclk_hz / divider,
                 "hal: ADC scan takes longer than its period: lower the rate or "
                 "the channels");
 
@@ -246,6 +259,13 @@ struct adc_scan_v3 : adc_scan_base<G, C, Handler, Dma, scan_timer> {
     detail::set_reg<"adc", "sqr2">(G, sqr[1]);
     detail::set_reg<"adc", "sqr3">(G, sqr[2]);
     detail::set_reg<"adc", "sqr4">(G, sqr[3]);
+    if constexpr (adc::pcsel) {
+      std::uint32_t used = 0;
+      for (std::uint32_t i = 0; i < C.channels; ++i) {
+        used |= 1U << (C.order[i] & 0x1FU);
+      }
+      detail::set_reg<"adc", "pcsel">(G, used);
+    }
     Dma::template start_circular<2>(
       DmaDir::to_memory, detail::reg_address<"adc", "dr">(G),
       base::buffer.data(), static_cast<std::uint16_t>(base::items));

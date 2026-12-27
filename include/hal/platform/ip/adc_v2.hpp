@@ -6,7 +6,8 @@
 /// bits, one software-started conversion of one channel at a time,
 /// timeouts on hal::clock. init(): the regulator where CR has ADVREGEN,
 /// calibration, the enable (RM0360 13.4, RM0444 15.3). The temperature
-/// sensor and VREFINT are turned on, as on the other ADCs.
+/// sensor and VREFINT are turned on, as on the other ADCs. adc_scan_v2 scans
+/// continuously on a timer into a circular buffer (F0, G0, L0).
 ///
 /// shortcut: the longest sample time on every channel (SMP 7: 160.5 or
 /// 239.5 ADC clocks); add a sample time to adc_config when a fast scan
@@ -17,7 +18,10 @@
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 
+#include <stm32/mcu.hpp>
+
 #include <cstdint>
+#include <string_view>
 
 namespace erworks::hal::ip {
 /// @addtogroup adc_v2
@@ -56,6 +60,13 @@ struct adc_v2 : adc_base {
   static constexpr std::uint32_t adrdy = 1U << 0, eoc = 1U << 2,
                                  ccrdy  = 1U << 13;
   static constexpr std::uint32_t vrefen = 1U << 22, tsen = 1U << 23;
+  /// The ADC clock.
+  static constexpr std::uint32_t adcclk = bus_hz<G> / 4;
+  /// CCR.LFMEN (G0, L0): needed for an ADC clock below 3.5 MHz.
+  static constexpr std::uint32_t lfmen =
+    detail::has_field<"adc", "ccr", "lfmen", G> and adcclk < 3'500'000
+      ? 1U << 25
+      : 0U;
   /// PCLK / 4 (CKMODE 2): synchronous, under every family's limit (G0: 35 MHz).
   static constexpr std::uint32_t ckmode = 2U << 30;
   static constexpr bool          regulator =
@@ -74,7 +85,7 @@ struct adc_v2 : adc_base {
     detail::set_reg<"adc", "cfgr2">(G, ckmode);
     detail::set_reg<"adc", "smpr">(G, 7U);
     detail::set_reg<"adc", "ccr">(G, detail::get_reg<"adc", "ccr">(G) | vrefen |
-                                       tsen);
+                                       tsen | lfmen);
     if constexpr (regulator) {
       detail::set_reg<"adc", "cr">(G, advregen);
       for (std::uint32_t i = 0; i < vreg_polls; ++i) {
@@ -128,6 +139,124 @@ struct adc_v2 : adc_base {
     }
     return static_cast<std::uint16_t>(detail::get_reg<"adc", "dr">(G) &
                                       0xFFFFU); // reading DR clears EOC
+  }
+};
+
+/// The timer that paces adc_scan_v2: TIM3, or on L0, where not every part has
+/// that, TIM2.
+inline constexpr auto scan_v2_timer = [] {
+  if constexpr (std::string_view{mcu::config::mcu_family} == "l0") {
+    return mcu::tim2;
+  } else {
+    return mcu::tim3;
+  }
+}();
+
+/// Continuous scans (hal::adc_stream) on F0, G0 and L0: the update event (TRGO)
+/// of scan_v2_timer starts each scan of C.order and the DMA moves the codes
+/// round a circular buffer.
+///
+/// This ADC converts its channels from the lowest to the highest, so C.order
+/// has to be in that order.
+///
+/// shortcut: C0, U0, WB, WBA, WL and U5's ADC4 need their EXTSEL codes looked
+/// up; G0's CHSELRMOD could take any order of up to 8 channels below 15.
+/// @tparam G the instance.
+/// @tparam C channels, order, rate, scans per half.
+/// @tparam Handler a stream_sink of frame_type.
+/// @tparam Dma the ADC's DMA channel (F0, L0: DMA1 channel 1; G0: any, with
+/// DMAMUX request 5).
+template <auto G, adc_scan_config C, typename Handler, typename Dma>
+struct adc_scan_v2 : adc_scan_base<G, C, Handler, Dma, scan_v2_timer> {
+  using base =
+    adc_scan_base<G, C, Handler, Dma, scan_v2_timer>; ///< The shared part.
+  using adc = adc_v2<G, adc_config{}>;                ///< Sets the ADC up.
+
+  /// @cond INTERNAL
+  static constexpr std::string_view family = mcu::config::mcu_family;
+  /// @endcond
+  static_assert(family == "f0" or family == "g0" or family == "l0",
+                "hal: ADC stream of this family not implemented yet");
+  static_assert(
+    [] {
+      for (unsigned i = 1; i < C.channels; ++i) {
+        if (C.order[i] <= C.order[i - 1]) {
+          return false;
+        }
+      }
+      return C.channels >= 1 and C.order[C.channels - 1] <= 18;
+    }(),
+    "hal: this ADC scans from the lowest channel to the highest: sort order, "
+    "each channel once, 0 to 18");
+  /// CFGR1's bits for a scan: DMAEN, DMACFG (circular), EXTSEL (TIM3's TRGO is
+  /// trigger 3, TIM2's on L0 2), EXTEN (rising).
+  static constexpr std::uint32_t scanning =
+    3U | (family == "l0" ? 2U : 3U) << 6U | 1U << 10U;
+
+  /// Longest sample time (160.5 cycles, F0 239.5) and 12 bits: ADC clocks a
+  /// conversion.
+  static constexpr std::uint32_t cycles = family == "f0" ? 252 : 173;
+  static_assert(std::uint64_t{cycles} * C.channels * hz<C.rate> < adc::adcclk,
+                "hal: ADC scan takes longer than its period: lower the rate or "
+                "the channels");
+
+  /// The ADC (init as adc_v2), the channels, DMA circular, then the timer.
+  /// When the ADC's calibration fails it stays off: see running().
+  static void start() {
+    enable_clock<G>();
+    stop(); // calibration needs the ADC and its DMA requests off
+    Dma::init();
+    if (not adc::init()) {
+      return;
+    }
+    detail::set_reg<"adc", "isr">(G, 0x209FU); // CCRDY; an old OVR
+    std::uint32_t used = 0;
+    for (std::uint32_t i = 0; i < C.channels; ++i) {
+      used |= 1U << C.order[i];
+    }
+    detail::set_reg<"adc", adc_v2_detail::chselr<G>>(G, used);
+    if constexpr (adc::acknowledged) {
+      static_cast<void>(detail::poll([] {
+        return (detail::get_reg<"adc", "isr">(G) & adc::ccrdy) != 0;
+      }));
+    }
+    Dma::template start_circular<2>(
+      DmaDir::to_memory, detail::reg_address<"adc", "dr">(G),
+      base::buffer.data(), static_cast<std::uint16_t>(base::items));
+    detail::set_reg<"adc", "cfgr1">(G, scanning);
+    command(adc::adstart); // on triggers
+    base::trigger::start();
+  }
+
+  /// The timer, the ADC and the DMA off; adc_v2's init() turns the ADC on
+  /// again for single conversions.
+  static void stop() {
+    base::trigger::stop();
+    // ADSTP and ADDIS may be set only while there is something to stop.
+    if (is(adc::adstart)) {
+      command(1U << 4U); // ADSTP
+      static_cast<void>(detail::poll([] {
+        return not is(adc::adstart);
+      }));
+    }
+    if (is(adc::aden)) {
+      command(1U << 1U); // ADDIS
+      static_cast<void>(detail::poll([] {
+        return not is(adc::aden);
+      }));
+    }
+    detail::set_reg<"adc", "cfgr1">(G, 0);
+    Dma::stop();
+  }
+
+private:
+  static auto is(std::uint32_t bit) -> bool {
+    return (detail::get_reg<"adc", "cr">(G) & bit) != 0;
+  }
+
+  /// CR's bits are write 1 to set.
+  static void command(std::uint32_t bit) {
+    detail::set_reg<"adc", "cr">(G, detail::get_reg<"adc", "cr">(G) | bit);
   }
 };
 
