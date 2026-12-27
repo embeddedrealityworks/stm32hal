@@ -79,6 +79,9 @@ void run() {
 #ifdef PROBE_ETH
   probe_eth();
 #endif
+#ifdef PROBE_ADC3
+  probe_adc3();
+#endif
 #ifdef PROBE_RTC
   probe_rtc();
 #endif

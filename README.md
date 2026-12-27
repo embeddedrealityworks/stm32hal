@@ -370,9 +370,14 @@ if (press::wait(0 * ms)) { /* pressed since the last look */ }
 `hal::adc_scan<G, {channels, rate, order, frames}, Handler, Dma>` scans
 `order` on every TIM3 update (TRGO; TIM2 on L0 and L41x to L44x) into a circular DMA buffer and calls
 `Handler::consume(half)` for each finished half, on every F, G, H (not H7R, H7S) and
-L family: ADC1 on F1, ADC1 and ADC2 on F3, G4, H5, H7 and L5. F0, G0 and L0 convert
-from the lowest channel to the highest, so `order` has to be sorted. A cib component;
-list its `irq` in `hal::interrupts`. Host tests: `adc`, `adc_v3`, `adc_scan`.
+L family: ADC1 on F1, ADC1 and ADC2 on H5, H72x, H73x, H7A3 and H7B, every ADC on the
+others. F0, G0 and L0 convert from the lowest channel to the highest, so `order` has to be
+sorted. A cib component; list its `irq` in `hal::interrupts`. Host tests: `adc`, `adc_v3`,
+`adc_upper`, `adc_scan`.
+
+ADCs that scan at once share that one timer: give them the same `rate`, and `stop()` of
+one stops both. On F303 the DMA channels are fixed: ADC1 `hal::dma<mcu::dma1, 1>`, ADC2,
+ADC3 and ADC4 `hal::dma<mcu::dma2, 1>`, `5` and `2`.
 
 ```cpp
 struct pots { static void consume(std::span<hal::frame<std::uint16_t, 2> const>); };

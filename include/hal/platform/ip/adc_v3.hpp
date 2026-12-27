@@ -44,8 +44,6 @@ struct adc_v3 : adc_base {
 
   /// ADC clock HCLK / 2 (CKMODE 2): synchronous, needs no RCC prescaler, at
   /// 36 MHz under the 72 MHz limit.
-  /// shortcut: mcu::adc_common is ADC1/2's common block (adc1_2): ADC3/4 need
-  /// adc3_4.
   /// With DEEPPWD (G4, L4, L5, WB): HCLK / 4, G4's 170 MHz under its 60 MHz
   /// limit.
   static constexpr bool deep_power_down =
@@ -78,6 +76,18 @@ struct adc_v3 : adc_base {
   static constexpr std::uint32_t vreg_polls =
     10 * (mcu::config::clocks::hclk_hz / 1'000'000);
 
+  /// The common block G shares: ADC1/2's, or the one of ADC3 to ADC5 (F3, G4,
+  /// H7; L4's three share one).
+  static constexpr auto common = [] {
+    constexpr std::string_view n{decltype(G)::name};
+    if constexpr (detail::group<mcu::adc_common2> and
+                  (n == "adc3" or n == "adc4" or n == "adc5")) {
+      return mcu::adc_common2;
+    } else {
+      return mcu::adc_common;
+    }
+  }();
+
   /// Regulator start-up, single-ended calibration, enable (RM0316 15.3).
   /// @return nothing, or Error::timeout when calibration or enable never ends.
   static auto init() -> result<> {
@@ -90,11 +100,9 @@ struct adc_v3 : adc_base {
                               regulator ? 3U << 16 | 3U << 22 : 1U << 22,
                             ccr_bits =
                               regulator ? ckmode << 16 | 3U << 22 : 1U << 22;
-    if constexpr (detail::group<mcu::adc_common>) {
+    if constexpr (detail::group<common>) {
       detail::set_reg<"adc", "ccr">(
-        mcu::adc_common,
-        (detail::get_reg<"adc", "ccr">(mcu::adc_common) & ~ccr_mask) |
-          ccr_bits);
+        common, (detail::get_reg<"adc", "ccr">(common) & ~ccr_mask) | ccr_bits);
     } else {
       static_assert(detail::has_reg<"adc", "ccr", G>,
                     "hal: no ADC common block on this part");
@@ -183,19 +191,24 @@ inline constexpr auto scan_timer = [] {
   }
 }();
 
-/// Continuous scans (hal::adc_stream) on ADC1 and ADC2 (F3, G4, H5, H7, L5) and
-/// L4's ADCs: the update event (TRGO) of scan_timer starts each scan of C.order
-/// and the DMA moves the codes round a circular buffer.
+/// Continuous scans (hal::adc_stream) on every ADC of F3, G4, L4, L5 and
+/// H74x/H75x, and ADC1 and ADC2 of H5 and the other H7: the update event (TRGO)
+/// of scan_timer starts each scan of C.order and the DMA moves the codes round
+/// a circular buffer.
+///
+/// Two ADCs may scan at once, at one rate: both use scan_timer, so the last
+/// start() sets it and either stop() stops both.
 ///
 /// shortcut: the others need their EXTSEL codes and, on U5 and N6, another DMA
-/// setting looked up; ADC3 to ADC5 but on L4 their own common block.
+/// setting looked up.
 /// @tparam G the instance.
 /// @tparam C channels, order, rate, scans per half.
 /// @tparam Handler a stream_sink of frame_type.
 /// @tparam Dma the ADC's DMA channel (F303, L4: ADC1 DMA1 channel 1; F303's
-/// ADC2 DMA2 channel 1; any on the others, ADC1's request being 5 on G4, L4+
-/// and L5, 9 on H7 (a stream), 0 on H5 (GPDMA); ADC2's 36 on G4, 6 on L5, 10 on
-/// H7, 1 on H5).
+/// ADC2, ADC4 and ADC3 DMA2 channels 1, 2 and 5; any on the others, ADC1's
+/// request being 5 on G4, L4+ and L5, 9 on H7 (a stream), 0 on H5 (GPDMA);
+/// ADC2's to ADC5's 36 to 39 on G4; ADC2's 6 on L5, 10 on H7, 1 on H5; ADC3's
+/// 115 on H7).
 template <auto G, adc_scan_config C, typename Handler, typename Dma>
 struct adc_scan_v3 : adc_scan_base<G, C, Handler, Dma, scan_timer> {
   using base =
@@ -208,17 +221,21 @@ struct adc_scan_v3 : adc_scan_base<G, C, Handler, Dma, scan_timer> {
   static_assert(family == "f3" or family == "g4" or family == "h5" or
                   family == "h7" or family == "l4" or family == "l5",
                 "hal: ADC stream of this family not implemented yet");
-  static_assert(family == "l4" or (base::name != stdx::ct_string{"adc3"} and
-                                   base::name != stdx::ct_string{"adc4"} and
-                                   base::name != stdx::ct_string{"adc5"}),
-                "hal: ADC stream on this family is ADC1 or ADC2");
+  /// ADC3, 4 or 5.
+  static constexpr bool upper = base::name == stdx::ct_string{"adc3"} or
+                                base::name == stdx::ct_string{"adc4"} or
+                                base::name == stdx::ct_string{"adc5"};
+  static_assert(not upper or family == "f3" or family == "g4" or
+                  family == "l4" or adc::boost,
+                "hal: ADC stream on this part is ADC1 or ADC2");
   /// EXTSEL as wide as on G4, H5 and H7.
   static constexpr bool wide =
     family == "g4" or family == "h5" or family == "h7";
   /// CFGR.EXTSEL, 5 bits from bit 5 when wide, else 4 from bit 6 (in raw bits:
-  /// some SVDs split it). TIM3's TRGO is trigger 4, TIM2's 11.
-  static constexpr std::uint32_t extsel   = (scan_on_tim2 ? 11U : 4U)
-                                            << (wide ? 5U : 6U);
+  /// some SVDs split it). TIM3's TRGO is trigger 4, on F3's ADC3 and ADC4 11;
+  /// TIM2's is 11.
+  static constexpr std::uint32_t extsel =
+    (scan_on_tim2 or (family == "f3" and upper) ? 11U : 4U) << (wide ? 5U : 6U);
   /// CFGR's bits for a scan: DMAEN, DMACFG (circular; both are H7's DMNGT),
   /// EXTEN (rising).
   static constexpr std::uint32_t scanning = 3U | extsel | 1U << 10U;
