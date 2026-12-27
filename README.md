@@ -129,13 +129,17 @@ for (;;) { host.task(); /* host.get<usb::keyboard>().next() */ }
 
 ## CAN
 
-`hal::can<G, {.bitrate, .mode}>` is bxCAN (F1 `can1`, F3 `can`, F4 `can1`):
+`hal::can<G, {.bitrate, .mode}>` is bxCAN (F1, F2, F4, F7, L4 `can1`, F0, F3 `can`;
+`can2` and `can3` where the chip has them):
 an exact bit timing from APB1 at compile time, one filter bank taking every
 frame, and the senders `send(frame)` (done when acknowledged, aborted when
 stopped) and `receive()`. Both look at the controller every 1 to 2 ms, so a busy
 bus can overflow the receive FIFO. `CanMode::silent_loopback`
 self-tests without a bus; a second type with another mode on the same
 instance switches by calling its `init()`.
+
+CAN2 works through CAN1: its `init()` turns CAN1's clock on and takes filter bank
+14 there, whether CAN1 is used or not. Host tests: `can`, `can2`.
 
 ## Watchdogs
 
@@ -245,6 +249,16 @@ using bus = hal::spi_controller<mcu::spi1, {}, hal::dma<mcu::gpdma1, 1, request>
 does not see the data cache: on H7 and N6 clean the bytes out of it first, and on
 H7 keep them out of the DTCM RAM. Host tests: `spi_async`, `spi_v2`, `targets`.
 
+## Internal flash
+
+`hal::flash<mcu::flash, kb>` erases and programs in units that `block_at(addr)` gives.
+On F42x, F43x, F469, F479, F76x and F77x the option bytes (DB1M, nDBANK) can cut the
+flash into two banks with other sectors: the driver looks at them, so one program
+fits both. Give the chip's whole size as `kb`. With booting from bank 2 on (BFB2,
+nDBOOT) and two banks, `erase` is refused: the banks may be swapped. The CPU can run
+code in one bank while the other is erased, but `erase` itself waits.
+Host tests: `flash`, `flash_v2`, `flash_words`, `flash_pecr`.
+
 ## Option bytes
 
 `hal::options<mcu::flash, kb>` (`<hal/platform/flash.hpp>`: every F, G, H and L
@@ -259,7 +273,8 @@ s.write_protected |= options::write_bit(0);          // the unit that holds addr
 if (options::write(s, 1000 * ms)) options::apply();  // resets; nothing stored if unchanged
 ```
 
-A bit of `write_protected` is 4 KB on F0, F1 and F3, a sector on F2, F4 and F7, and
+A bit of `write_protected` is 4 KB on F0, F1 and F3, a sector on F2, F4 and F7 (two
+sectors on F76x and F77x in two banks, which need `kb`), and
 `options::write_unit` bytes on the others: a 32nd of the flash, or what the chip can
 protect at least. G0, G4, L4 and L5 have two ranges for each bank; a
 `write_protected` that needs more is refused.

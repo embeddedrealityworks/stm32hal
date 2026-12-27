@@ -3,7 +3,8 @@
 /// @defgroup can CAN
 /// stm32 implementation of <hal/can.hpp>, picked by the registers the
 /// instance has: hal::can (classic) and hal::canfd. The application sets the
-/// pins (TX alternate(), RX alternate_input(); F1 PA11/PA12 without a remap)
+/// pins (TX alternate(), RX alternate_input(); F1 PA11/PA12 without a remap,
+/// F107 CAN2 PB13/PB12)
 /// and calls init() once hal::clock runs.
 #include <hal/can.hpp>
 #include <hal/platform/ip/bxcan.hpp>
@@ -42,7 +43,8 @@ namespace detail {
 
 /// A CAN controller: ip::bxcan (F0-F4, F7, L4), or ip::fdcan_v1 sending
 /// classic frames (C0, G0, G4, H5, H7, L5, U3, U5).
-/// @tparam G the instance (`mcu::can1`, F3 `mcu::can`, `mcu::fdcan1`).
+/// @tparam G the instance (`mcu::can1`, `mcu::can2`, F3 `mcu::can`,
+/// `mcu::fdcan1`).
 /// @tparam C bit rate and mode.
 template <auto G, can_config C = can_config{}>
 struct can : decltype(detail::select_can<G, C>()) {};

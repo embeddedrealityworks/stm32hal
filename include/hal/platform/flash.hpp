@@ -82,7 +82,7 @@ namespace detail {
     if constexpr (f == "f0" or f == "f1" or f == "f3") {
       return ip::option_bytes_v1<G>{};
     } else if constexpr (f == "f2" or f == "f4" or f == "f7") {
-      return ip::option_bytes_v2<G>{};
+      return ip::option_bytes_v2<G, Kb>{};
     } else if constexpr (f == "g0" or f == "g4" or f == "l4" or f == "l5") {
       return ip::option_bytes_v3<G, Kb>{};
     } else if constexpr (f == "l0" or f == "l1") {
@@ -114,7 +114,8 @@ namespace detail {
 /// Read-out protection level1 keeps debuggers out, and taking it off again
 /// erases the whole flash.
 /// @tparam G the instance (`mcu::flash`).
-/// @tparam Kb the flash size in KB; not needed on F.
+/// @tparam Kb the flash size in KB; not needed on F, but for F76x and F77x in
+/// two banks.
 template <auto G, std::uint32_t Kb = 0>
 struct options : decltype(detail::select_options<G, Kb>()) {};
 

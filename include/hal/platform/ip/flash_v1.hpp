@@ -177,23 +177,44 @@ struct flash_pages {
   }
 };
 
-/// Sector flash (F2, F4, F7, single bank up to 1 MB): 4 x 16 KB, 64 KB, then
-/// 128 KB sectors; twice that on F74x to F77x, which go to 2 MB. Programmed in
-/// words (PSIZE x32: VDD 2.7-3.6 V).
-/// shortcut: F76x and F77x with their flash in two banks (nDBANK 0) have the
-/// smaller sectors; add them with a board that is set so.
+/// Sector flash (F2, F4, F7): 4 x 16 KB, 64 KB, then 128 KB sectors; twice that
+/// on F74x to F77x. Programmed in words (PSIZE x32: VDD 2.7-3.6 V).
+///
+/// Two banks start over with the small sectors in bank 2, and code in one runs
+/// on while the other is erased: F42x, F43x, F469 and F479 with 2 MB, or with
+/// 1 MB and the option bit DB1M set; F76x and F77x with nDBANK cleared, which
+/// also makes their sectors the smaller ones. Both option bits are looked at
+/// when erasing.
 /// @tparam G the instance (`mcu::flash`).
-/// @tparam Kb the flash size (the cross file's stm32_flash_kb).
+/// @tparam Kb the flash size (the cross file's stm32_flash_kb): the chip's
+/// whole, as F7's bank 2 starts in the middle.
 /// @tparam Mem where the flash is mapped.
 template <auto G, std::uint32_t Kb, typename Mem = mapped_flash>
 struct flash_sectors {
-  /// The first four sectors' size.
+  /// The first four sectors' size, F7 in one bank.
   static constexpr std::uint32_t small = [] {
     constexpr std::string_view l = mcu::config::mcu_line;
     return l.starts_with("f7") and l[2] >= '4' ? 0x8000U : 0x4000U;
   }();
-  static_assert(Kb <= small / 16,
-                "hal: dual-bank F4 flash (sectors 12-23) not implemented yet");
+  /// F42x, F43x, F469, F479: OPTCR1 has bank 2's write protection.
+  static constexpr bool f4_banks = [] {
+    constexpr std::string_view l = mcu::config::mcu_line;
+    return l.starts_with("f4") and detail::has_reg<"flash", "optcr1", G>;
+  }();
+  /// F76x, F77x.
+  static constexpr bool f7_banks = [] {
+    constexpr std::string_view l = mcu::config::mcu_line;
+    return l.starts_with("f76") or l.starts_with("f77");
+  }();
+  static_assert(
+    Kb <=
+      [] {
+        constexpr std::string_view l = mcu::config::mcu_line;
+        return f4_banks                     ? 2048U
+               : l == "f413" or l == "f423" ? 1536U
+                                            : small / 16;
+      }(),
+    "hal: more flash than this part has");
   static constexpr std::uint32_t size         = Kb * 1024U; ///< Bytes.
   static constexpr std::uint32_t program_size = 4;          ///< Words.
 
@@ -205,36 +226,72 @@ struct flash_sectors {
                                  strt = 1U << 16, lock = 1U << 31;
   static constexpr std::uint32_t icen = 1U << 9, dcen = 1U << 10,
                                  icrst = 1U << 11, dcrst = 1U << 12;
+  // OPTCR bits.
+  static constexpr std::uint32_t bfb2 = 1U << 4, ndboot = 1U << 28,
+                                 ndbank = 1U << 29, db1m = 1U << 30;
   static constexpr std::uint32_t bad = operr | pgaerr | pgperr | pgserr;
+
+  /// How the flash is cut up.
+  struct layout {
+    std::uint32_t small; ///< The first four sectors' size.
+    std::uint32_t bank;  ///< Where bank 2 starts; one bank: past the end.
+  };
+
+  /// The layout with the option bytes as from the factory.
+  static constexpr layout shipped{small, f4_banks ? 0x10'0000U : ~0U};
+
+  /// The chip's layout, from its option bytes.
+  static auto current() -> layout {
+    if constexpr (f7_banks) {
+      if ((detail::get_reg<"flash", "optcr">(G) & ndbank) == 0) {
+        return {0x4000, size / 2};
+      }
+    } else if constexpr (f4_banks and Kb <= 1024) {
+      if ((detail::get_reg<"flash", "optcr">(G) & db1m) != 0) {
+        return {small, 0x80000};
+      }
+    }
+    return shipped;
+  }
 
   /// The sector holding addr.
   static auto block_at(std::uint32_t addr) -> flash_block {
-    if (addr < 4 * small) {
-      return {addr / small * small, small};
+    auto const l    = current();
+    auto const from = addr < l.bank ? 0U : l.bank;
+    auto const at   = addr - from;
+    if (at < 4 * l.small) {
+      return {from + at / l.small * l.small, l.small};
     }
-    if (addr < 8 * small) {
-      return {4 * small, 4 * small};
+    if (at < 8 * l.small) {
+      return {from + 4 * l.small, 4 * l.small};
     }
-    return {addr / (8 * small) * (8 * small), 8 * small};
+    return {from + at / (8 * l.small) * (8 * l.small), 8 * l.small};
   }
 
-  /// SNB for addr.
-  static constexpr auto sector(std::uint32_t addr) -> std::uint32_t {
-    return addr < 4 * small   ? addr / small
-           : addr < 8 * small ? 4U
-                              : 4U + addr / (8 * small);
+  /// SNB for addr: the number in its bank, and bit 4 for bank 2.
+  static constexpr auto sector(std::uint32_t addr, layout l = shipped)
+    -> std::uint32_t {
+    auto const at = addr < l.bank ? addr : addr - l.bank;
+    return (addr < l.bank ? 0U : 0x10U) + (at < 4 * l.small ? at / l.small
+                                           : at < 8 * l.small
+                                             ? 4U
+                                             : 4U + at / (8 * l.small));
   }
 
   /// Erases the sector holding addr (up to 2 s for 128 KB).
-  /// @return a sender; fails with Error::denied (write-protected, or past the
-  /// end), Error::bus, Error::timeout.
+  /// @return a sender; fails with Error::denied (write-protected, past the
+  /// end, or two banks that may be swapped), Error::bus, Error::timeout.
   static auto erase(std::uint32_t addr) -> async::sender auto {
     return result_of([addr]() -> result<> {
       if (addr >= size) {
         return std::unexpected(Error::denied);
       }
+      auto const l = current();
+      if (l.bank < size and may_swap()) {
+        return std::unexpected(Error::denied);
+      }
       flash_detail::unlock<G, lock>();
-      auto const cr = ser | (sector(addr) << 3U) | psize32;
+      auto const cr = ser | (sector(addr, l) << 3U) | psize32;
       detail::set_reg<"flash", "cr">(G, cr);
       detail::set_reg<"flash", "cr">(G, cr | strt);
       auto const r =
@@ -277,6 +334,15 @@ struct flash_sectors {
     return result_of([addr, out]() -> result<> {
       return flash_detail::read<Mem>(size, addr, out);
     });
+  }
+
+  /// Booting from bank 2 is on (F4 BFB2, F7 nDBOOT 0), which maps bank 2 first
+  /// while SNB counts from bank 1: the sector could be the running program's.
+  /// shortcut: refuses to erase then; tell by SYSCFG MEMRMP which bank is
+  /// first when a board updates itself by swapping banks.
+  static auto may_swap() -> bool {
+    auto const v = detail::get_reg<"flash", "optcr">(G);
+    return f7_banks ? (v & ndboot) == 0 : (v & bfb2) != 0;
   }
 
   /// The ART caches may hold what was there before (RM0383 3.4.2): off,

@@ -35,7 +35,11 @@ constexpr bool sectors = d::has_reg<"flash", "optcr", fl>;
 
 template <stdx::ct_string R>
 auto addr() {
-  return d::clk::reg_address<decltype(fl), "flash", R>;
+  if constexpr (d::has_reg<"flash", R, fl>) {
+    return d::clk::reg_address<decltype(fl), "flash", R>;
+  } else {
+    return std::uintptr_t{}; // the other kind's
+  }
 }
 
 template <stdx::ct_string R, typename = void>
@@ -49,8 +53,13 @@ auto stores() {
   return v;
 }
 
-void locked() {
+void unlocked() { // CR reads 0: LOCK clear
   mock::reset();
+  mock::regs[addr<"optcr">()] = 3U << 28U; // F7, as shipped: nDBANK, nDBOOT
+}
+
+void locked() {
+  unlocked();
   mock::regs[addr<"cr">()] = flash::lock;
 }
 
@@ -102,6 +111,93 @@ void blocks() {
     expect(F::block_at(F::page + 3) == hal::flash_block{F::page, F::page});
   }
 }
+
+// The dual-bank parts (RM0090 tables 6 and 7, RM0410 table 4): what OPTCR
+// says, an address, its SNB and its sector.
+struct place {
+  std::uint32_t    optcr, addr, snb;
+  hal::flash_block block;
+};
+
+template <std::uint32_t Kb>
+void banks(std::vector<place> const &places) {
+  using chip = hal::flash<fl, Kb, ram>;
+  for (auto const &p : places) {
+    locked();
+    mock::regs[addr<"optcr">()] = p.optcr;
+    expect(chip::block_at(p.addr) == p.block) << p.addr;
+    expect(wait_for(chip::erase(p.addr), 100 * ms).has_value());
+    expect(stores<"cr">().at(1) == (0x10202U | p.snb << 3U)) << p.addr;
+  }
+}
+
+// Booting from bank 2 is on: nothing is erased, as the banks may be swapped.
+template <std::uint32_t Kb>
+void swapped(std::uint32_t optcr, bool refused) {
+  locked();
+  mock::regs[addr<"optcr">()] = optcr;
+  auto const r = wait_for(hal::flash<fl, Kb, ram>::erase(0), 100 * ms);
+  expect(r.has_value() != refused);
+  expect(stores<"cr">().empty() == refused);
+}
+
+template <typename F>
+void dual_bank() {
+  if constexpr (requires { F::f4_banks; }) {
+    constexpr std::string_view line = mcu::config::mcu_line;
+    static_assert(F::f4_banks == (line == "f427" or line == "f429" or
+                                  line == "f437" or line == "f439" or
+                                  line == "f469" or line == "f479"));
+    if constexpr (F::f4_banks) {
+      constexpr std::uint32_t one = 0x0FFF'AAED, two = 0x4FFF'AAED; // DB1M
+      banks<2048>({
+        {one, 0x00'0000,  0,  {0x00'0000, 0x4000}},
+        {one, 0x0F'FFFF, 11, {0x0E'0000, 0x20000}},
+        {one, 0x10'0000, 16,  {0x10'0000, 0x4000}},
+        {one, 0x10'C123, 19,  {0x10'C000, 0x4000}},
+        {one, 0x11'0000, 20, {0x11'0000, 0x10000}},
+        {one, 0x12'0000, 21, {0x12'0000, 0x20000}},
+        {one, 0x1F'FFFF, 27, {0x1E'0000, 0x20000}},
+      });
+      banks<1024>({
+        {one, 0x08'0000,  8, {0x08'0000, 0x20000}},
+        {one, 0x0F'FFFF, 11, {0x0E'0000, 0x20000}},
+        {two, 0x07'FFFF,  7, {0x06'0000, 0x20000}},
+        {two, 0x08'0000, 16,  {0x08'0000, 0x4000}},
+        {two, 0x09'0000, 20, {0x09'0000, 0x10000}},
+        {two, 0x0F'FFFF, 23, {0x0E'0000, 0x20000}},
+      });
+      swapped<2048>(one | 0x10U, true); // BFB2
+      swapped<1024>(two | 0x10U, true);
+      swapped<1024>(one | 0x10U, false); // one bank: means nothing
+    }
+    if constexpr (line.starts_with("f76") or line.starts_with("f77")) {
+      constexpr std::uint32_t one = 0xFFFF'AAFD, two = 0xDFFF'AAFD; // nDBANK
+      banks<2048>({
+        {one, 0x10'0000,  8, {0x10'0000, 0x40000}},
+        {one, 0x1F'FFFF, 11, {0x1C'0000, 0x40000}},
+        {two, 0x00'4000,  1,  {0x00'4000, 0x4000}},
+        {two, 0x01'0000,  4, {0x01'0000, 0x10000}},
+        {two, 0x0F'FFFF, 11, {0x0E'0000, 0x20000}},
+        {two, 0x10'0000, 16,  {0x10'0000, 0x4000}},
+        {two, 0x1F'FFFF, 27, {0x1E'0000, 0x20000}},
+      });
+      banks<1024>({
+        {one, 0x08'0000,  6, {0x08'0000, 0x40000}},
+        {two, 0x07'FFFF,  7, {0x06'0000, 0x20000}},
+        {two, 0x08'0000, 16,  {0x08'0000, 0x4000}},
+        {two, 0x0F'FFFF, 23, {0x0E'0000, 0x20000}},
+      });
+      swapped<2048>(two & ~(1U << 28U), true); // nDBOOT
+      swapped<2048>(one & ~(1U << 28U), false);
+    }
+    if constexpr (line == "f413" or line == "f423") { // RM0430 table 5
+      banks<1536>({
+        {0x7FFF'AAED, 0x17'FFFF, 15, {0x16'0000, 0x20000}}
+      });
+    }
+  }
+}
 } // namespace
 
 static_assert(hal::flash_memory<flash>);
@@ -116,13 +212,17 @@ auto main() -> int {
   };
 
   "already unlocked: no second key sequence"_test = [] {
-    mock::reset(); // CR reads 0: LOCK clear
+    unlocked();
     expect(wait_for(flash::erase(0), 100 * ms).has_value());
     expect(stores<"keyr">().empty());
   };
 
   "blocks"_test = [] {
     blocks<flash>();
+  };
+
+  "two banks: sector, number and block by the option bytes"_test = [] {
+    dual_bank<flash>();
   };
 
   "program writes the buffer, in program_size units"_test = [] {

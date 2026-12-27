@@ -4,7 +4,8 @@
 /// @ingroup ip
 /// bxCAN (F0, F1, F2, F3, F4, F7, L4), polled, timeouts on hal::clock.
 /// Register names resolve with or without the "can_" prefix some SVDs (F1)
-/// use. One filter bank takes every frame into FIFO 0. Whole-register access
+/// use. One filter bank takes every frame into FIFO 0: bank 0, and for CAN2,
+/// whose filters are in CAN1, bank 14. Whole-register access
 /// only (bits named below): groov's field writes on this large group take
 /// GCC gigabytes.
 #include <hal/can.hpp>
@@ -51,7 +52,8 @@ namespace bxcan_detail {
 /// @endcond
 
 /// bxCAN: a hal::can_bus, polled, mailbox 0 and FIFO 0, every frame accepted.
-/// @tparam G the instance (`mcu::can1`, F3 `mcu::can`).
+/// @tparam G the instance (`mcu::can1`, `mcu::can2`, `mcu::can3`, F3
+/// `mcu::can`).
 /// @tparam C bit rate and mode.
 template <auto G, can_config C>
 struct bxcan {
@@ -65,9 +67,16 @@ struct bxcan {
   /// Also switches mode: a second init with another config re-enters init
   /// mode. Leaving init mode waits for 11 recessive bits: a bus held
   /// dominant (or a floating RX pin) ends in Error::timeout.
+  /// CAN1 and CAN2 can be set up in any order; either init() stops the other
+  /// one from receiving for the few register writes of its filter.
   /// @return a sender; fails with Error::timeout.
   static auto init() -> async::sender auto {
     return result_of([]() -> result<> {
+      if constexpr (slave) { // CAN2 works through CAN1: its clock on too
+        constexpr auto e = detail::find_enable<"can1">();
+        detail::set<"rcc", detail::enable_reg<e.reg>>(
+          mcu::rcc, detail::value<detail::enable_name<"can1", e.field>>{1});
+      }
       enable_clock<G>();
       modify<"mcr">(sleep, inrq);
       if (auto r = detail::poll([] -> result<bool> {
@@ -162,23 +171,38 @@ private:
     detail::set_reg<"can", R>(G, (detail::get_reg<"can", R>(G) & ~clear) | set);
   }
 
-  /// Filter bank 0: one 32-bit mask of zeros, every frame to FIFO 0.
-  /// shortcut: banks belong to CAN1; CAN2 (F105/F107, F4) needs CAN2SB and
-  /// the CAN1 registers, add when a board uses it.
+  /// CAN2 is CAN1's slave, 0x400 above it on every part; CAN3 stands alone.
+  static constexpr bool slave = std::string_view{decltype(G)::name} == "can2";
+
+  /// Clears, then sets bits of the filter register at offset At, in CAN1 for
+  /// CAN2. By offset: the SVDs leave these out of F107's CAN2 and L433's CAN1.
+  template <std::uint32_t At>
+  static void filter(std::uint32_t clear, std::uint32_t set) {
+    using bus = stm32::group_of_t<decltype(G)>::bus_t;
+    constexpr std::uint32_t at =
+      detail::reg_address<"can", "mcr">(G) - (slave ? 0x400U : 0U) + At;
+    auto const v = bus::template read<"filter", ~0U>(at) | async::sync_wait();
+    static_cast<void>(bus::template write<"filter", ~0U, 0U, 0U>(
+                        at, (stdx::get<0>(*v) & ~clear) | set) |
+                      async::sync_wait());
+  }
+
+  /// One filter bank as a 32-bit mask of zeros, every frame to FIFO 0.
   static void accept_all() {
-    static_assert(std::string_view{decltype(G)::name} != "can2",
-                  "hal: CAN2 filters are not set up yet");
-    // Bit 0 of each is bank 0: FINIT, FACT0, FSC0 (32-bit), FBM0 (mask
-    // mode), FFA0 (FIFO 0).
-    modify<"fmr">(0, 1);
-    modify<"fa1r">(1, 0);
-    modify<"fs1r">(0, 1);
-    modify<"fm1r">(1, 0);
-    detail::set_reg<"can", "f0r1">(G, 0);
-    detail::set_reg<"can", "f0r2">(G, 0);
-    modify<"ffa1r">(1, 0);
-    modify<"fa1r">(0, 1);
-    modify<"fmr">(1, 0);
+    // CAN2 has the banks from CAN2SB on: 14, as from reset.
+    constexpr std::uint32_t bank = slave ? 14 : 0, bit = 1U << bank;
+    constexpr std::uint32_t fmr = 0x200, fm1r = 0x204, fs1r = 0x20C,
+                            ffa1r = 0x214, fa1r = 0x21C, fr = 0x240;
+    constexpr std::uint32_t finit = 1, can2sb = 0x3FU << 8U;
+    filter<fmr>(can2sb, 14U << 8U | finit);
+    filter<fa1r>(bit, 0);
+    filter<fs1r>(0, bit); // 32-bit
+    filter<fm1r>(bit, 0); // mask mode
+    filter<fr + 8 * bank>(~0U, 0);
+    filter<fr + 8 * bank + 4>(~0U, 0);
+    filter<ffa1r>(bit, 0); // FIFO 0
+    filter<fa1r>(0, bit);
+    filter<fmr>(finit, 0);
   }
 
   /// TSR bits are write-1-to-clear: whole-register writes, no read first.

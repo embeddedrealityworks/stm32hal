@@ -64,7 +64,10 @@ auto main() -> int {
     expect(brp * n * 500'000U == hal::bus_hz<mcu::HOST_INSTANCE>);
     expect((1 + ts1) * 100 / n >= 80U and (1 + ts1) * 100 / n <= 92U);
     expect((reg<"mcr">() & 1U) == 0U); // left init mode
-    expect(reg<"fa1r">() == 1U and reg<"fs1r">() == 1U);
+    // By offset: L433's SVD leaves the filters out.
+    auto const base = d::reg_address<"can", "mcr">(mcu::HOST_INSTANCE);
+    expect(mock::regs[base + 0x21CU] == 1U); // FA1R
+    expect(mock::regs[base + 0x20CU] == 1U); // FS1R
   };
 
   "init times out when the bus never goes idle"_test = [] {

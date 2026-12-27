@@ -166,6 +166,9 @@ void register_tests() {
     static auto const              chip = [](std::uint32_t v) {
       mock::reset();
       mock::regs[addr<"optcr">()] = v;
+      if (addr<"optcr1">() != 0 and family == "f4") {
+        mock::regs[addr<"optcr1">()] = 0x0FFF'0000U;
+      }
     };
 
     "read"_test = [] {
@@ -223,13 +226,53 @@ void register_tests() {
         chip(free & ~(1U << 29U));
         expect(options::write({.write_protected = 1}, 0 * ms).has_value() ==
                (options::ndbank == 0));
-        static_assert(family != "f7" or
-                      options::write_bit(0x40000) ==
-                        1U << (options::line >= "f74" ? 5U : 6U));
+        chip(free);
+        expect(family != "f7" or options::write_bit(0x40000) ==
+                                   1U << (options::line >= "f74" ? 5U : 6U));
       } else {
         refused(free | 1U << 31U, {});
       }
-      refused(free, {.write_protected = 1U << 15U});
+      refused(free, {.write_protected = 1U << 28U});
+    };
+
+    "two banks: a bit for each sector of bank 2, or for two on F7"_test = [] {
+      if constexpr (options::sectors::f4_banks) {
+        auto const one = free & ~(1U << 30U), two = free | 1U << 30U; // DB1M
+        chip(two);
+        expect(options::write_bit(0x07'FFFF) == 1U << 7U);
+        expect(options::write_bit(0x08'0000) == 1U << 12U);
+        expect(options::write_bit(0x0F'FFFF) == 1U << 19U);
+        chip(one);
+        expect(options::write_bit(0x0F'FFFF) == 1U << 11U);
+        expect(options::write_bit(0x10'0000) == 1U << 12U);
+        expect(options::write_bit(0x1F'FFFF) == 1U << 23U);
+        hal::option_settings const s{.write_protected =
+                                       1U << 23U | 1U << 12U | 1U << 11U};
+        expect(options::write(s, 0 * ms).has_value());
+        expect(options::read() == s);
+        expect(stores<"optcr1">() == std::vector<std::uint32_t>{0x07FE'0000U});
+        expect((stores<"optcr">().at(1) & 0x0FFF'0002U) == 0x07FF'0002U);
+        // OPTCR1 before the start.
+        auto const at = [](std::uintptr_t a, std::uint32_t v) {
+          return std::ranges::find(mock::log, mock::access{a, v, true});
+        };
+        expect(at(addr<"optcr1">(), 0x07FE'0000U) <
+               at(addr<"optcr">(), stores<"optcr">().at(1)));
+      }
+      if constexpr (options::ndbank != 0) {
+        using whole = hal::options<G, 2048>;
+        using half  = hal::options<G, 1024>;
+        chip(free & ~(1U << 29U));
+        expect(whole::write_bit(0x00'7FFF) == 1U);
+        expect(whole::write_bit(0x0F'FFFF) == 1U << 5U);
+        expect(whole::write_bit(0x10'0000) == 1U << 6U);
+        expect(whole::write_bit(0x1F'FFFF) == 1U << 11U);
+        expect(half::write_bit(0x08'0000) == 1U << 6U);
+        expect(half::write_bit(0x0F'FFFF) == 1U << 9U);
+        expect(
+          whole::write({.write_protected = 1U << 11U}, 0 * ms).has_value());
+        expect((stores<"optcr">().at(1) & 0x0FFF'0000U) == 0x07FF'0000U);
+      }
     };
 
     "write: the flash's errors, and locked again"_test = [] {

@@ -121,6 +121,7 @@ endif
 # first instance the part has, as HOST_INSTANCE in the test.
 host_tests = {
   'can': ['can1|can', []],
+  'can2': ['can2', ['f107', 'f2', 'f4', 'f7', 'l496', 'l4a6']], # other SVDs list one the chip doesn't have
   'fdcan': ['fdcan1|fdcan', ['c0', 'g0', 'g4', 'gb', 'h5', 'l5', 'u3', 'u5', 'h7', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
   'adc': ['adc1', ['f1', 'f2', 'f4']],
   'adc_v3': ['adc2|adc', ['f3', 'g4', 'l4']],
