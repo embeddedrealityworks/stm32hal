@@ -18,7 +18,8 @@
 /// @endcode
 ///
 /// PLLI2S N and R and the prescaler (I2SDIV, ODD) are picked at compile time
-/// for the rate; one it can't make within 0.1% is an error. List the port as
+/// for the rate; one it can't make within 0.1% is an error. When the board file
+/// sets PLLI2S (stm32_pll2_*), only the prescaler is. List the port as
 /// a cib component and its irq in hal::interrupts.
 ///
 /// shortcut: controller role and transmit only (no I2Sext full duplex, no
@@ -55,6 +56,25 @@ namespace detail {
     std::uint32_t hz  = 0;     ///< The frame rate made.
   };
 
+  /// The prescaler nearest to a rate from an I2SCLK.
+  /// @param i2sclk PLLI2S R's frequency.
+  /// @param rate, per_frame as for i2s_divider.
+  /// @return the settings, n and r 0; hz 0 when nothing fits.
+  constexpr auto i2s_prescaler(std::uint64_t i2sclk,
+                               std::uint32_t rate,
+                               std::uint32_t per_frame) -> i2s_clock {
+    if (i2sclk == 0 or i2sclk > 192'000'000) {
+      return {};
+    }
+    auto const step = std::uint64_t{per_frame} * rate;
+    auto const x    = (i2sclk + step / 2) / step; // 2 x I2SDIV + ODD, rounded
+    if (x < 4 or x > 511) {
+      return {};
+    }
+    return {0, 0, static_cast<unsigned>(x / 2), (x & 1U) != 0,
+            static_cast<std::uint32_t>(i2sclk / (per_frame * x))};
+  }
+
   /// The PLLI2S N (50-432, VCO 100-432 MHz), R (2-7, I2SCLK up to 192 MHz)
   /// and prescaler (2 x I2SDIV + ODD, 4-511) closest to rate.
   /// @param vco_in the PLLI2S input (the PLL source over PLLM).
@@ -75,18 +95,9 @@ namespace detail {
         continue;
       }
       for (unsigned r = 2; r <= 7; ++r) {
-        auto const i2sclk = vco / r;
-        if (i2sclk > 192'000'000) {
-          continue;
-        }
-        auto const step = std::uint64_t{per_frame} * rate;
-        auto const x = (i2sclk + step / 2) / step; // 2 x I2SDIV + ODD, rounded
-        if (x < 4 or x > 511) {
-          continue;
-        }
-        auto const hz = static_cast<std::uint32_t>(i2sclk / (per_frame * x));
-        if (best.hz == 0 or err(hz) < err(best.hz)) {
-          best = {n, r, static_cast<unsigned>(x / 2), (x & 1U) != 0, hz};
+        auto const c = i2s_prescaler(vco / r, rate, per_frame);
+        if (c.hz != 0 and (best.hz == 0 or err(c.hz) < err(best.hz))) {
+          best = {n, r, c.div, c.odd, c.hz};
         }
       }
     }
@@ -103,6 +114,18 @@ namespace detail {
       "hal: I2S needs SYSCLK from the PLL (PLLI2S shares its input)");
     return Clocks::family::template hz<typename S::source>() /
            clk::pll_traits<S>::template get<clk::m, 16>;
+  }
+
+  /// PLLI2S as the board file sets it (stm32_pll2_*), else free to choose.
+  template <typename Clocks, auto G>
+  consteval auto i2s_clock_of(std::uint32_t rate, std::uint32_t per_frame)
+    -> i2s_clock {
+    if constexpr (not std::is_void_v<typename Clocks::pll2>) {
+      return i2s_prescaler(clk::source_hz<Clocks, rcc_t>(clk::source::pll2_r),
+                           rate, per_frame);
+    } else {
+      return i2s_divider(plli2s_input<Clocks, G>(), rate, per_frame);
+    }
   }
 
   /// PLLM, for the parts with their own PLLI2SM in PLLI2SCFGR[5:0].
@@ -146,17 +169,17 @@ namespace ip {
       C.bits > 16; ///< 32-bit channels, samples as two halfwords.
     /// The clock settings for C.rate.
     static constexpr detail::i2s_clock clock =
-      detail::i2s_divider(detail::plli2s_input<mcu::config::clocks, G>(),
+      detail::i2s_clock_of<mcu::config::clocks, G>(hz<C.rate>,
+                                                   C.mclk ? 256
+                                                   : wide ? 64
+                                                          : 32);
+    static_assert(
+      clock.hz != 0 and (clock.hz > hz<C.rate> ? clock.hz - hz<C.rate>
+                                               : hz<C.rate> - clock.hz) *
+                            1000 <=
                           hz<C.rate>,
-                          C.mclk ? 256
-                          : wide ? 64
-                                 : 32);
-    static_assert(clock.hz != 0 and
-                    (clock.hz > hz<C.rate> ? clock.hz - hz<C.rate>
-                                           : hz<C.rate> - clock.hz) *
-                        1000 <=
-                      hz<C.rate>,
-                  "hal: no PLLI2S setting makes this rate within 0.1%");
+      "hal: PLLI2S (stm32_pll2_r where the board file sets it) does "
+      "not make this rate within 0.1%");
 
     /// The two halves the DMA moves round, frame by frame.
     alignas(4) static inline std::array<frame_type, 2 * C.frames> buffer{};
@@ -168,16 +191,18 @@ namespace ip {
     static void start() {
       enable_clock<G>();
       Dma::init();
-      detail::set<"rcc", "cr">(mcu::rcc, detail::value<"plli2son">{0});
-      // Written whole: bits 5:0 are PLLI2SM on the parts that have it (F411,
-      // F446; the SVD calls them reserved), reserved on the others.
-      detail::set_reg<"rcc", "plli2scfgr">(
-        mcu::rcc, clock.r << 28U | clock.n << 6U |
-                    detail::pll_m<mcu::config::clocks, G>());
-      detail::set<"rcc", "cr">(mcu::rcc, detail::value<"plli2son">{1});
-      static_cast<void>(detail::poll([] -> result<bool> {
-        return detail::get<"rcc", "cr", "plli2srdy">(mcu::rcc) != 0;
-      }));
+      if constexpr (clock.n != 0) { // else clockconfig() started it
+        detail::set<"rcc", "cr">(mcu::rcc, detail::value<"plli2son">{0});
+        // Written whole: bits 5:0 are PLLI2SM on the parts that have it (F411,
+        // F446; the SVD calls them reserved), reserved on the others.
+        detail::set_reg<"rcc", "plli2scfgr">(
+          mcu::rcc, clock.r << 28U | clock.n << 6U |
+                      detail::pll_m<mcu::config::clocks, G>());
+        detail::set<"rcc", "cr">(mcu::rcc, detail::value<"plli2son">{1});
+        static_cast<void>(detail::poll([] -> result<bool> {
+          return detail::get<"rcc", "cr", "plli2srdy">(mcu::rcc) != 0;
+        }));
+      }
 
       constexpr unsigned std_bits =
         C.format == audio_format::i2s               ? 0U

@@ -35,7 +35,9 @@ namespace detail {
                     "hal: I2S takes its clock from PLLI2S; leave KernelHz 0");
       return ip::i2s_out_v1<G, C, Handler, Dma>{};
     } else if constexpr (has_sai<G>) {
-      return ip::sai_out_v1<G, C, Handler, Dma, KernelHz>{};
+      // Without a KernelHz: what stm32_kernel_clocks gives it.
+      return ip::sai_out_v1<G, C, Handler, Dma,
+                            KernelHz != 0 ? KernelHz : kernel_clock<G>.hz>{};
     } else {
       static_assert(group<G>, "hal: audio port not on this part");
       static_assert(!group<G>, "hal: audio IP not implemented yet");
@@ -65,7 +67,8 @@ namespace detail {
 /// @tparam C the port settings.
 /// @tparam Handler a stream_source of audio_frame<C>.
 /// @tparam Dma the instance's TX DMA stream, from the request table.
-/// @tparam KernelHz SAI: its kernel clock, set up by the application; I2S: 0.
+/// @tparam KernelHz SAI: its kernel clock where the application sets it up; 0:
+/// as stm32_kernel_clocks has it. I2S: 0.
 template <auto         G,
           audio_config C,
           typename Handler,

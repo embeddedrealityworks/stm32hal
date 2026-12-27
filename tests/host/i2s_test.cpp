@@ -38,6 +38,16 @@ static_assert([] {
 }());
 static_assert(hal::detail::i2s_divider(1'000'000, 10, 256).hz ==
               0); // prescaler past 511
+// PLLI2S from the board file: 16 / 16 * 258 / 3 = 86 MHz, only divided here.
+namespace clk = hal::detail::clk;
+using base    = mcu::config::clocks;
+using board =
+  clk::tree<base::family,
+            typename base::sysclk,
+            clk::pll2<clk::hsi<0>, clk::m<16>, clk::n<258>, clk::r<3>>>;
+constexpr auto fixed = hal::detail::i2s_clock_of<board, mcu::spi2>(48000, 256);
+static_assert(fixed.n == 0 and fixed.div == 3 and fixed.odd and
+              fixed.hz == 47991);
 
 // Each render writes calls * 0x10000 + i (channel 0) and its negative (channel
 // 1).
