@@ -83,6 +83,11 @@ if part['mcu_family'] in ['c0', 'g0', 'h5', 'u3'] and 'usb' in instances and 'pr
   probe_srcs += 'probe_usb_host.cpp'
 endif
 
+# Sample time, injected conversions and the watchdog.
+if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5'] and not part['mcu_line'].startswith('h7r') and not part['mcu_line'].startswith('h7s')
+  probe_args += '-DPROBE_ADC_MORE'
+endif
+
 # ADC3 to ADC5 have their own common block; scans too, but on H72x and H73x.
 if (part['mcu_family'] in ['f3', 'g4'] or part['mcu_line'] in ['h742', 'h743', 'h745', 'h747', 'h750', 'h753', 'h755', 'h757', 'l471', 'l475', 'l476', 'l486', 'l496', 'l4a6']) and 'adc3' in instances
   probe_args += '-DPROBE_ADC3=' + ('adc4' in instances ? 'adc4' : 'adc3')

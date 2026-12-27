@@ -36,7 +36,40 @@ struct adc_config {
   millivolts vref =
     3300 *
     mp_units::si::milli<mp_units::si::volt>; ///< VREF+, the full-scale voltage.
+  /// Sample every channel at least this long; 0: as long as it can, for any
+  /// source. The datasheet's RAIN table says what a source needs; the
+  /// temperature sensor and VREFINT need 3 to 17 us.
+  std::uint32_t sample_ns = 0;
 };
+
+namespace detail {
+  /// SMPx codes 0 to 7, in half ADC clocks.
+  using adc_sample_times = std::array<std::uint16_t, 8>;
+
+  /// The shortest setting of at least ns.
+  /// @param times what the ADC has.
+  /// @param clk the ADC clock.
+  /// @param ns the time; 0 gives the longest.
+  /// @return the code; 8 when ns is out of reach.
+  constexpr auto adc_sample_code(adc_sample_times const &times,
+                                 std::uint32_t           clk,
+                                 std::uint32_t           ns) -> std::uint32_t {
+    if (ns == 0) {
+      return 7;
+    }
+    std::uint32_t code = 0;
+    while (code < 8 and std::uint64_t{times[code]} * 1'000'000'000 <
+                          std::uint64_t{ns} * clk * 2) {
+      ++code;
+    }
+    return code;
+  }
+
+  /// The code in every channel's three bits.
+  constexpr auto adc_sample_fields(std::uint32_t code) -> std::uint32_t {
+    return code * 0111'1111'111U;
+  }
+} // namespace detail
 
 namespace ip {
   /// @addtogroup adc_v1
@@ -80,13 +113,22 @@ namespace ip {
     static constexpr std::uint32_t adcclk =
       l1 ? 16'000'000 : pclk / (2 * (adcpre + 1));
 
-    // shortcut: the longest sample time on every channel (F1 239.5 cycles, F4
-    // 480: about 20 us a conversion), fine for any source impedance; add a
-    // sample time to adc_config when a fast scan needs it.
+    /// F1: 1.5 to 239.5 ADC clocks; L1: 4 to 384; F2, F4, F7: 3 to 480.
+    static constexpr detail::adc_sample_times sample_times =
+      f1   ? detail::adc_sample_times{3, 15, 27, 57, 83, 111, 143, 479}
+      : l1 ? detail::adc_sample_times{8, 18, 32, 48, 96, 192, 384, 768}
+           : detail::adc_sample_times{6, 30, 56, 112, 168, 224, 288, 960};
+    static constexpr std::uint32_t sample =
+      detail::adc_sample_code(sample_times, adcclk, C.sample_ns); ///< SMPx.
+    static_assert(sample < 8,
+                  "hal: the ADC can't sample that long: lower sample_ns");
+    /// ADC clocks a conversion takes: the sample time and 12 (F1 12.5).
+    static constexpr std::uint32_t cycles =
+      (sample_times[sample] + (f1 ? 25U : 24U) + 1U) / 2U;
     static constexpr std::uint32_t smpr2 =
-      0x3FFF'FFFF; ///< Channels 0 to 9: longest.
+      detail::adc_sample_fields(sample); ///< Channels 0 to 9.
     static constexpr std::uint32_t smpr1 =
-      f1 ? 0x00FF'FFFF : 0x07FF'FFFF; ///< Channels 10 and up: longest.
+      smpr2 & (f1 ? 0x00FF'FFFFU : 0x07FF'FFFFU); ///< Channels 10 and up.
 
     /// SR reads that outlast tSTAB (3 us at most).
     static constexpr std::uint32_t stab_polls =
@@ -179,6 +221,34 @@ namespace ip {
       }
       // Reading DR clears EOC.
       return static_cast<std::uint16_t>(detail::get_reg<"adc", "dr">(G) &
+                                        0xFFFFU);
+    }
+
+    /// One conversion that goes before the regular ones, so also while a
+    /// stream scans (an injected conversion).
+    /// @param channel as convert().
+    /// @param timeout for the conversion.
+    /// @return the 12-bit code, or Error::timeout.
+    static auto inject(unsigned channel, milliseconds timeout)
+      -> result<std::uint16_t> {
+      constexpr std::uint32_t jeoc    = 1U << 2; // rc_w0: 1s leave the others
+      auto const              expired = clock{}.deadline(timeout);
+      detail::set_reg<"adc", "sr">(G, ~jeoc);
+      // JL = 0: the one conversion is JSQ4.
+      detail::set_reg<"adc", "jsqr">(G, (channel & 0x1FU) << 15U);
+      auto const cr2 = detail::get_reg<"adc", "cr2">(G);
+      if constexpr (f1) { // JEXTTRIG, JEXTSEL 7 (JSWSTART), JSWSTART
+        detail::set_reg<"adc", "cr2">(G, cr2 | 1U << 15 | 7U << 12);
+        detail::set_reg<"adc", "cr2">(G, cr2 | 1U << 15 | 7U << 12 | 1U << 21);
+      } else {
+        detail::set_reg<"adc", "cr2">(G, cr2 | 1U << 22);
+      }
+      while ((detail::get_reg<"adc", "sr">(G) & jeoc) == 0) {
+        if (expired()) {
+          return std::unexpected(Error::timeout);
+        }
+      }
+      return static_cast<std::uint16_t>(detail::get_reg<"adc", "jdr1">(G) &
                                         0xFFFFU);
     }
 
@@ -319,17 +389,18 @@ namespace ip {
   template <auto G, adc_scan_config C, typename Handler, typename Dma>
   struct adc_scan_v1 : adc_scan_base<G, C, Handler, Dma> {
     using base = adc_scan_base<G, C, Handler, Dma>; ///< The shared part.
-    using adc  = adc_v1<G, adc_config{}, Dma>;      ///< Sets the ADC up.
+    using adc =
+      adc_v1<G, adc_config{.sample_ns = C.sample_ns}, Dma>; ///< Sets
+                                                            ///< the ADC up.
 
     static_assert(not adc::f1 or (base::name != stdx::ct_string{"adc2"} and
                                   base::name != stdx::ct_string{"adc3"}),
                   "hal: ADC stream on F1 is ADC1 only: ADC2 has no DMA, ADC3 "
                   "no TIM3 trigger");
-    /// Longest sample time and 12 bits: ADC clocks a conversion.
-    static constexpr std::uint32_t cycles = adc::f1 ? 252 : adc::l1 ? 396 : 492;
-    static_assert(std::uint64_t{cycles} * C.channels * hz<C.rate> < adc::adcclk,
-                  "hal: ADC scan takes longer than its period: lower the rate "
-                  "or the channels");
+    static_assert(std::uint64_t{adc::cycles} * C.channels * hz<C.rate> <
+                    adc::adcclk,
+                  "hal: ADC scan takes longer than its period: lower the rate, "
+                  "the channels or sample_ns");
 
     /// The ADC (init as adc_v1), the sequence, DMA circular, then the timer.
     /// When the ADC's calibration fails (F1) it stays off: see running().

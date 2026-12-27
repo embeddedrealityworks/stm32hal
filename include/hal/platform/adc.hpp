@@ -8,10 +8,12 @@
 /// list of channels in one go (adc_v1).
 #include <hal/adc.hpp>
 #include <hal/platform/dma.hpp>
+#include <hal/platform/exti.hpp> // event_irq
 #include <hal/platform/ip/adc_v1.hpp>
 #include <hal/platform/ip/adc_v2.hpp>
 #include <hal/platform/ip/adc_v3.hpp>
 #include <hal/platform/ip/adc_v4.hpp>
+#include <hal/platform/ip/adc_watchdog.hpp>
 
 #include <type_traits>
 
@@ -96,6 +98,24 @@ struct adc_scan : decltype([] {
                   "hal: ADC stream on this ADC IP not implemented yet");
   }
 }()) {};
+
+/// An ADC's watchdog (ip::adc_watchdog): polled with take() or wait(), or a cib
+/// component (its irq in hal::interrupts) calling
+/// hal::adc_out_of_range<adc_watchdog<...>> for every conversion outside C's
+/// limits, so scan after scan while it lasts. One a vector: ADC1 and ADC2 often
+/// share theirs.
+/// @code
+/// using guard = hal::adc_watchdog<mcu::adc1, {.high = 3000, .channel = 1}>;
+/// guard::enable(); // before scan::start()
+/// cib::extend<hal::adc_out_of_range<guard>>([] { load_off(); });
+/// @endcode
+/// @tparam G the instance.
+/// @tparam C limits, in codes, and the channel.
+template <auto G, adc_watchdog_config C>
+struct adc_watchdog :
+  ip::event_irq<ip::adc_watchdog<G, C>,
+                decltype(G)::name + stdx::ct_string{"_awd"},
+                adc_out_of_range<adc_watchdog<G, C>>> {};
 
 /// @}
 } // namespace erworks::hal

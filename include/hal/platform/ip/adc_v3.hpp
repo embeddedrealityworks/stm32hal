@@ -58,13 +58,38 @@ struct adc_v3 : adc_base {
                                           : deep_power_down ? 3
                                                             : 2;
 
-  // shortcut: the longest sample time on every channel (601.5 cycles, about
-  // 17 us a conversion at 36 MHz); add a sample time to adc_config when a
-  // fast scan needs it.
-  /// Channels 1 to 9 (0 to 9 with PCSEL): longest sample time.
-  static constexpr std::uint32_t smpr1 = pcsel ? 0x3FFF'FFFFU : 0x3FFF'FFF8U;
-  /// Channels 10 to 18 (to 19 with PCSEL): longest sample time.
-  static constexpr std::uint32_t smpr2 = pcsel ? 0x3FFF'FFFFU : 0x07FF'FFFFU;
+  /// @cond INTERNAL
+  static constexpr std::string_view         family = mcu::config::mcu_family;
+  /// @endcond
+  /// ST's headers: F3 1.5 to 601.5 ADC clocks, H7 at 16 bits 1.5 to 810.5, the
+  /// others 2.5 to 640.5.
+  static constexpr detail::adc_sample_times sample_times =
+    family == "f3" ? detail::adc_sample_times{3, 5, 9, 15, 39, 123, 363, 1203}
+    : boost ? detail::adc_sample_times{3, 5, 17, 33, 65, 129, 775, 1621}
+            : detail::adc_sample_times{5, 13, 25, 49, 95, 185, 495, 1281};
+  /// The ADC clock. H7 with BOOST from revision V on has half of it: sample_ns
+  /// counts on the faster, scan rates on the slower.
+  static constexpr std::uint32_t adcclk =
+    mcu::config::clocks::hclk_hz / (deep_power_down ? 4 : 2);
+  static constexpr std::uint32_t sample =
+    detail::adc_sample_code(sample_times, adcclk, C.sample_ns); ///< SMPx.
+  static_assert(sample < 8,
+                "hal: the ADC can't sample that long: lower sample_ns");
+  // shortcut: the others' sample times (and N6's clock) aren't looked up; the
+  // code 7 is their longest too.
+  static_assert(C.sample_ns == 0 or family == "f3" or family == "g4" or
+                  family == "h5" or family == "h7" or family == "l4" or
+                  family == "l5",
+                "hal: sample_ns of this family not implemented yet");
+  /// ADC clocks a conversion takes: the sample time and 12.5 (16 bits 8.5).
+  static constexpr std::uint32_t cycles =
+    (sample_times[sample] + (boost ? 17U : 25U)) / 2U;
+  /// Channels 1 to 9 (0 to 9 with PCSEL).
+  static constexpr std::uint32_t smpr1 =
+    detail::adc_sample_fields(sample) & (pcsel ? 0x3FFF'FFFFU : 0x3FFF'FFF8U);
+  /// Channels 10 to 18 (to 19 with PCSEL).
+  static constexpr std::uint32_t smpr2 =
+    detail::adc_sample_fields(sample) & (pcsel ? 0x3FFF'FFFFU : 0x07FF'FFFFU);
   // shortcut: H7's ADC clock is HCLK / 4 (CKMODE 3) here; its limit is 50
   // MHz. Use the CCR prescaler on the kernel clock when an H7 runs above 200
   // MHz.
@@ -138,6 +163,12 @@ struct adc_v3 : adc_base {
     }
     detail::set_reg<"adc", "smpr1">(G, smpr1);
     detail::set_reg<"adc", "smpr2">(G, smpr2);
+    if constexpr (family == "f3") {
+      // JQM: inject()'s context leaves the queue once done. The others have
+      // the queue off (JQDIS) from reset.
+      detail::set_reg<"adc", "cfgr">(G, detail::get_reg<"adc", "cfgr">(G) |
+                                          1U << 21);
+    }
     // ADEN no sooner than 4 ADC clocks after ADCAL clears: the writes above
     // take that long.
     detail::set<"adc", "cr">(G, detail::value<"aden">{1});
@@ -171,6 +202,49 @@ struct adc_v3 : adc_base {
     }
     // Reading DR clears EOC.
     return static_cast<std::uint16_t>(detail::get_reg<"adc", "dr">(G) &
+                                      0xFFFFU);
+  }
+
+  /// One conversion that goes before the regular ones, so also while a stream
+  /// scans (an injected conversion).
+  /// @param channel as convert(). With PCSEL (H7), while a stream scans, only
+  /// one of its channels.
+  /// @param timeout for the conversion.
+  /// @return the code; Error::denied for another channel there; Error::timeout.
+  static auto inject(unsigned channel, milliseconds timeout)
+    -> result<std::uint16_t> {
+    static_assert(family == "f3" or family == "g4" or family == "h5" or
+                    family == "h7" or family == "l4" or family == "l5",
+                  "hal: ADC inject() of this family not implemented yet");
+    constexpr bool wide = family == "g4" or family == "h5" or family == "h7";
+    constexpr std::uint32_t adstart = 1U << 2, jadstart = 1U << 3,
+                            jadstp = 1U << 5, jeos = 1U << 6;
+    auto const              cr = [] {
+      return detail::get_reg<"adc", "cr">(G);
+    };
+    auto const expired = clock{}.deadline(timeout);
+    if constexpr (pcsel) {
+      auto const used = detail::get_reg<"adc", "pcsel">(G);
+      auto const bit  = 1U << (channel & 0x1FU);
+      if ((used & bit) == 0) {
+        if ((cr() & adstart) != 0) {
+          return std::unexpected(Error::denied);
+        }
+        detail::set_reg<"adc", "pcsel">(G, used | bit);
+      }
+    }
+    detail::set_reg<"adc", "isr">(G, jeos); // write 1 to clear
+    detail::set_reg<"adc", "jsqr">(G, (channel & 0x1FU) << (wide ? 9U : 8U));
+    detail::set_reg<"adc", "cr">(G, cr() | jadstart);
+    while ((detail::get_reg<"adc", "isr">(G) & jeos) == 0) {
+      if (expired()) {
+        if ((cr() & jadstart) != 0) {
+          detail::set_reg<"adc", "cr">(G, cr() | jadstp);
+        }
+        return std::unexpected(Error::timeout);
+      }
+    }
+    return static_cast<std::uint16_t>(detail::get_reg<"adc", "jdr1">(G) &
                                       0xFFFFU);
   }
 };
@@ -213,7 +287,8 @@ template <auto G, adc_scan_config C, typename Handler, typename Dma>
 struct adc_scan_v3 : adc_scan_base<G, C, Handler, Dma, scan_timer> {
   using base =
     adc_scan_base<G, C, Handler, Dma, scan_timer>; ///< The shared part.
-  using adc = adc_v3<G, adc_config{}>;             ///< Sets the ADC up.
+  using adc =
+    adc_v3<G, adc_config{.sample_ns = C.sample_ns}>; ///< Sets the ADC up.
 
   /// @cond INTERNAL
   static constexpr std::string_view family = mcu::config::mcu_family;
@@ -243,19 +318,10 @@ struct adc_scan_v3 : adc_scan_base<G, C, Handler, Dma, scan_timer> {
   static constexpr std::uint32_t scan_mask =
     3U | (wide ? 0x1FU << 5U : 0xFU << 6U) | 3U << 10U;
 
-  /// Longest sample time (601.5 cycles, 640.5 with deep power-down, H7 810.5)
-  /// and the conversion: ADC clocks.
-  static constexpr std::uint32_t cycles  = adc::boost             ? 819
-                                           : adc::deep_power_down ? 653
-                                                                  : 614;
-  /// HCLK for each ADC clock. H7 from revision V on halves CKMODE's.
-  static constexpr std::uint32_t divider = adc::boost             ? 8
-                                           : adc::deep_power_down ? 4
-                                                                  : 2;
-  static_assert(std::uint64_t{cycles} * C.channels * hz<C.rate> <
-                  mcu::config::clocks::hclk_hz / divider,
-                "hal: ADC scan takes longer than its period: lower the rate or "
-                "the channels");
+  static_assert(std::uint64_t{adc::cycles} * C.channels * hz<C.rate> <
+                  adc::adcclk / (adc::boost ? 2 : 1),
+                "hal: ADC scan takes longer than its period: lower the rate, "
+                "the channels or sample_ns");
 
   /// The ADC (init as adc_v3), the sequence, DMA circular, then the timer.
   /// When the ADC's calibration fails it stays off: see running().

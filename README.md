@@ -388,6 +388,17 @@ using scan = hal::adc_scan<mcu::adc1, {.channels = 2, .rate = 100 * Hz, .order =
 scan::start();
 ```
 
+Every channel is sampled as long as the ADC can, right for any source.
+`.sample_ns` in `adc_config` or the scan's settings asks for less, rounded up to what the
+ADC has; the datasheet's RAIN table says what a source needs.
+
+`hal::adc<G>::inject(channel, timeout)` gets one reading while a scan runs (not on F0, G0,
+L0, which can't); on H7 only of a channel the scan has.
+
+`hal::adc_watchdog<G, {.low, .high, .channel}>` calls the
+`hal::adc_out_of_range<adc_watchdog<...>>` service for every code outside its limits;
+`enable()` it before the scan's `start()`. Host test of these three: `adc_more`.
+
 With the Cortex-M7's data cache on (F7, H7), invalidate the half at the start of
 `consume`; on H7 keep the buffer out of the DTCM RAM.
 

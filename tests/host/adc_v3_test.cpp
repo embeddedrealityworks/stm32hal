@@ -49,6 +49,8 @@ auto addr(auto reg) {
 
 constexpr std::uint32_t aden = 1U << 0U, adstart = 1U << 2U, adcal = 1U << 31U;
 constexpr std::uint32_t addis = 1U << 1U, adstp = 1U << 4U;
+// F3: init() leaves CFGR.JQM set for inject().
+constexpr std::uint32_t jqm   = f3 ? 1U << 21U : 0U;
 constexpr std::uint32_t adrdy = 1U << 0U, eoc = 1U << 2U;
 
 void hardware() {
@@ -114,7 +116,7 @@ auto main() -> int {
       expect(mock::regs[addr("sqr2"_r)] == (5U | 18U << 6U));
       expect(mock::regs[addr("sqr3"_r)] == 0U);
       // DMAEN, DMACFG, EXTSEL, EXTEN rising.
-      expect(mock::regs[addr("cfgr"_r)] == (3U | extsel | 1U << 10U));
+      expect(mock::regs[addr("cfgr"_r)] == (jqm | 3U | extsel | 1U << 10U));
       expect((mock::regs[addr("cr"_r)] & 0x1FU) == (aden | adstart));
       expect(mock::regs[dma("cpar1"_r)] == addr("dr"_r));
       expect(mock::regs[dma("cndtr1"_r)] == 24U); // 2 halves x 2 scans x 6
@@ -154,7 +156,7 @@ auto main() -> int {
     expect(not scan::running());
     expect(mock::regs[mock::address(timer, "cr1"_r)] == 0U);
     expect((mock::regs[addr("cr"_r)] & 0x1FU) == 0U);
-    expect(mock::regs[addr("cfgr"_r)] == 0U);
+    expect(mock::regs[addr("cfgr"_r)] == jqm);
     // Single conversions work again.
     expect(adc_t::init().has_value());
     expect(adc.read(1, 2 * ms) == std::uint16_t{100});

@@ -8,10 +8,6 @@
 /// calibration, the enable (RM0360 13.4, RM0444 15.3). The temperature
 /// sensor and VREFINT are turned on, as on the other ADCs. adc_scan_v2 scans
 /// continuously on a timer into a circular buffer (F0, G0, L0).
-///
-/// shortcut: the longest sample time on every channel (SMP 7: 160.5 or
-/// 239.5 ADC clocks); add a sample time to adc_config when a fast scan
-/// needs it.
 #include <hal/adc.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/adc_v1.hpp> // adc_config
@@ -55,13 +51,31 @@ struct adc_v2 : adc_base {
     C.vref; ///< The voltage of code 2^bits: VREF+.
 
   // CR, ISR, CCR, CFGR2 bits.
-  static constexpr std::uint32_t aden = 1U << 0, adstart = 1U << 2,
-                                 advregen = 1U << 28, adcal = 1U << 31;
-  static constexpr std::uint32_t adrdy = 1U << 0, eoc = 1U << 2,
-                                 ccrdy  = 1U << 13;
-  static constexpr std::uint32_t vrefen = 1U << 22, tsen = 1U << 23;
+  static constexpr std::uint32_t            aden = 1U << 0, adstart = 1U << 2,
+                                            advregen = 1U << 28, adcal = 1U << 31;
+  static constexpr std::uint32_t            adrdy = 1U << 0, eoc = 1U << 2,
+                                            ccrdy  = 1U << 13;
+  static constexpr std::uint32_t            vrefen = 1U << 22, tsen = 1U << 23;
   /// The ADC clock.
-  static constexpr std::uint32_t adcclk = bus_hz<G> / 4;
+  static constexpr std::uint32_t            adcclk = bus_hz<G> / 4;
+  /// ST's headers: F0 1.5 to 239.5 ADC clocks, G0 and L0 1.5 to 160.5.
+  static constexpr detail::adc_sample_times sample_times =
+    std::string_view{mcu::config::mcu_family} == "f0"
+      ? detail::adc_sample_times{3, 15, 27, 57, 83, 111, 143, 479}
+      : detail::adc_sample_times{3, 7, 15, 25, 39, 79, 159, 321};
+  static constexpr std::uint32_t sample =
+    detail::adc_sample_code(sample_times, adcclk, C.sample_ns); ///< SMP.
+  static_assert(sample < 8,
+                "hal: the ADC can't sample that long: lower sample_ns");
+  // shortcut: the others' sample times aren't looked up; the code 7 is their
+  // longest too.
+  static_assert(C.sample_ns == 0 or
+                  std::string_view{mcu::config::mcu_family} == "f0" or
+                  std::string_view{mcu::config::mcu_family} == "g0" or
+                  std::string_view{mcu::config::mcu_family} == "l0",
+                "hal: sample_ns of this family not implemented yet");
+  /// ADC clocks a conversion takes: the sample time and 12.5.
+  static constexpr std::uint32_t cycles = (sample_times[sample] + 25U) / 2U;
   /// CCR.LFMEN (G0, L0): needed for an ADC clock below 3.5 MHz.
   static constexpr std::uint32_t lfmen =
     detail::has_field<"adc", "ccr", "lfmen", G> and adcclk < 3'500'000
@@ -83,7 +97,7 @@ struct adc_v2 : adc_base {
   static auto init() -> result<> {
     enable_clock<G>();
     detail::set_reg<"adc", "cfgr2">(G, ckmode);
-    detail::set_reg<"adc", "smpr">(G, 7U);
+    detail::set_reg<"adc", "smpr">(G, sample);
     detail::set_reg<"adc", "ccr">(G, detail::get_reg<"adc", "ccr">(G) | vrefen |
                                        tsen | lfmen);
     if constexpr (regulator) {
@@ -170,7 +184,8 @@ template <auto G, adc_scan_config C, typename Handler, typename Dma>
 struct adc_scan_v2 : adc_scan_base<G, C, Handler, Dma, scan_v2_timer> {
   using base =
     adc_scan_base<G, C, Handler, Dma, scan_v2_timer>; ///< The shared part.
-  using adc = adc_v2<G, adc_config{}>;                ///< Sets the ADC up.
+  using adc =
+    adc_v2<G, adc_config{.sample_ns = C.sample_ns}>; ///< Sets the ADC up.
 
   /// @cond INTERNAL
   static constexpr std::string_view family = mcu::config::mcu_family;
@@ -193,12 +208,13 @@ struct adc_scan_v2 : adc_scan_base<G, C, Handler, Dma, scan_v2_timer> {
   static constexpr std::uint32_t scanning =
     3U | (family == "l0" ? 2U : 3U) << 6U | 1U << 10U;
 
-  /// Longest sample time (160.5 cycles, F0 239.5) and 12 bits: ADC clocks a
-  /// conversion.
-  static constexpr std::uint32_t cycles = family == "f0" ? 252 : 173;
-  static_assert(std::uint64_t{cycles} * C.channels * hz<C.rate> < adc::adcclk,
-                "hal: ADC scan takes longer than its period: lower the rate or "
-                "the channels");
+  /// The rest of CFGR1, the watchdog's bits.
+  static constexpr std::uint32_t kept = 0x7CC0'0000U;
+
+  static_assert(std::uint64_t{adc::cycles} * C.channels * hz<C.rate> <
+                  adc::adcclk,
+                "hal: ADC scan takes longer than its period: lower the rate, "
+                "the channels or sample_ns");
 
   /// The ADC (init as adc_v2), the channels, DMA circular, then the timer.
   /// When the ADC's calibration fails it stays off: see running().
@@ -223,7 +239,8 @@ struct adc_scan_v2 : adc_scan_base<G, C, Handler, Dma, scan_v2_timer> {
     Dma::template start_circular<2>(
       DmaDir::to_memory, detail::reg_address<"adc", "dr">(G),
       base::buffer.data(), static_cast<std::uint16_t>(base::items));
-    detail::set_reg<"adc", "cfgr1">(G, scanning);
+    detail::set_reg<"adc", "cfgr1">(
+      G, (detail::get_reg<"adc", "cfgr1">(G) & kept) | scanning);
     command(adc::adstart); // on triggers
     base::trigger::start();
   }
@@ -245,7 +262,8 @@ struct adc_scan_v2 : adc_scan_base<G, C, Handler, Dma, scan_v2_timer> {
         return not is(adc::aden);
       }));
     }
-    detail::set_reg<"adc", "cfgr1">(G, 0);
+    detail::set_reg<"adc", "cfgr1">(G,
+                                    detail::get_reg<"adc", "cfgr1">(G) & kept);
     Dma::stop();
   }
 
