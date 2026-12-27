@@ -2,11 +2,12 @@
 
 /// @defgroup rtc_common rtc_common
 /// @ingroup ip
-/// What both RTCs share: the backup domain (PWR DBP, RCC BDCR, the same bits
-/// on F1, F3 and F4), the clock source, calendar arithmetic, the alarm's EXTI
-/// line 17, and backup registers by a run-time index.
+/// What both RTCs share: the backup domain (PWR DBP; RCC BDCR, on L0 and L1
+/// CSR), the clock source, calendar arithmetic, the EXTI lines, and backup
+/// registers by a run-time index.
 #include <hal/platform/detail/regs.hpp>
-#include <hal/platform/exti.hpp>       // exti_reg
+#include <hal/platform/exti.hpp> // exti_rising
+#include <hal/platform/ip/backup_domain.hpp>
 #include <hal/platform/ip/iwdg_v1.hpp> // lsi_hz
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
@@ -15,6 +16,7 @@
 #include <stm32/mcu.hpp>
 
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -39,11 +41,34 @@ struct rtc_config {
 
 namespace erworks::hal::ip::rtc_detail {
 
-inline constexpr std::uint32_t dbp   = 1U << 8;                   ///< PWR CR.
-inline constexpr std::uint32_t lseon = 1U << 0, lserdy = 1U << 1; ///< RCC BDCR.
-inline constexpr std::uint32_t rtcen = 1U << 15, bdrst = 1U << 16;
-inline constexpr std::uint32_t lsion = 1U << 0, lsirdy = 1U << 1; ///< RCC CSR.
-inline constexpr std::uint32_t alarm_line = 1U << 17; ///< EXTI: the RTC alarm.
+/// The backup domain's register: BDCR, or CSR on L0 and L1.
+inline constexpr auto bdcr = [] {
+  if constexpr (detail::has_field<"rcc", "csr", "rtcen", mcu::rcc>) {
+    return stdx::ct_string{"csr"};
+  } else {
+    return stdx::ct_string{"bdcr"};
+  }
+}();
+inline constexpr bool          bdcr_is_csr = std::string_view{bdcr} == "csr";
+inline constexpr std::uint32_t lseon       = bdcr_is_csr ? 1U << 8 : 1U << 0,
+                               lserdy      = lseon << 1U;
+inline constexpr std::uint32_t rtcen =
+  detail::field_mask<"rcc", bdcr, "rtcen", mcu::rcc>;
+/// RTCRST on L0 and L1, else BDRST or VSWRST.
+inline constexpr std::uint32_t bdrst  = bdcr_is_csr ? rtcen << 1U : 1U << 16;
+inline constexpr unsigned      rtcsel = bdcr_is_csr ? 16 : 8; ///< Its shift.
+/// The LSI's switch: CSR bit 0, on H5 BDCR bit 26.
+inline constexpr bool          lsi_in_bdcr =
+  detail::has_field<"rcc", "bdcr", "lsion", mcu::rcc>;
+inline constexpr auto lsi_reg = [] {
+  if constexpr (lsi_in_bdcr) {
+    return stdx::ct_string{"bdcr"};
+  } else {
+    return stdx::ct_string{"csr"};
+  }
+}();
+inline constexpr std::uint32_t lsion  = lsi_in_bdcr ? 1U << 26 : 1U << 0,
+                               lsirdy = lsion << 1U;
 
 /// RTC clock in Hz.
 template <rtc_source S>
@@ -67,58 +92,57 @@ auto wait_set(Get get, std::uint32_t bit, milliseconds t) -> result<> {
 /// oscillator that never got ready (no LSE crystal fitted).
 template <rtc_source S>
 auto start_clock(milliseconds t) -> result<bool> {
-  enable_clock<mcu::pwr>();
-  detail::set_reg<"pwr", "cr">(mcu::pwr,
-                               detail::get_reg<"pwr", "cr">(mcu::pwr) | dbp);
-  auto const     bdcr = detail::get_reg<"rcc", "bdcr">(mcu::rcc);
-  auto const     sel  = (bdcr >> 8U) & 3U;
+  open_backup_domain();
+  constexpr auto rcc = [] {
+    return detail::get_reg<"rcc", bdcr>(mcu::rcc);
+  };
   constexpr auto want = static_cast<std::uint32_t>(S);
-  if ((bdcr & rtcen) != 0U and sel == want) {
+  auto const     sel  = (rcc() >> rtcsel) & 3U;
+  if ((rcc() & rtcen) != 0U and sel == want) {
     return true;
   }
   if (sel != 0U and
       sel != want) { // RTCSEL only changes through a backup domain reset
-    detail::set_reg<"rcc", "bdcr">(mcu::rcc, bdrst);
-    detail::set_reg<"rcc", "bdcr">(mcu::rcc, 0);
+    detail::set_reg<"rcc", bdcr>(mcu::rcc, rcc() | bdrst);
+    detail::set_reg<"rcc", bdcr>(mcu::rcc, rcc() & ~bdrst);
   }
   if constexpr (S == rtc_source::lse) {
-    detail::set_reg<"rcc", "bdcr">(
-      mcu::rcc, detail::get_reg<"rcc", "bdcr">(mcu::rcc) | lseon);
-    if (auto r = wait_set(
-          [] {
-            return detail::get_reg<"rcc", "bdcr">(mcu::rcc);
-          },
-          lserdy, t);
-        not r) {
+    detail::set_reg<"rcc", bdcr>(mcu::rcc, rcc() | lseon);
+    if (auto r = wait_set(rcc, lserdy, t); not r) {
       return std::unexpected(r.error());
     }
   } else {
-    detail::set_reg<"rcc", "csr">(
-      mcu::rcc, detail::get_reg<"rcc", "csr">(mcu::rcc) | lsion);
-    if (auto r = wait_set(
-          [] {
-            return detail::get_reg<"rcc", "csr">(mcu::rcc);
-          },
-          lsirdy, t);
-        not r) {
+    constexpr auto lsi = [] {
+      return detail::get_reg<"rcc", lsi_reg>(mcu::rcc);
+    };
+    detail::set_reg<"rcc", lsi_reg>(mcu::rcc, lsi() | lsion);
+    if (auto r = wait_set(lsi, lsirdy, t); not r) {
       return std::unexpected(r.error());
     }
   }
-  detail::set_reg<"rcc", "bdcr">(
-    mcu::rcc, detail::get_reg<"rcc", "bdcr">(mcu::rcc) | want << 8U | rtcen);
+  detail::set_reg<"rcc", bdcr>(mcu::rcc, (rcc() & ~(3U << rtcsel)) |
+                                           want << rtcsel | rtcen);
   return false;
 }
 
-/// The alarm on EXTI line 17, rising, unmasked: it sets the RTC alarm
-/// interrupt pending and wakes stop mode.
-inline void alarm_line_on() {
+/// One of the RTC's EXTI lines unmasked, so it interrupts and wakes stop mode:
+/// on its rising edge, or as it is where the line has no edge (the parts with
+/// split pending registers).
+inline void line_on(std::uint32_t line) {
   using namespace detail;
-  set_reg<"exti", exti_reg<"rtsr">>(
-    mcu::exti, get_reg<"exti", exti_reg<"rtsr">>(mcu::exti) | alarm_line);
-  set_reg<"exti", exti_reg<"pr">>(mcu::exti,
-                                  alarm_line); // a stale edge, write 1 to clear
-  set_reg<"exti", exti_reg<"imr">>(
-    mcu::exti, get_reg<"exti", exti_reg<"imr">>(mcu::exti) | alarm_line);
+  if constexpr (split_pending) {
+    set_reg<"exti", exti_reg<"imr">>(
+      mcu::exti, get_reg<"exti", exti_reg<"imr">>(mcu::exti) | line);
+  } else {
+    exti_rising(line);
+  }
+}
+
+/// The line's pending bit cleared, where it has one.
+inline void line_clear(std::uint32_t line) {
+  if constexpr (not detail::split_pending) {
+    detail::exti_clear(line);
+  }
 }
 
 /// Days from 1970-01-01 (H. Hinnant's days_from_civil).

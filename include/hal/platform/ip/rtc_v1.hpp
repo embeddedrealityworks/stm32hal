@@ -5,7 +5,8 @@
 /// The F1 RTC: a 32-bit seconds counter (CNTH/CNTL) and its alarm, with
 /// 16-bit backup registers in BKP. The counter counts seconds since
 /// 2000-01-01 00:00:00 here. Writes go through configuration mode (CNF),
-/// each waiting for RTOFF; reads wait for RSF once after init().
+/// each waiting for RTOFF; reads wait for RSF once after init(). It has no
+/// wakeup timer: use the alarm.
 #include <hal/platform/ip/rtc_common.hpp>
 
 #include <cstdint>
@@ -103,7 +104,7 @@ struct rtc_v1 {
       static_cast<void>(alarm_fired()); // a stale flag
       detail::set_reg<"rtc", "crh">(G,
                                     detail::get_reg<"rtc", "crh">(G) | alrie);
-      rtc_detail::alarm_line_on();
+      rtc_detail::line_on(detail::rtc_alarm_line);
     }
     return r;
   }
@@ -115,8 +116,7 @@ struct rtc_v1 {
       return false;
     }
     detail::set_reg<"rtc", "crl">(G, v & ~alrf); // rc_w0
-    detail::set_reg<"exti", detail::exti_reg<"pr">>(mcu::exti,
-                                                    rtc_detail::alarm_line);
+    rtc_detail::line_clear(detail::rtc_alarm_line);
     return true;
   }
 

@@ -115,6 +115,56 @@ namespace detail {
   constexpr bool exticr_in_exti = has_reg<"exti", "exticr1", mcu::exti>;
   /// Pending edges split into rising and falling registers (the same parts).
   constexpr bool split_pending  = has_reg<"exti", "rpr1", mcu::exti>;
+
+  /// The RTC's EXTI lines (ST's RTC_EXTI_LINE_ALARM_EVENT and
+  /// RTC_EXTI_LINE_WAKEUPTIMER_EVENT).
+  struct rtc_line_numbers {
+    unsigned alarm;
+    unsigned wakeup;
+  };
+
+  constexpr rtc_line_numbers rtc_line_of = [] -> rtc_line_numbers {
+    constexpr std::string_view f = mcu::config::mcu_family;
+    constexpr std::string_view l = mcu::config::mcu_line;
+    if (f == "l4") {
+      return {18, 20};
+    }
+    if (f == "g0" or f == "c0" or f == "u0") {
+      return {19, 19};
+    }
+    // H7R/S, U3, N6: not in ST's HAL, so unchecked.
+    if (l.starts_with("h7r") or l.starts_with("h7s") or f == "h5" or
+        f == "l5" or f == "u5" or f == "u3" or f == "wba" or f == "n6") {
+      return {17, 17};
+    }
+    if (f == "h7" or f == "wb") {
+      return {17, 19};
+    }
+    if (f == "f2" or f == "f4" or f == "f7") {
+      return {17, 22};
+    }
+    return {17, 20};
+  }();
+  constexpr std::uint32_t rtc_alarm_line  = 1U << rtc_line_of.alarm,
+                          rtc_wakeup_line = 1U << rtc_line_of.wakeup;
+
+  /// EXTI pending bits, write 1 to clear.
+  inline void exti_clear(std::uint32_t lines) {
+    if constexpr (split_pending) {
+      set_reg<"exti", "rpr1">(mcu::exti, lines);
+    } else {
+      set_reg<"exti", exti_reg<"pr">>(mcu::exti, lines);
+    }
+  }
+
+  /// Lines from inside the chip, unmasked on their rising edge.
+  inline void exti_rising(std::uint32_t lines) {
+    set_reg<"exti", exti_reg<"rtsr">>(
+      mcu::exti, get_reg<"exti", exti_reg<"rtsr">>(mcu::exti) | lines);
+    exti_clear(lines); // a stale edge
+    set_reg<"exti", exti_reg<"imr">>(
+      mcu::exti, get_reg<"exti", exti_reg<"imr">>(mcu::exti) | lines);
+  }
 } // namespace detail
 
 namespace ip {
@@ -124,7 +174,7 @@ namespace ip {
   /// @cond INTERNAL
   // The ISR step, out of the class: instantiated once the type is complete.
   template <typename Irq>
-  void on_pin_irq_of() {
+  void on_event_irq_of() {
     Irq::on_irq();
   }
 
@@ -291,6 +341,65 @@ namespace detail {
     mcu::has(mcu::family::members, mcu::family::line, "exti");
 } // namespace detail
 
+namespace ip {
+  /// An event polled with wait(), or, as a cib component with its irq in
+  /// hal::interrupts, calling Service.
+  /// @tparam Src the event: `take()`, `number`.
+  /// @tparam Name names the interrupt and its flow.
+  /// @tparam Service the cib service.
+  template <typename Src, stdx::ct_string Name, typename Service>
+  struct event_irq : Src {
+    /// Until the next event, or one since the last wait(); 0 ms only looks.
+    /// @param timeout how long to wait.
+    /// @return nothing, or Error::timeout.
+    static auto wait(milliseconds timeout) -> result<> {
+      auto const expired = clock{}.deadline(timeout);
+      while (not Src::take()) {
+        if (expired()) {
+          return std::unexpected(Error::timeout);
+        }
+      }
+      return {};
+    }
+
+    /// The interrupt: takes the event and calls the service.
+    static void on_irq() {
+      if (Src::take()) {
+        cib::service<Service>();
+      }
+    }
+
+    static constexpr auto name = Name; ///< "exti13".
+
+    /// The interrupt's flow. Unlogged: a named flow logs start, steps and end
+    /// on every run.
+    struct irq_flow :
+      flow::service<stdx::ct_string{"hal_"} + name, flow::log_policies::none> {
+    };
+
+    static constexpr std::size_t irq_priority = 8; ///< Mid-range of 0 to 15.
+
+    /// The interrupt, for hal::interrupts.
+    using irq = interrupt::irq<name,
+                               event_irq::number,
+                               irq_priority,
+                               interrupt::no_field_t,
+                               interrupt::policies<>,
+                               irq_flow>;
+
+    /// irq_flow's step.
+    static constexpr auto irq_step =
+      flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_step"}>(
+        [] {
+          on_event_irq_of<event_irq>();
+        });
+
+    /// Its cib configuration: the flow, its step, and the service it calls.
+    constexpr static auto config = cib::config(
+      cib::exports<irq_flow, Service>, cib::extend<irq_flow>(*irq_step));
+  };
+} // namespace ip
+
 /// Edges on Pin: polled with wait() (a hal::pin_interrupt), or, as a cib
 /// component with its irq in hal::interrupts, calling hal::gpio_changed<pin_t>.
 /// ip::pin_irq_exti, or ip::pin_irq_io on WB0x/WL3x.
@@ -298,63 +407,17 @@ namespace detail {
 /// @tparam E rising, falling or both.
 template <auto Pin, Edge E>
 struct pin_irq :
-  std::conditional_t<detail::has_exti,
-                     ip::pin_irq_exti<Pin, E>,
-                     ip::pin_irq_io<Pin, E>> {
+  ip::event_irq<
+    std::conditional_t<detail::has_exti,
+                       ip::pin_irq_exti<Pin, E>,
+                       ip::pin_irq_io<Pin, E>>,
+    stdx::ct_string{"exti"} +
+      detail::num<detail::pin_parts<std::remove_cv_t<decltype(Pin)>>::n>,
+    gpio_changed<std::remove_cv_t<decltype(Pin)>>> {
   static_assert(E != Edge::none, "hal: a pin interrupt needs an edge");
 
   using pin_t =
     std::remove_cv_t<decltype(Pin)>; ///< The pin's type, for hal::gpio_changed.
-
-  /// Until the next edge, or one since the last wait(); 0 ms only looks.
-  /// @param timeout how long to wait.
-  /// @return nothing, or Error::timeout.
-  static auto wait(milliseconds timeout) -> result<> {
-    auto const expired = clock{}.deadline(timeout);
-    while (not pin_irq::take()) {
-      if (expired()) {
-        return std::unexpected(Error::timeout);
-      }
-    }
-    return {};
-  }
-
-  /// The interrupt: takes the edge and calls the service.
-  static void on_irq() {
-    if (pin_irq::take()) {
-      cib::service<gpio_changed<pin_t>>();
-    }
-  }
-
-  static constexpr auto name =
-    stdx::ct_string{"exti"} +
-    detail::num<detail::pin_parts<pin_t>::n>; ///< "exti13".
-
-  /// The interrupt's flow. Unlogged: a named flow logs start, steps and end on
-  /// every run.
-  struct irq_flow :
-    flow::service<stdx::ct_string{"hal_"} + name, flow::log_policies::none> {};
-
-  static constexpr std::size_t irq_priority = 8; ///< Mid-range of 0 to 15.
-
-  /// The line's interrupt, for hal::interrupts.
-  using irq = interrupt::irq<name,
-                             pin_irq::number,
-                             irq_priority,
-                             interrupt::no_field_t,
-                             interrupt::policies<>,
-                             irq_flow>;
-
-  /// irq_flow's step.
-  static constexpr auto irq_step =
-    flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_step"}>([] {
-      ip::on_pin_irq_of<pin_irq>();
-    });
-
-  /// Its cib configuration: the flow, its step, and the service it calls.
-  constexpr static auto config =
-    cib::config(cib::exports<irq_flow, gpio_changed<pin_t>>,
-                cib::extend<irq_flow>(*irq_step));
 };
 
 /// @}

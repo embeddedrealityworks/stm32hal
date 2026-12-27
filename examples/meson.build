@@ -83,6 +83,18 @@ if part['mcu_family'] in ['c0', 'g0', 'h5', 'u3'] and 'usb' in instances and 'pr
   probe_srcs += 'probe_usb_host.cpp'
 endif
 
+# RTC and supply monitor; F1 and F0x0 have no wakeup timer, F0x0 and some G0x0 no PVD.
+if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5'] and part['mcu_line'] not in ['f0x0', 'f030', 'f070', 'f031', 'f042', 'f051']
+  probe_args += '-DPROBE_RTC'
+  probe_srcs += 'probe_rtc.cpp'
+  if part['mcu_family'] == 'f1'
+    probe_args += '-DPROBE_RTC_F1'
+  endif
+  if part['mcu_line'] not in ['l0x0', 'g030', 'g050', 'g070', 'g0b0']
+    probe_args += '-DPROBE_PVD'
+  endif
+endif
+
 # I2S: the SPIs that have it, which the SVDs do not tell (hal::detail::has_i2s).
 i2s_spi = part['mcu_family'] == 'g0' ? 'spi1' : 'spi2'
 if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1'] and i2s_spi in instances and part['mcu_line'] not in ['f0x0', 'f410']

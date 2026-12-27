@@ -13,6 +13,17 @@
 /// }
 /// // wakes hal::power::stop()
 /// rtc::alarm({...}, 10 * ms);
+/// // every 5 s, also in stop and standby (not F1)
+/// rtc::wakeup(5000 * ms, 10 * ms);
+/// if (rtc::wakeup_fired()) {
+///   ...
+/// }
+///
+/// // or: list tick as a component, tick::irq in hal::interrupts, and extend
+/// using tick = hal::rtc_wakeup_irq<rtc>;
+/// cib::extend<hal::rtc_wakeup<rtc>>([] {
+///   ...
+/// })
 /// @endcode
 ///
 /// The LSE
@@ -47,6 +58,22 @@ namespace detail {
 /// @tparam C its clock source.
 template <auto G, rtc_config C = rtc_config{}>
 struct rtc : decltype(detail::select_rtc<G, C>()) {};
+
+namespace detail {
+  template <typename Rtc>
+  struct rtc_wakeup_source : Rtc {
+    /// RTC_WKUP, or the RTC's one vector.
+    static constexpr irq_num_t number = device_irq<"rtc_wkup">;
+  };
+} // namespace detail
+
+/// The wakeup timer's interrupt, a cib component calling hal::rtc_wakeup<Rtc>
+/// each period; `rtc::wakeup()` starts it.
+/// @tparam Rtc the hal::rtc.
+template <typename Rtc>
+struct rtc_wakeup_irq :
+  ip::event_irq<detail::rtc_wakeup_source<Rtc>, "rtc_wakeup", rtc_wakeup<Rtc>> {
+};
 
 /// @}
 } // namespace erworks::hal

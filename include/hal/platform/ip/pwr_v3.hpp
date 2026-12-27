@@ -63,7 +63,9 @@ struct pwr_v3 {
   static_assert(down != 0U and sbf != 0U and cssf != 0U,
                 "hal: unexpected PWR layout");
   /// EXTI lines: 0-15 pins, 17 the RTC alarm where it has a pending bit (H7).
-  static constexpr std::uint32_t pin_lines = 0xFFFFU, rtc_line = 1U << 17;
+  static constexpr std::uint32_t pin_lines = 0xFFFFU,
+                                 rtc_line  = detail::rtc_alarm_line |
+                                             detail::rtc_wakeup_line;
   static constexpr bool          split_pending =
     detail::has_reg<"exti", "rpr1", mcu::exti>; // H5, N6
 

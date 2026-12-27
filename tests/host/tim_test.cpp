@@ -97,8 +97,8 @@ auto main() -> int {
     expect(mock::regs[addr<t3, "smcr">()] == 3U);
     expect(mock::regs[addr<t3, hal::ip::ccmr<t3, '1'>>()] == 0x6161U);
     expect(mock::regs[addr<t3, "ccer">()] == 2U);
-    expect(mock::regs[addr<t3, "arr">()] == 0xFFFFU);
-    mock::regs[addr<t3, "cnt">()] = 0xFFFC; // four counts back
+    expect(mock::regs[addr<t3, "arr">()] == hal::detail::tim_max<t3>);
+    mock::regs[addr<t3, "cnt">()] = hal::detail::tim_max<t3> - 3; // four back
     expect(e::count() == -4);
     e::reset();
     expect(e::count() == 0);
@@ -110,7 +110,7 @@ auto main() -> int {
     static_assert(hal::pulse_capture<c>);
     c::init();
     expect(mock::regs[addr<t3, "psc">()] == c::clk / 1'000'000 - 1);
-    expect(mock::regs[addr<t3, "arr">()] == 0xFFFFU);
+    expect(mock::regs[addr<t3, "arr">()] == hal::detail::tim_max<t3>);
     expect(mock::regs[addr<t3, hal::ip::ccmr<t3, '1'>>()] == 0x0201U);
     expect(mock::regs[addr<t3, "ccer">()] == 0x31U);
     expect(mock::regs[addr<t3, "smcr">()] == 0x54U);

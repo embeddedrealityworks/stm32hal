@@ -94,6 +94,7 @@ void probe_gfxmmu();
 void probe_gfxtim();
 void probe_subghz();
 void probe_jpeg();
+void probe_rtc();
 void probe_dsi();
 void probe_dcmi();
 void probe_pssi();

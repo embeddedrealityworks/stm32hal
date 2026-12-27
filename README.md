@@ -301,6 +301,34 @@ stored in it before. On F0, F1, F3, L0 and L1 a power cut while storing can leav
 read-out protection on. `set_boot_from_flash(true, ...)` makes G0, G4, L4 (not L47x,
 L48x) and L5 ignore the BOOT0 pin. Host tests: `options`, `options_v3`.
 
+## RTC and supply monitor
+
+`hal::rtc<mcu::rtc>` (`<hal/platform/rtc.hpp>`) keeps the date and time, an alarm and
+backup registers on every F, G, H and L family. All but F1, F03x, F04x and F05x also
+have a wakeup timer, which runs on in stop and standby:
+
+```cpp
+using rtc  = hal::rtc<mcu::rtc>;                     // LSE; {.source = hal::rtc_source::lsi}
+using tick = hal::rtc_wakeup_irq<rtc>;               // a component; tick::irq in hal::interrupts
+rtc::init(2000 * ms);
+rtc::wakeup(5000 * ms, 10 * ms);                     // every 5 s; 0 ms: off
+cib::extend<hal::rtc_wakeup<rtc>>([] { sample(); }); // or poll rtc::wakeup_fired()
+```
+
+Periods go up to 131072 s: steps of 0.5 ms below 32 s, whole seconds above.
+
+`hal::pvd<mcu::pwr, {.level = 6}>` (`<hal/platform/power.hpp>`) watches the supply:
+`low()`, and as a component `hal::supply_low` when it falls under the level (the
+datasheet's VPVD0 to VPVD7). F0x0, L0x0, G030, G050, G070 and G0B0 have none.
+
+```cpp
+using brownout = hal::pvd<mcu::pwr, {.level = 6}>;   // F4: 2.8 V
+brownout::enable();
+cib::extend<hal::supply_low>([] { save(); });
+```
+
+Host tests: `rtc`, `pvd`.
+
 ## Backup SRAM
 
 `hal::backup_sram<mcu::pwr>` (`<hal/platform/power.hpp>`) is the RAM that a backup

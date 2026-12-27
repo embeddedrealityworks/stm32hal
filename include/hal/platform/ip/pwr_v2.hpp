@@ -53,9 +53,11 @@ struct pwr_v2 {
                                  wuf = wucr ? 0xFFU : 0x1FU;
   static constexpr std::uint32_t csbf =
     wucr ? 1U << 0 : sbf; ///< CSSF in SR, or CSBF in SCR.
-  /// EXTI lines: 0-15 pins, 18 the RTC alarm where it has a pending bit (L4,
-  /// G4, L5, WB, WL).
-  static constexpr std::uint32_t pin_lines = 0xFFFFU, rtc_line = 1U << 18;
+  /// EXTI lines: 0-15 pins; the RTC alarm and wakeup timer, which have a
+  /// pending bit on G4, L4, WB and WL.
+  static constexpr std::uint32_t pin_lines = 0xFFFFU,
+                                 rtc_line  = detail::rtc_alarm_line |
+                                             detail::rtc_wakeup_line;
   static constexpr bool          split_pending =
     detail::has_reg<"exti", "rpr1", mcu::exti>; // C0, G0, U0
 
@@ -65,7 +67,8 @@ struct pwr_v2 {
   }
 
   /// Stop mode, as pwr_v1::stop.
-  /// @return rtc (the alarm's EXTI line), pin, or none; lines stay pending.
+  /// @return rtc (the alarm or wakeup timer's EXTI line), pin, or none; lines
+  /// stay pending.
   static auto stop(wake_source w) -> wake_source {
     static_cast<void>(w);
     if constexpr (detail::has_enable<G>) {

@@ -106,8 +106,10 @@ struct pwr_v1 {
   static constexpr std::uint32_t sbf   = 1U << 1,
                                  ewup  = 1U << 8; // F7: CSR2.EWUP1, also bit 8
   static constexpr std::uint32_t cwupf = 0x3FU;   ///< F7 CR2: CWUPF1-6.
-  /// EXTI lines: 0-15 pins, 17 the RTC alarm.
-  static constexpr std::uint32_t pin_lines = 0xFFFFU, rtc_line = 1U << 17;
+  /// EXTI lines: 0-15 pins; the RTC alarm and wakeup timer.
+  static constexpr std::uint32_t pin_lines = 0xFFFFU,
+                                 rtc_line  = detail::rtc_alarm_line |
+                                             detail::rtc_wakeup_line;
 
   /// WFI: the core stops until an interrupt; peripherals run on.
   static void sleep() {
@@ -121,8 +123,8 @@ struct pwr_v1 {
   /// the cross file before any interrupt runs (it wakes on HSI). SysTick
   /// stops too: hal::clock doesn't count the time spent here.
   /// @param w what the caller armed (a pin_irq, rtc::alarm): informational.
-  /// @return rtc for the alarm line, pin for a pin line, none for neither
-  /// (another event); the lines stay pending for their owners to clear.
+  /// @return rtc for the alarm or wakeup timer, pin for a pin line, none for
+  /// neither (another event); the lines stay pending for their owners to clear.
   static auto stop(wake_source w) -> wake_source {
     static_cast<void>(w);
     using namespace pwr_detail;

@@ -176,6 +176,7 @@ host_tests = {
   'spi_v2': ['spi1', ['h5', 'h7', 'n6', 'u3', 'u5', 'wba']],
   'tsc': ['tsc', []],
   'tim_layout': ['tim5', ['g4']], # registers named tim2_*
+  'tim32': ['tim2', ['f0', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l4', 'l5']], # the 32-bit ones
   'tim': ['tim3', ['!l0', '!l1']], # and tim1 (advanced)
   'exti': ['exti', []],
   'gpio': ['gpioa', []],
@@ -184,7 +185,8 @@ host_tests = {
   'options': ['flash', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']],
   'options_v3': ['flash', ['g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
   'crc': ['crc', []],
-  'rtc': ['rtc', ['f1', 'f2', 'f3', 'f4']],
+  'rtc': [part['mcu_line'] in ['f0x0', 'f030', 'f070', 'f031', 'f042', 'f051'] ? '' : 'rtc', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5']],
+  'pvd': ['pwr', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5', '!f0x0', '!l0x0', '!g030', '!g050', '!g070', '!g0b0']], # those have none
   'power': ['pwr', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7']],
   'chip': ['rcc', ['f1', 'f2', 'f3', 'f4']],
   'internal_sensors': ['rcc', ['f1', 'f3', 'f4']],

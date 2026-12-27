@@ -5,6 +5,7 @@
 extern "C" void _default();
 
 extern "C" __attribute__((weak)) void WWDG_IRQHandler() { _default(); }
+extern "C" __attribute__((weak)) void PVD_AVD_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void RTC_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void RTC_S_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void TAMP_IRQHandler() { _default(); }
@@ -110,7 +111,7 @@ extern "C" __attribute__((weak)) void I3C2_ERR_IRQHandler() { _default(); }
 extern "C" const volatile std::uintptr_t device_vector_table[]
   __attribute__((section(".isr_vector.device"), used)) = {
     reinterpret_cast<std::uintptr_t>(&WWDG_IRQHandler), // 0: WWDG
-    0, // 1: Reserved
+    reinterpret_cast<std::uintptr_t>(&PVD_AVD_IRQHandler), // 1: PVD_AVD
     reinterpret_cast<std::uintptr_t>(&RTC_IRQHandler), // 2: RTC
     reinterpret_cast<std::uintptr_t>(&RTC_S_IRQHandler), // 3: RTC_S
     reinterpret_cast<std::uintptr_t>(&TAMP_IRQHandler), // 4: TAMP

@@ -80,7 +80,7 @@ auto main() -> int {
     fresh();
     pr() = 1U << 13U;
     expect(power::stop(hal::wake_source::pin) == hal::wake_source::pin);
-    pr() = 1U << 22U; // neither a pin nor the alarm
+    pr() = 1U << 16U; // neither a pin nor the RTC: the PVD
     expect(power::stop(hal::wake_source::pin) == hal::wake_source::none);
   };
 

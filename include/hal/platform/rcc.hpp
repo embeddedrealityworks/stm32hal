@@ -71,16 +71,16 @@ namespace detail {
   /// a family's spelling (F1: GPIO ports iop<x>en, the single CAN canen; F3:
   /// ADC pairs adc12en/adc34en, usb_fs usben, quadspi qspien, octospi1 ospi1en,
   /// otg_hs otghsen, H7's otg1_hs usb1otghsen, syscfg_comp_opamp syscfgen;
-  /// hdmi_cec cecen (F446: cec); spdif_rx spdifrxen (F446: spdifen); dcmi, pssi
-  /// dcmi_pssien (N6's dcmi: pssien); WL's spi3 subghzspien; H7 swpmi swpen;
-  /// comp comp12en (H7), else syscfgen; opamp compen (L1), else syscfgen (G4);
-  /// vrefbuf vrefen, else syscfgen; sdadcN sdadNen (F37x); hrtim_* hrtim1en, H7
-  /// hrtimen; tamp rtcapben; aes, L0/F423 crypen; cryp, H7 crypten; dac1en for
-  /// dac; H5: fdcan12en, usbfsen; F7: lptmi1en; L0: touchen for tsc); a second
-  /// one (L1: gpiop<x>en; H503: dac12en; an unnumbered name numbered 1: C0's
-  /// dma is dma1en, U3's usb usb1en; H5/U5 otg_fs otgen, H72x otg1_hs
-  /// usb1otgen); the name without its number (L4's adc1 is adcen). A K with no
-  /// spelling repeats <name>en.
+  /// hdmi_cec cecen (F446: cec); rtc rtcapben (F412: rtcapb); spdif_rx
+  /// spdifrxen (F446: spdifen); dcmi, pssi dcmi_pssien (N6's dcmi: pssien);
+  /// WL's spi3 subghzspien; H7 swpmi swpen; comp comp12en (H7), else syscfgen;
+  /// opamp compen (L1), else syscfgen (G4); vrefbuf vrefen, else syscfgen;
+  /// sdadcN sdadNen (F37x); hrtim_* hrtim1en, H7 hrtimen; tamp rtcapben; aes,
+  /// L0/F423 crypen; cryp, H7 crypten; dac1en for dac; H5: fdcan12en, usbfsen;
+  /// F7: lptmi1en; L0: touchen for tsc); a second one (L1: gpiop<x>en; H503:
+  /// dac12en; an unnumbered name numbered 1: C0's dma is dma1en, U3's usb
+  /// usb1en; H5/U5 otg_fs otgen, H72x otg1_hs usb1otgen); the name without its
+  /// number (L4's adc1 is adcen). A K with no spelling repeats <name>en.
   template <stdx::ct_string Name, int K>
   constexpr auto enable_name = [] {
     constexpr std::string_view n{Name};
@@ -190,8 +190,10 @@ namespace detail {
       return stdx::ct_string{"crypen"}; // L0, F423
     } else if constexpr (K == 2 and n == "cryp") {
       return stdx::ct_string{"crypten"}; // H7
-    } else if constexpr (K == 1 and n == "tamp") {
-      return stdx::ct_string{"rtcapben"}; // TAMP on the RTC's APB clock
+    } else if constexpr (K == 1 and (n == "tamp" or n == "rtc")) {
+      return stdx::ct_string{"rtcapben"}; // both on the RTC's APB clock
+    } else if constexpr (K == 2 and n == "rtc") {
+      return stdx::ct_string{"rtcapb"}; // F412's SVD spelling
     } else if constexpr (K == 1 and n == "tsc") {
       return stdx::ct_string{"touchen"}; // L0's SVD spelling
     } else if constexpr (K == 1 and n == "lptim1") {

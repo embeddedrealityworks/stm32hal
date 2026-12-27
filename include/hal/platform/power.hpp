@@ -16,8 +16,17 @@
 /// using ram = hal::backup_sram<mcu::pwr>;
 /// ram::enable();
 /// ram::data()[0] = std::byte{1}; // still there after standby
+///
+/// // a warning before the supply is gone: list brownout as a component,
+/// // brownout::irq in hal::interrupts, and extend
+/// using brownout = hal::pvd<mcu::pwr, {.level = 6}>;
+/// brownout::enable();
+/// cib::extend<hal::supply_low>([] {
+///   ...
+/// })
 /// @endcode
 #include <hal/platform/ip/bkpsram_v1.hpp>
+#include <hal/platform/ip/pvd_v1.hpp>
 #include <hal/platform/ip/pwr_v1.hpp>
 #include <hal/platform/ip/pwr_v2.hpp>
 #include <hal/platform/ip/pwr_v3.hpp>
@@ -68,6 +77,13 @@ struct power : decltype(detail::select_pwr<G>()) {};
 /// @tparam G its regulator's instance (`mcu::pwr`).
 template <auto G>
 struct backup_sram : ip::bkpsram_v1<G> {};
+
+/// The supply voltage detector (ip::pvd_v1), a hal::supply_monitor: polled
+/// with low() or wait(), or a cib component calling hal::supply_low.
+/// @tparam G the instance (`mcu::pwr`).
+/// @tparam C its level.
+template <auto G, pvd_config C = pvd_config{}>
+struct pvd : ip::event_irq<ip::pvd_v1<G, C>, "pvd", supply_low> {};
 
 /// @}
 } // namespace erworks::hal

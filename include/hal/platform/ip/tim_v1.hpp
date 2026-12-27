@@ -9,8 +9,11 @@
 /// event that also triggers ADCs (TRGO). Channels are 1 to 4, as the
 /// datasheets name them; the pins are the app's (alternate function).
 ///
-/// shortcut: 16-bit counting everywhere (TIM2/TIM5 are 32-bit on F3/F4);
-/// widen when a user needs long periods or encoder ranges.
+/// Encoder, capture and one pulse count to the timer's width, 32 bits on most
+/// TIM2 and TIM5.
+///
+/// shortcut: PWM and periodic use 16 bits of a 32-bit timer, so a rate is a few
+/// ppm off at worst; widen when that matters.
 #include <hal/error.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/rcc.hpp>
@@ -18,12 +21,31 @@
 #include <hal/timer.hpp>
 
 #include <cstdint>
+#include <string_view>
 
 namespace erworks::hal {
 /// @addtogroup tim_v1
 /// @{
 
 namespace detail {
+  /// G's highest count: 32 bits, as ST's IS_TIM_32B_COUNTER_INSTANCE has it, or
+  /// 16. The SVDs don't tell.
+  template <auto G>
+  constexpr std::uint32_t tim_max = [] {
+    constexpr std::string_view n{decltype(G)::name};
+    constexpr std::string_view f = mcu::config::mcu_family;
+    constexpr std::string_view l = mcu::config::mcu_line;
+    bool const h7rs              = l.starts_with("h7r") or l.starts_with("h7s");
+    bool const both = f == "f2" or f == "f3" or f == "f4" or f == "f7" or
+                      f == "g4" or f == "h5" or f == "h7" or f == "l4" or
+                      f == "l5"; // F3's TIM5: F37x
+    bool const wide = (n == "tim2" and (both or f == "f0" or f == "g0")) or
+                      (n == "tim5" and (both or f == "l1")) or
+                      ((n == "tim3" or n == "tim4") and h7rs) or
+                      ((n == "tim23" or n == "tim24") and f == "h7");
+    return wide ? 0xFFFF'FFFFU : 0xFFFFU;
+  }();
+
   /// A prescaler and auto-reload: the counter runs at clk / (psc + 1) and
   /// wraps after arr + 1 counts.
   struct tim_div {
@@ -232,16 +254,21 @@ namespace ip {
                                                 C.filter << 12U);
       detail::set_reg<"tim", "ccer">(
         G, C.inverted ? 2U : 0U); // CC1P: count the other way
-      detail::set_reg<"tim", "arr">(G, 0xFFFF);
+      detail::set_reg<"tim", "arr">(G, detail::tim_max<G>);
       detail::set_reg<"tim", "cnt">(G, 0);
       detail::set_reg<"tim", "cr1">(G, detail::tim::cen);
     }
 
-    /// Counts since init() or reset(), signed; wraps past +-32767.
+    /// Counts since init() or reset(), signed; wraps past +-32767, or
+    /// past 32 bits on a 32-bit timer.
     /// @return the count.
     static auto count() -> std::int32_t {
-      return static_cast<std::int16_t>(detail::get_reg<"tim", "cnt">(G) &
-                                       0xFFFFU);
+      auto const n = detail::get_reg<"tim", "cnt">(G);
+      if constexpr (detail::tim_max<G> == 0xFFFFU) {
+        return static_cast<std::int16_t>(n & 0xFFFFU);
+      } else {
+        return static_cast<std::int32_t>(n);
+      }
     }
 
     /// Back to 0.
@@ -253,8 +280,9 @@ namespace ip {
   /// Period and high time of the signal on channel 1 or 2 (hal::pulse_capture),
   /// in the timer's PWM input mode: both channels capture that one pin, one at
   /// its rising edge, which also restarts the count, the other at its falling
-  /// edge. In microseconds, periods up to 65 ms; a signal that is slower or
-  /// stands still reads as Error::timeout.
+  /// edge. In microseconds, periods up to 65 ms, or 71 minutes on
+  /// a 32-bit timer; a signal that is slower or stands still reads as
+  /// Error::timeout.
   /// @tparam G the timer instance.
   /// @tparam Channel the pin's channel, 1 or 2; the other one is in use too.
   template <auto G, unsigned Channel>
@@ -277,7 +305,7 @@ namespace ip {
       detail::set_reg<"tim", "smcr">(G, 0);
       detail::set_reg<"tim", "ccer">(G, 0); // CCxS changes only while off
       detail::set_reg<"tim", "psc">(G, tim_v1<G>::clk / 1'000'000 - 1);
-      detail::set_reg<"tim", "arr">(G, 0xFFFF);
+      detail::set_reg<"tim", "arr">(G, detail::tim_max<G>);
       // CC1S, CC2S: 1 its own pin, 2 the other channel's.
       detail::set_reg<"tim", ccmr<G, '1'>>(G, first ? 1U | 2U << 8U
                                                     : 2U | 1U << 8U);
@@ -302,13 +330,15 @@ namespace ip {
       while (true) {
         auto const status = detail::get_reg<"tim", "sr">(G);
         if ((status & detail::tim::uif) != 0) {
-          // It counted past 65 ms: the next edge ends no period we know.
+          // It counted past the end: the next edge ends no period we know.
           synced = false;
           detail::set_reg<"tim", "sr">(G, ~(detail::tim::uif | rising));
         } else if ((status & rising) != 0) {
           detail::set_reg<"tim", "sr">(G, ~rising); // rc_w0
-          auto const first  = detail::get_reg<"tim", "ccr1">(G) & 0xFFFFU;
-          auto const second = detail::get_reg<"tim", "ccr2">(G) & 0xFFFFU;
+          auto const first =
+            detail::get_reg<"tim", "ccr1">(G) & detail::tim_max<G>;
+          auto const second =
+            detail::get_reg<"tim", "ccr2">(G) & detail::tim_max<G>;
           if (synced) {
             // The count restarts just after the capture: one short.
             return Channel == 1 ? pulse{first + 1, second + 1}
@@ -337,13 +367,14 @@ namespace ip {
       "hal: one pulse counts microseconds: timer clock a whole MHz");
 
     /// Clock at 1 MHz, one pulse mode, PWM mode 2 from count 1 to width.
-    /// @param width_us 1 to 65535.
+    /// @param width_us 1 to 65535, or to 2^32 - 1 on a 32-bit timer.
     static void init(std::uint32_t width_us) {
       using namespace detail::tim;
       enable_clock<G>();
       detail::set_reg<"tim", "cr1">(G, 0);
       detail::set_reg<"tim", "psc">(G, tim_v1<G>::clk / 1'000'000 - 1);
-      detail::set_reg<"tim", "arr">(G, width_us > 0xFFFF ? 0xFFFFU : width_us);
+      detail::set_reg<"tim", "arr">(
+        G, width_us > detail::tim_max<G> ? detail::tim_max<G> : width_us);
       detail::set_reg<"tim", "ccr1">(G, 1);
       detail::set_reg<"tim", ccmr<G, '1'>>(G, pwm2 | ocpe);
       detail::set_reg<"tim", "ccer">(G, 1U);

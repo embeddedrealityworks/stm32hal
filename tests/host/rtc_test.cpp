@@ -1,6 +1,7 @@
 // The RTC on mock registers: v1 (F1 counter) or v2 (calendar), whichever
-// the part has; hooks play the LSE, INITF, RSF and RTOFF. Needs rtc (and bkp
-// on F1) in the part's peripherals.
+// the part has, on every F, G, H and L family; hooks play the LSE, INITF, RSF
+// and RTOFF. Needs rtc (and bkp on F1) in the part's peripherals.
+#include <hal/platform/power.hpp>
 #include <hal/platform/rtc.hpp>
 
 #include <boost/ut.hpp>
@@ -51,18 +52,96 @@ constexpr auto rtc_of = mcu::rtc;
 template <typename R>
 constexpr auto bkp_of = mcu::bkp;
 
+std::uint32_t isr = 0; // the flags the ISR hook keeps
+
 constexpr hal::date_time when{
   .year = 2026, .month = 12, .day = 7, .hour = 13, .minute = 45, .second = 9};
+
+// ST's headers: where each family keeps the backup domain and the RTC lines.
+#if defined(HOST_FAMILY_L0) || defined(HOST_FAMILY_L1)
+constexpr auto          bdcr   = stdx::ct_string{"csr"};
+constexpr std::uint32_t lse_on = 3U << 8, select = 16;
+#if defined(HOST_FAMILY_L0)
+constexpr std::uint32_t enabled = 1U << 18, reset = 1U << 19;
+#else
+constexpr std::uint32_t enabled = 1U << 22, reset = 1U << 23;
+#endif
+#else
+constexpr auto          bdcr   = stdx::ct_string{"bdcr"};
+constexpr std::uint32_t lse_on = 3U, select = 8, enabled = 1U << 15,
+                        reset = 1U << 16;
+#endif
+#if defined(HOST_FAMILY_L4)
+constexpr std::uint32_t alarm_line = 1U << 18, wakeup_line = 1U << 20;
+#elif defined(HOST_FAMILY_G0)
+constexpr std::uint32_t alarm_line = 1U << 19, wakeup_line = 1U << 19;
+#elif defined(HOST_FAMILY_H5) || defined(HOST_FAMILY_L5)
+constexpr std::uint32_t alarm_line = 1U << 17, wakeup_line = 1U << 17;
+#elif defined(HOST_FAMILY_H7)
+constexpr std::uint32_t alarm_line  = 1U << 17;
+constexpr std::uint32_t wakeup_line = // H7R/S: one line, not in ST's HAL
+  std::string_view{mcu::config::mcu_line}.substr(0, 3) == "h7r" or
+      std::string_view{mcu::config::mcu_line}.substr(0, 3) == "h7s"
+    ? 1U << 17
+    : 1U << 19;
+#elif defined(HOST_FAMILY_F2) || defined(HOST_FAMILY_F4) ||                    \
+  defined(HOST_FAMILY_F7)
+constexpr std::uint32_t alarm_line = 1U << 17, wakeup_line = 1U << 22;
+#else
+constexpr std::uint32_t alarm_line = 1U << 17, wakeup_line = 1U << 20;
+#endif
+
+#if defined(HOST_FAMILY_H5)
+constexpr std::uint32_t lsi_on = 1U << 26; // in BDCR
+#else
+constexpr std::uint32_t lsi_on = 1U << 0; // in CSR
+#endif
+
+// What power::stop() reports as rtc.
+static_assert(hal::power<mcu::pwr>::rtc_line == (alarm_line | wakeup_line));
+
+// The event flags: SR (alarm bit 0, wakeup bit 2), or ISR (8 and 10), where a
+// 1 written leaves them alone and a 0 clears.
+template <typename R>
+void flags_like_hardware() {
+  if constexpr (R::split) {
+    hook<rtc_of<R>, "rtc", "scr">([](std::uint32_t &v) {
+      reg<rtc_of<R>, "rtc", "sr">() &= ~v;
+    });
+  } else {
+    hook<rtc_of<R>, "rtc", R::icsr>([](std::uint32_t &v) {
+      isr = (isr & v & 0x500U) | 0x5U;
+      v   = isr;
+    });
+  }
+}
+
+template <typename R>
+void raise(std::uint32_t split_bit) {
+  if constexpr (R::split) {
+    reg<rtc_of<R>, "rtc", "sr">() |= split_bit;
+  } else {
+    isr                            |= split_bit << 8U;
+    reg<rtc_of<R>, "rtc", "isr">()  = isr;
+  }
+}
 
 // The oscillators get ready as soon as they are switched on.
 void oscillators() {
   mock::reset();
-  hook<mcu::rcc, "rcc", "bdcr">([](std::uint32_t &v) {
-    v |= (v & cal::lseon) << 1U;
+  // LSE and LSI: "ready" next to "on" (L0, L1: both in CSR; H5: both in BDCR).
+  static constexpr std::uint32_t lse = lse_on & (lse_on >> 1U);
+  hook<mcu::rcc, "rcc", bdcr>([](std::uint32_t &v) {
+    v |= (v & lse) << 1U;
+    if constexpr (std::string_view{bdcr} == std::string_view{cal::lsi_reg}) {
+      v |= (v & lsi_on) << 1U;
+    }
   });
-  hook<mcu::rcc, "rcc", "csr">([](std::uint32_t &v) {
-    v |= (v & cal::lsion) << 1U;
-  });
+  if constexpr (std::string_view{bdcr} != std::string_view{cal::lsi_reg}) {
+    hook<mcu::rcc, "rcc", "csr">([](std::uint32_t &v) {
+      v |= (v & 1U) << 1U;
+    });
+  }
 }
 
 // Calendar arithmetic, at compile time.
@@ -107,7 +186,7 @@ void cold_init() {
     expect((reg<rtc_of<R>, "rtc", "crl">() & R::cnf) ==
            0U); // out of configuration mode
   } else {
-    hook<rtc_of<R>, "rtc", "isr">([](std::uint32_t &v) {
+    hook<rtc_of<R>, "rtc", R::icsr>([](std::uint32_t &v) {
       v = (v & R::init_mode) != 0U ? v | R::initf : v & ~R::initf;
     });
     expect(R::init(10 * ms).has_value());
@@ -116,18 +195,24 @@ void cold_init() {
     expect(stores<rtc_of<R>, "rtc", "wpr">() ==
            std::vector<std::uint32_t>{0xCA, 0x53, 0xFF});
     expect((reg<rtc_of<R>, "rtc", "cr">() & R::bypshad) != 0U);
-    expect((reg<rtc_of<R>, "rtc", "isr">() & R::init_mode) == 0U);
+    expect((reg<rtc_of<R>, "rtc", R::icsr>() & R::init_mode) == 0U);
   }
-  expect((reg<mcu::pwr, "pwr", "cr">() & cal::dbp) != 0U);
-  expect(reg<mcu::rcc, "rcc", "bdcr">() ==
-         (cal::lseon | cal::lserdy | 1U << 8U | cal::rtcen));
+#if defined(HOST_FAMILY_H5)
+  expect((reg<mcu::pwr, "pwr", "dbpcr">() & 1U) != 0U); // DBP
+#elif defined(HOST_FAMILY_F7) || defined(HOST_FAMILY_G0) ||                    \
+  defined(HOST_FAMILY_G4) || defined(HOST_FAMILY_H7) ||                        \
+  defined(HOST_FAMILY_L4) || defined(HOST_FAMILY_L5)
+  expect((reg<mcu::pwr, "pwr", "cr1">() & 1U << 8U) != 0U);
+#else
+  expect((reg<mcu::pwr, "pwr", "cr">() & 1U << 8U) != 0U);
+#endif
+  expect(reg<mcu::rcc, "rcc", bdcr>() == (lse_on | 1U << select | enabled));
 }
 
 template <typename R>
 void warm_init() {
   oscillators();
-  reg<mcu::rcc, "rcc", "bdcr">() =
-    cal::lseon | cal::lserdy | 1U << 8U | cal::rtcen;
+  reg<mcu::rcc, "rcc", bdcr>() = lse_on | 1U << select | enabled;
   if constexpr (requires { R::prl; }) {
     hook<rtc_of<R>, "rtc", "crl">([](std::uint32_t &v) {
       v |= R::rsf;
@@ -142,28 +227,27 @@ void warm_init() {
     expect(stores<rtc_of<R>, "rtc", "tr">().empty());
   }
   expect(
-    stores<mcu::rcc, "rcc", "bdcr">().empty()); // the running clock left alone
+    stores<mcu::rcc, "rcc", bdcr>().empty()); // the running clock left alone
 }
 
 template <typename R>
 void switch_source() {
   oscillators();
-  reg<mcu::rcc, "rcc", "bdcr">() =
-    cal::lseon | cal::lserdy | 1U << 8U | cal::rtcen;
+  reg<mcu::rcc, "rcc", bdcr>() = lse_on | 1U << select | enabled;
   if constexpr (requires { R::prl; }) {
     hook<rtc_of<R>, "rtc", "crl">([](std::uint32_t &v) {
       v |= R::rsf | R::rtoff;
     });
   } else {
-    hook<rtc_of<R>, "rtc", "isr">([](std::uint32_t &v) {
+    hook<rtc_of<R>, "rtc", R::icsr>([](std::uint32_t &v) {
       v |= R::initf;
     });
   }
   expect(R::init(10 * ms).has_value());
-  auto const bdcr = stores<mcu::rcc, "rcc", "bdcr">();
-  expect(bdcr.size() == 3U and bdcr[0] == cal::bdrst and bdcr[1] == 0U);
-  expect(bdcr[2] == (2U << 8U | cal::rtcen));
-  expect((reg<mcu::rcc, "rcc", "csr">() & cal::lsirdy) != 0U);
+  auto const v = stores<mcu::rcc, "rcc", bdcr>();
+  expect(v.size() >= 3U and (v[0] & reset) != 0U and (v[1] & reset) == 0U);
+  expect((v.back() & (3U << select | enabled)) == (2U << select | enabled));
+  expect((reg<mcu::rcc, "rcc", cal::lsi_reg>() & lsi_on << 1U) != 0U);
 }
 
 template <typename R>
@@ -179,7 +263,7 @@ void set_and_read() {
            std::vector<std::uint32_t>{s & 0xFFFFU});
     expect(stores<rtc_of<R>, "rtc", "crl">().size() == 2U); // CNF on, off
   } else {
-    hook<rtc_of<R>, "rtc", "isr">([](std::uint32_t &v) {
+    hook<rtc_of<R>, "rtc", R::icsr>([](std::uint32_t &v) {
       v = (v & R::init_mode) != 0U ? v | R::initf : v & ~R::initf;
     });
     expect(R::set(when, 10 * ms).has_value());
@@ -209,28 +293,82 @@ void alarm() {
     expect((reg<rtc_of<R>, "rtc", "crh">() & R::alrie) != 0U);
     reg<rtc_of<R>, "rtc", "crl">() |= R::alrf;
   } else {
-    reg<rtc_of<R>, "rtc", "isr">() = R::alrawf | R::alraf;
+    isr = 0;
+    flags_like_hardware<R>();
+    raise<R>(1);
+    reg<rtc_of<R>, "rtc", R::icsr>() |= 1U; // ALRAWF
     expect(R::alarm(when, 10 * ms).has_value());
     expect(reg<rtc_of<R>, "rtc", "alrmar">() == 0x0713'4509U);
-    expect((reg<rtc_of<R>, "rtc", "isr">() & R::alraf) == 0U);
-    expect((reg<rtc_of<R>, "rtc", "cr">() & (R::alrae | R::alraie)) ==
-           (R::alrae | R::alraie));
-    reg<rtc_of<R>, "rtc", "isr">() |= R::alraf;
+    expect((reg<rtc_of<R>, "rtc", "cr">() & 0x1100U) == 0x1100U);
+    expect(not R::alarm_fired()); // the stale flag cleared
+    raise<R>(1);
   }
-  auto const line = cal::alarm_line;
-  expect((reg<mcu::exti, "exti", d::exti_reg<"imr">>() & line) != 0U);
-  expect((reg<mcu::exti, "exti", d::exti_reg<"rtsr">>() & line) != 0U);
+  expect((reg<mcu::exti, "exti", d::exti_reg<"imr">>() & alarm_line) != 0U);
+  expect(((reg<mcu::exti, "exti", d::exti_reg<"rtsr">>() & alarm_line) == 0U) ==
+         d::split_pending); // those lines have no edge
   expect(R::alarm_fired());
   expect(not R::alarm_fired());
+}
+
+// 32.768 kHz / 16: 2048 a second.
+template <typename R>
+void wakeup() {
+  if constexpr (not requires { R::prl; }) {
+    static_assert(hal::wakeup_timer<R>);
+    constexpr auto is = [](std::uint32_t ms, unsigned reload, unsigned select) {
+      auto const c = R::wakeup_count(ms);
+      return c.reload == reload and c.select == select;
+    };
+    static_assert(is(1000, 2047, 0) and is(1, 1, 0) and is(32000, 65535, 0));
+    static_assert(is(33000, 32, 4) and is(33500, 33, 4));
+    static_assert(is(65'536'000, 65535, 4) and is(65'537'000, 0, 6) and
+                  is(131'072'000, 65535, 6));
+    static_assert(R::wakeup_count(131'073'000).select == 7);
+
+    mock::reset();
+    isr = 0;
+    flags_like_hardware<R>();
+    raise<R>(4);
+    raise<R>(1);                            // an alarm that fired must stay
+    reg<rtc_of<R>, "rtc", R::icsr>() |= 4U; // WUTWF
+    reg<rtc_of<R>, "rtc", "cr">()     = 1U << 10U | 7U;
+    expect(R::wakeup(1000 * ms, 10 * ms).has_value());
+    expect(stores<rtc_of<R>, "rtc", "wutr">() ==
+           std::vector<std::uint32_t>{2047});
+    auto const cr = stores<rtc_of<R>, "rtc", "cr">();
+    expect(cr.front() == 7U); // stopped before WUTR and WUCKSEL
+    expect(cr.back() == (1U << 10U | 1U << 14U));
+    expect(stores<rtc_of<R>, "rtc", "wpr">().back() == 0xFFU);
+    expect((reg<mcu::exti, "exti", d::exti_reg<"imr">>() & wakeup_line) != 0U);
+    expect(((reg<mcu::exti, "exti", d::exti_reg<"rtsr">>() & wakeup_line) ==
+            0U) == d::split_pending);
+    expect(not R::wakeup_fired()); // the stale flag
+    raise<R>(4);
+    expect(R::wakeup_fired() and not R::wakeup_fired());
+    expect(R::alarm_fired() and not R::alarm_fired());
+
+    // The interrupt takes both flags, or a shared vector never lets go.
+    raise<R>(5);
+    expect(R::take() and not R::take());
+    expect(R::alarm_fired() and not R::alarm_fired());
+
+    mock::log.clear();
+    expect(R::wakeup(131'073'000 * ms, 10 * ms).error() == hal::Error::denied);
+    expect(mock::log.empty());
+    expect(R::wakeup(0 * ms, 10 * ms).has_value());
+    expect((reg<rtc_of<R>, "rtc", "cr">() & (1U << 10U | 1U << 14U)) == 0U);
+  }
 }
 
 template <typename R>
 void backups() {
   mock::reset();
-  static_assert(R::backups >= 10);
+  static_assert(R::backups >= 5);
   R::backup(3, 0x12345);
   if constexpr (requires { R::prl; }) {
     expect(reg<bkp_of<R>, "bkp", "dr4">() == 0x2345U); // 16 bits
+  } else if constexpr (R::tamp_backups) {
+    expect(R::backup(3) == 0x12345U); // in TAMP
   } else {
     expect(reg<rtc_of<R>, "rtc", "bkp3r">() == 0x12345U);
   }
@@ -260,7 +398,11 @@ auto main() -> int {
     set_and_read<rtc>();
   };
 
-  "alarm: compare value, flag, EXTI line 17"_test = [] {
+  "wakeup timer: period, flag, EXTI line, beside an alarm"_test = [] {
+    wakeup<rtc>();
+  };
+
+  "alarm: compare value, flag, EXTI line"_test = [] {
     alarm<rtc>();
   };
 
