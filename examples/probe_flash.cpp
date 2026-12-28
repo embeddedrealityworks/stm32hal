@@ -24,7 +24,7 @@ void probe_options() {
         options::set_boot_from_flash(true, 1000 * ms)) {
       options::apply();
     }
-    if constexpr (requires { requires options::sectors::swaps; }) {
+    if constexpr (requires { requires options::flash_type::swaps; }) {
       if (options::swap_banks(1000 * ms)) {
         options::apply();
       }

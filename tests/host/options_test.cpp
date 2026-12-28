@@ -309,8 +309,8 @@ void swap_tests() {
                   requires hal::options<G>::sectors::f4_banks or
                              hal::options<G>::sectors::f7_banks;
                 }) {
-    using options                     = hal::ip::option_bytes_v2<G, 2048, ram2>;
-    static constexpr bool          f7 = family == "f7";
+    using options                        = hal::options<G, 2048, ram2>;
+    static constexpr bool          f7    = family == "f7";
     // OPTCR and OPTCR1 before and after; F7: nDBANK 0, BOOT_ADD0 at the ITCM.
     static constexpr std::uint32_t bank1 = f7 ? 0xDFFF'AAFDU : 0x0FFF'AAEDU,
                                    bank2 = f7 ? 0xCFFF'AAFDU : 0x0FFF'AAFDU;

@@ -114,6 +114,26 @@ auto main() -> int {
       }
     };
 
+  "swapped banks: H5 the other BKSEL, H7 the same register set"_test = [] {
+    static_assert(fw::swaps == (h5 or line == "h743" or line == "h7a3"));
+    auto const sector_1 = fw::ser | fw::psize32 | 1U << fw::snb_shift;
+    for (bool const upper : {false, true}) {
+      fresh();
+      mock::regs[d::clk::reg_address<decltype(fl), "flash", "optcr">] = 1U
+                                                                        << 31U;
+      expect(
+        wait_for(flash::erase((upper ? kb * 512 : 0) + fw::sector), 100 * ms)
+          .has_value());
+      if constexpr (h5) { // RM0481 7.3.11
+        expect(stores(addr<"cr">()).at(0) ==
+               (sector_1 | (upper ? 0U : 1U << 31U)));
+      } else if constexpr (fw::per_bank) { // RM0433 table 20
+        expect(stores(addr<"cr", 0>()).empty() == upper);
+        expect(stores(addr<"cr", 1>()).empty() != upper);
+      }
+    }
+  };
+
   "program: whole flash words, PG, locked"_test = [] {
     fresh();
     std::array<std::byte, 2 * fw::program_size> in{};

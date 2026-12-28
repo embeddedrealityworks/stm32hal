@@ -301,23 +301,36 @@ flash into two banks with other sectors: the driver looks at them, so one progra
 fits both. Give the chip's whole size as `kb`. The CPU can run code in one bank while
 the other is erased, but `erase` itself waits.
 
-The 2 MB parts can update themselves by swapping the banks. Both images are linked at
-0x08000000; the running one is always at address 0, the other bank at 1 MB:
+Most parts with two banks can update themselves by swapping them:
+
+| Parts | Flash |
+|---|---|
+| F42x, F43x, F469, F479, F76x, F77x | 2 MB |
+| G0B1, G0C1, L5 | 256, 512 KB |
+| G47x, G48x | 512 KB |
+| L47x to L4Ax | 1 MB |
+| L4P to L4S, H5 | all |
+| H742, H743, H753, H7A3, H7B3 | 2 MB |
+
+Both images are linked at 0x08000000; the running one is always at address 0, the other
+one at half the flash:
 
 ```cpp
 using flash   = hal::flash<mcu::flash, 2048>;
 using options = hal::options<mcu::flash, 2048>;
-// erase and program from flash::current().bank on, check the image, then:
+// erase and program from flash::size / 2 on, check the image, then:
 if (options::swap_banks(1000 * ms)) options::apply();  // resets into the other bank
 ```
 
 `swap_banks` is refused when the other bank's first two words are not a stack in RAM and
 a reset handler in flash; whether the image is whole and yours is for you to check. The
-next call swaps back. The chip's boot ROM does the swap, by BFB2 on F4 (BOOT0 low) and
+next call swaps back. G0, L5, H5 and H7 swap by themselves. On the others the boot ROM
+does it, by BFB2 on F4, G4 and L4 (BOOT0 low; not with G47x's first ROM, V13.3) and by
 nDBOOT and BOOT_ADD0 on F7 (first clear nDBANK with a programmer, which moves the
 sectors). There is no way back by itself from an image that starts but doesn't work.
-Write protection stays with the bank, not the address. On the 1 MB parts `erase` is
-refused once booting from bank 2 is on.
+Write protection stays with the bank, not the address. On F4 and F7 with 1 MB `erase`
+is refused once booting from bank 2 is on. The dual-core H7 don't swap: their second bank
+has the other core's program.
 Host tests: `flash`, `flash_v2`, `flash_words`, `flash_pecr`.
 
 ## Option bytes

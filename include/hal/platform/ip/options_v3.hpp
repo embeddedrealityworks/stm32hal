@@ -94,14 +94,20 @@ namespace options_detail {
 /// takes two: write_protected reads wrong and is not changed; see there.
 /// @tparam G the instance (`mcu::flash`).
 /// @tparam Kb the flash size.
-template <auto G, std::uint32_t Kb>
-struct option_bytes_v3 : options_base<option_bytes_v3<G, Kb>> {
+/// @tparam Mem where the flash is mapped.
+template <auto G, std::uint32_t Kb, typename Mem = mapped_flash>
+struct option_bytes_v3 : options_base<option_bytes_v3<G, Kb, Mem>> {
   /// Bytes for each bit of write_protected.
   static constexpr std::uint32_t write_unit =
     options_detail::unit<Kb, flash_dwords<G, Kb == 0 ? 1 : Kb>::page>;
 
-  /// write_protected's bit for a flash address, counted from 0.
+  /// write_protected's bit for a flash address, counted from 0. It goes with
+  /// the bank, so where banks can be swapped this looks at which is first, and
+  /// not at compile time.
   static constexpr auto write_bit(std::uint32_t addr) -> std::uint32_t {
+    if constexpr (flash_type::swaps) {
+      addr = flash_type::unswapped(addr);
+    }
     return 1U << addr / write_unit;
   }
 
@@ -226,6 +232,37 @@ struct option_bytes_v3 : options_base<option_bytes_v3<G, Kb>> {
     } else {
       return std::unexpected(Error::absent);
     }
+  }
+
+  /// Makes the other bank the first one after apply(), and the bank after that
+  /// one, and so on: a program writes its successor to the upper half of the
+  /// flash, checks it, and calls this. Does nothing when that is stored
+  /// already. On G4 and L4 the boot ROM does the swap, with BOOT0 low, and
+  /// starts bank 1 when bank 2's stack pointer is not in SRAM; the first G47x
+  /// and G48x ROM (V13.3) cannot.
+  /// @param timeout for the whole.
+  /// @return nothing; Error::denied with one bank only, no program in the
+  /// other one that can start at 0x08000000, or at read-out protection level
+  /// 2, or when the flash refuses; Error::bus; Error::timeout.
+  static auto swap_banks(milliseconds timeout) -> result<> {
+    static_assert(flash_type::swaps,
+                  "hal: banks can be swapped on G47x, G48x (512 KB), L47x to "
+                  "L4Ax (1 MB), L4+, L5, G0B1 and G0C1 with two banks");
+    auto const old = detail::get_reg<"flash", "optr">(G);
+    if ((dual_bit != 0 and (old & dual_bit) == 0 and not(g0 and Kb == 512)) or
+        not flash_detail::startable<Mem>(Kb * 512U, 0x2020'0000U)) {
+      return std::unexpected(Error::denied);
+    }
+    bool const now = flash_type::swapped();
+    auto const next =
+      now == g0 ? old | flash_type::swap : old & ~flash_type::swap;
+    if (next == old) {
+      return {};
+    }
+    if constexpr (flash_type::swap_bit) {
+      flash_detail::swap_in_force<G> = now;
+    }
+    return store(old, next, timeout, [] {});
   }
 
   /// Resets the chip, which puts what is stored into force.
@@ -476,8 +513,9 @@ private:
 /// tells whether the state is Open, and protect() doesn't change it.
 /// @tparam G the instance (`mcu::flash`).
 /// @tparam Kb the flash size.
-template <auto G, std::uint32_t Kb>
-struct option_bytes_v5 : options_base<option_bytes_v5<G, Kb>> {
+/// @tparam Mem where the flash is mapped.
+template <auto G, std::uint32_t Kb, typename Mem = mapped_flash>
+struct option_bytes_v5 : options_base<option_bytes_v5<G, Kb, Mem>> {
   /// @cond INTERNAL
   using flash_type                         = flash_words<G, Kb == 0 ? 1 : Kb>;
   static constexpr std::string_view family = mcu::config::mcu_family,
@@ -492,8 +530,13 @@ struct option_bytes_v5 : options_base<option_bytes_v5<G, Kb>> {
   /// Bytes for each bit of write_protected.
   static constexpr std::uint32_t write_unit = options_detail::unit<Kb, group>;
 
-  /// write_protected's bit for a flash address, counted from 0.
+  /// write_protected's bit for a flash address, counted from 0. On H5 it goes
+  /// with the bank, so this looks at which is first, and not at compile time;
+  /// on H7 with the address: read again after a swap.
   static constexpr auto write_bit(std::uint32_t addr) -> std::uint32_t {
+    if constexpr (h5) {
+      addr = flash_type::swapped() ? (addr + Kb * 512U) % (Kb * 1024U) : addr;
+    }
     return 1U << addr / write_unit;
   }
 
@@ -567,7 +610,7 @@ struct option_bytes_v5 : options_base<option_bytes_v5<G, Kb>> {
     auto const m = load();
     for (unsigned g = 0; g < banks * bank_groups; ++g) {
       if ((m[reg_of(g)] & bit_of(g)) == 0) {
-        s.write_protected |= write_bit(g * group);
+        s.write_protected |= unit_bit(g);
       }
     }
     return s;
@@ -605,10 +648,56 @@ struct option_bytes_v5 : options_base<option_bytes_v5<G, Kb>> {
          g < banks * bank_groups and s.write_protected != now.write_protected;
          ++g) {
       auto &w = m[reg_of(g)];
-      w       = (s.write_protected & write_bit(g * group)) != 0 ? w & ~bit_of(g)
-                                                                : w | bit_of(g);
+      w =
+        (s.write_protected & unit_bit(g)) != 0 ? w & ~bit_of(g) : w | bit_of(g);
     }
+    return store(next, m, timeout);
+  }
 
+  /// Makes the other bank the first one from the next reset on (see apply()),
+  /// and the bank after that one, and so on: a program writes its successor to
+  /// the upper half of the flash, checks it, and calls this. Does nothing when
+  /// that is stored already. The chip does the swap itself; the boot address
+  /// has to be 0x08000000, as from the factory.
+  /// @param timeout for the whole: allow 2 s.
+  /// @return nothing; Error::denied for no program in the other bank that can
+  /// start at 0x08000000, or when the flash refuses (H5: with the boot address
+  /// locked); Error::timeout.
+  static auto swap_banks(milliseconds timeout) -> result<> {
+    static_assert(flash_type::swaps,
+                  "hal: banks can be swapped on H5, and on H742, H743, H753, "
+                  "H7A3 and H7B3 with 2 MB");
+    if (not flash_detail::startable<Mem>(Kb * 512U, 0x3FFF'FFFFU)) {
+      return std::unexpected(Error::denied);
+    }
+    auto const stored = [] {
+      return detail::get_reg<"flash", reg<"optsr_cur">>(G) & ~flags;
+    };
+    // SWAP_BANK has the same place in OPTSR (to come) and OPTCR (in force).
+    auto const want = flash_type::swapped() ? 0U : flash_type::swap;
+    auto const old  = stored();
+    if ((old & flash_type::swap) == want) {
+      return {};
+    }
+    if (auto r = store(old ^ flash_type::swap, load(), timeout); not r) {
+      return r;
+    }
+    if ((stored() & flash_type::swap) != want) { // H5's lock gives no error
+      return std::unexpected(Error::denied);
+    }
+    return {};
+  }
+
+  /// Resets the chip, which puts what is stored into force, but for the
+  /// read-out protection: that takes a power cycle.
+  [[noreturn]] static void apply() {
+    system_reset();
+  }
+
+private:
+  /// Programs OPTSR and the write protection.
+  static auto store(std::uint32_t next, masks const &m, milliseconds timeout)
+    -> result<> {
     clear_error();
     if (auto r = wait(timeout); not r) {
       return r;
@@ -630,13 +719,11 @@ struct option_bytes_v5 : options_base<option_bytes_v5<G, Kb>> {
     return r;
   }
 
-  /// Resets the chip, which puts what is stored into force, but for the
-  /// read-out protection: that takes a power cycle.
-  [[noreturn]] static void apply() {
-    system_reset();
+  /// write_protected's bit for a group, as the registers count them.
+  static constexpr auto unit_bit(unsigned g) -> std::uint32_t {
+    return 1U << g * group / write_unit;
   }
 
-private:
   static constexpr auto reg_of(unsigned g) -> std::size_t {
     return std::size_t{g / bank_groups} * bank_regs + g % bank_groups / 32;
   }

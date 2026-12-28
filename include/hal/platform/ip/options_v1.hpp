@@ -243,7 +243,8 @@ namespace ip {
     static constexpr std::string_view line = mcu::config::mcu_line;
     static constexpr bool             f7   = line.starts_with("f7");
     /// F76x, F77x: 12 sectors, or 24 smaller ones with nDBANK 0.
-    using sectors = flash_sectors<G, Kb == 0 ? 1024 : Kb, Mem>;
+    using sectors    = flash_sectors<G, Kb == 0 ? 1024 : Kb, Mem>;
+    using flash_type = sectors;
     static constexpr bool          f7_big = sectors::f7_banks;
     static constexpr std::uint32_t ndbank = f7_big ? 1U << 29U : 0U;
     /// F7 has IWDG_STOP there.
@@ -357,7 +358,7 @@ namespace ip {
       auto const old  = detail::get_reg<"flash", "optcr">(G);
       auto const bank = sectors::current().bank;
       if ((old & rdp) >> 8U == level2 or bank >= sectors::size or
-          not sectors::startable(bank, bank)) {
+          not flash_detail::startable<Mem>(bank, 0x2008'0000U)) {
         return std::unexpected(Error::denied);
       }
       bool const second = not sectors::swapped();

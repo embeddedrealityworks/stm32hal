@@ -97,13 +97,25 @@ auto stores(std::uintptr_t a) {
 
 std::uint32_t sr_now = 0, fault = 0;
 
+// Which bank is first: SYSCFG MEMRMP (G4, L4), OPTR 20 (L5), or its opposite
+// (G0).
+void swap(bool on) {
+  constexpr std::string_view line = part.line;
+  if (line.starts_with("g4") or line.starts_with("l4")) {
+    mock::regs[0x4001'0000] = on ? 0x100U : 0U;
+  } else if (line.starts_with("l5") or line.starts_with("g0")) {
+    mock::regs[addr<"optr">()] = on != line.starts_with("g0") ? 1U << 20U : 0U;
+  }
+}
+
 void fresh(std::uint32_t initial_sr = 0) {
   mock::reset();
   buf.fill(std::byte{0xFF});
-  sr_now                         = initial_sr;
-  fault                          = 0;
-  mock::regs[addr<dw::cr>()]     = dw::lock;
-  mock::regs[addr<dw::sr>()]     = sr_now;
+  sr_now                     = initial_sr;
+  fault                      = 0;
+  mock::regs[addr<dw::cr>()] = dw::lock;
+  mock::regs[addr<dw::sr>()] = sr_now;
+  swap(false);
   mock::on_store[addr<dw::sr>()] = [](std::uint32_t &v) {
     v = sr_now &= ~v;
   };
@@ -145,6 +157,37 @@ auto main() -> int {
     auto const cr = dw::per | 2U << 3;
     expect(stores(addr<dw::cr>()) ==
            std::vector<std::uint32_t>{cr, cr | dw::strt, dw::lock});
+  };
+
+  "swapped banks: the page's own bank, at either address"_test = [] {
+    constexpr std::string_view line = part.line;
+    static_assert(dw::swaps ==
+                  (part.dual and (line[0] == 'g' or line.starts_with("l4") or
+                                  line.starts_with("l5"))));
+    if constexpr (dw::swaps) {
+      auto const half = kb * 1024 / 2;
+      auto const n    = part.continuous ? half / part.page : 0U;
+      fresh();
+      swap(true);
+      expect(wait_for(flash::erase(part.page), 100 * ms).has_value());
+      expect(stores(addr<dw::cr>()).at(1) ==
+             (dw::per | dw::strt | (n + 1U) << 3 | 1U << part.bker_bit));
+      fresh();
+      swap(true);
+      expect(wait_for(flash::erase(half + part.page), 100 * ms).has_value());
+      expect(stores(addr<dw::cr>()).at(1) == (dw::per | dw::strt | 1U << 3));
+    }
+  };
+
+  "the data cache (G4, L4, WB) forgets what was erased"_test = [] {
+    constexpr std::string_view line = part.line;
+    if (line == "g474" or line == "l476") { // ACR: IC, DC enable 9, 10; reset
+      fresh();
+      mock::regs[addr<"acr">()] = 0x604U;
+      expect(wait_for(flash::erase(0), 100 * ms).has_value());
+      expect(stores(addr<"acr">()) ==
+             std::vector<std::uint32_t>{0x4U, 0x1804U, 0x604U});
+    }
   };
 
   "a leftover PGSERR is cleared before the operation"_test = [] {

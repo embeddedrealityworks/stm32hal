@@ -15,16 +15,31 @@
 /// 256+, BKER set); L4/G4 restart PNB at 0. The default DBANK/DUALBANK
 /// option bytes are assumed (G4 cat. 3: dual bank, 2 KB pages); a part set
 /// single-bank needs Page = 4096 and no bank split.
+///
+/// The banks can be swapped (hal::options::swap_banks()) on G47x, G48x (512
+/// KB), L47x to L4Ax (1 MB), L4+, L5, G0B1 and G0C1. BKER goes by the bank, not
+/// by where it is mapped, so erase() looks at which is first.
 #include <hal/platform/ip/flash_v1.hpp> // mapped_flash, flash_detail
 
 #include <stm32/mcu.hpp>
 
 #include <array>
+#include <optional>
 #include <string_view>
 
 namespace erworks::hal::ip {
 /// @addtogroup flash_v2
 /// @{
+
+/// @cond INTERNAL
+namespace flash_detail {
+  /// G0, L5: whether the banks were swapped when the option bit for it was
+  /// written, as OPTR shows the new one before the reset puts it into force.
+  template <auto G>
+  inline std::optional<bool> swap_in_force{};
+} // namespace flash_detail
+
+/// @endcond
 
 /// Page flash, 64- or 128-bit programming.
 /// @tparam G the instance (`mcu::flash`).
@@ -60,6 +75,19 @@ struct flash_dwords {
     not(line.starts_with("l4") and line[2] <= '6') and Kb > 128;
   static constexpr bool g0_banks =
     dual_bank and detail::has_field<"flash", sr, "cfgbsy", G>;
+  /// SYSCFG's FB_MODE tells which bank is first (G4, L4).
+  static constexpr bool fb_mode =
+    dual_bank and (line.starts_with("g4") or line.starts_with("l4"));
+  /// OPTR does: SWAP_BANK, or nSWAP_BANK (G0).
+  static constexpr bool swap_bit = g0_banks or line.starts_with("l5");
+  /// Its banks can be swapped. shortcut: not on L47x to L4Ax with 512 KB or
+  /// less and G4 with 256 KB or less, where the manuals say that the other bank
+  /// is not at the middle of the flash then.
+  static constexpr bool swaps =
+    dual_bank and (swap_bit or l4_plus or
+                   (fb_mode and Kb == (line.starts_with("g4") ? 512 : 1024)));
+  /// BFB2, SWAP_BANK or nSWAP_BANK in OPTR.
+  static constexpr std::uint32_t swap = 1U << 20;
 
   // SR and CR bits.
   static constexpr std::uint32_t progerr = 1U << 3, wrperr = 1U << 4,
@@ -72,6 +100,26 @@ struct flash_dwords {
   /// The page holding addr.
   static auto block_at(std::uint32_t addr) -> flash_block {
     return {addr / page * page, page};
+  }
+
+  /// Bank 2 is mapped first.
+  static auto swapped() -> bool {
+    if constexpr (dual_bank and fb_mode) {
+      enable_clock<mcu::exticr>();
+      return [](auto syscfg) {
+        return detail::get<"syscfg", "memrmp", "fb_mode">(syscfg) != 0;
+      }(mcu::exticr);
+    } else if constexpr (dual_bank and swap_bit) {
+      return flash_detail::swap_in_force<G>.value_or(
+        ((detail::get_reg<"flash", "optr">(G) & swap) != 0) != g0_banks);
+    } else {
+      return false;
+    }
+  }
+
+  /// Where addr is when the banks are not swapped, as erase_cr() wants it.
+  static auto unswapped(std::uint32_t addr) -> std::uint32_t {
+    return swapped() ? (addr + size / 2) % size : addr;
   }
 
   /// CR for erasing the page at addr: PNB and the bank.
@@ -95,11 +143,15 @@ struct flash_dwords {
       if (auto r = ready(flash_detail::erase_limit); not r) {
         return r;
       }
-      detail::set_reg<"flash", cr>(G, erase_cr(addr));
-      detail::set_reg<"flash", cr>(G, erase_cr(addr) | strt);
+      auto const v = erase_cr(unswapped(addr));
+      detail::set_reg<"flash", cr>(G, v);
+      detail::set_reg<"flash", cr>(G, v | strt);
       auto const r = flash_detail::wait<G, bsy, wrperr, bad | progerr>(
         flash_detail::erase_limit);
       detail::set_reg<"flash", cr>(G, lock);
+      if constexpr (detail::has_field<"flash", "acr", "dcrst", G>) {
+        flash_detail::flush_caches<G>();
+      }
       return r;
     });
   }
@@ -131,6 +183,9 @@ struct flash_dwords {
           flash_detail::program_limit);
       }
       detail::set_reg<"flash", cr>(G, lock);
+      if constexpr (detail::has_field<"flash", "acr", "dcrst", G>) {
+        flash_detail::flush_caches<G>();
+      }
       return r;
     });
   }

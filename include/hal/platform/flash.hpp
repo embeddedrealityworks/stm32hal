@@ -76,20 +76,20 @@ template <auto G, std::uint32_t Kb, typename Mem = ip::mapped_flash>
 struct flash : decltype(detail::select_flash<G, Kb, Mem>()) {};
 
 namespace detail {
-  template <auto G, std::uint32_t Kb>
+  template <auto G, std::uint32_t Kb, typename Mem>
   auto select_options() {
     constexpr std::string_view f = mcu::config::mcu_family;
     if constexpr (f == "f0" or f == "f1" or f == "f3") {
       return ip::option_bytes_v1<G>{};
     } else if constexpr (f == "f2" or f == "f4" or f == "f7") {
-      return ip::option_bytes_v2<G, Kb>{};
+      return ip::option_bytes_v2<G, Kb, Mem>{};
     } else if constexpr (f == "g0" or f == "g4" or f == "l4" or f == "l5") {
-      return ip::option_bytes_v3<G, Kb>{};
+      return ip::option_bytes_v3<G, Kb, Mem>{};
     } else if constexpr (f == "l0" or f == "l1") {
       return ip::option_bytes_v4<G, Kb>{};
     } else if constexpr (f == "h5" or
                          (f == "h7" and not has_reg<"flash", "icr", G>)) {
-      return ip::option_bytes_v5<G, Kb>{};
+      return ip::option_bytes_v5<G, Kb, Mem>{};
     } else {
       static_assert(group<G>, "hal: flash not on this part");
       static_assert(!group<G>, "hal: option bytes of this family not "
@@ -115,9 +115,10 @@ namespace detail {
 /// erases the whole flash.
 /// @tparam G the instance (`mcu::flash`).
 /// @tparam Kb the flash size in KB; not needed on F, but for F76x and F77x in
-/// two banks, and for swap_banks() (F4 and F7 with two banks of 1 MB).
-template <auto G, std::uint32_t Kb = 0>
-struct options : decltype(detail::select_options<G, Kb>()) {};
+/// two banks, and for swap_banks(), which most parts with two banks have.
+/// @tparam Mem where the flash is mapped; host tests pass a buffer.
+template <auto G, std::uint32_t Kb = 0, typename Mem = ip::mapped_flash>
+struct options : decltype(detail::select_options<G, Kb, Mem>()) {};
 
 /// @}
 } // namespace erworks::hal

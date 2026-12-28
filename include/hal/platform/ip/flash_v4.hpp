@@ -16,11 +16,17 @@
 /// Polled, time limits on hal::clock (RM0433 4.3, RM0468 5.3, RM0455 4.3,
 /// RM0481 7.3). The bit positions come from the parts' register data.
 ///
-/// shortcut: the banks are not swapped (SWAP_BANK clear, the default);
-/// bank 2 is the upper half. H7's PSIZE is x32 (any supply voltage).
+/// The banks can be swapped (hal::options::swap_banks()) on H5, and on H742,
+/// H743, H753, H7A3 and H7B3 with 2 MB. H7's register sets change places with
+/// the banks (RM0433 table 20), so the second one is always for the upper half;
+/// H5's BKSEL goes by the bank (RM0481 7.3.11), so erase() looks at which is
+/// first.
+///
+/// shortcut: bank 2 is the upper half. H7's PSIZE is x32 (any supply voltage).
 #include <hal/platform/ip/flash_v1.hpp> // mapped_flash, flash_detail
 
 #include <array>
+#include <string_view>
 
 namespace erworks::hal::ip {
 /// @addtogroup flash_v4
@@ -88,6 +94,25 @@ struct flash_words {
   /// H5 always; H750 and H7B0 (128 KB) have bank 1 only.
   static constexpr bool          two_banks = bksel or (per_bank and Kb > 128);
 
+  /// Its banks can be swapped: not on H745, H747, H755 and H757, where bank 2
+  /// has the other core's program.
+  static constexpr bool swaps = [] {
+    constexpr std::string_view l = mcu::config::mcu_line;
+    return bksel or (per_bank and Kb == 2048 and
+                     (l == "h742" or l == "h743" or l == "h753" or
+                      l == "h7a3" or l == "h7b3"));
+  }();
+  static constexpr std::uint32_t swap = 1U << 31; ///< SWAP_BANK in OPTCR.
+
+  /// Bank 2 is mapped first.
+  static auto swapped() -> bool {
+    if constexpr (swaps) {
+      return (detail::get_reg<"flash", "optcr">(G) & swap) != 0;
+    } else {
+      return false;
+    }
+  }
+
   // CR, SR (and CCR, same positions) bits.
   static constexpr std::uint32_t lock = 1U << 0, pg = 1U << 1, ser = 1U << 2,
                                  start     = snb8 ? 1U << 7 : 1U << 5,
@@ -115,8 +140,8 @@ struct flash_words {
       }
       bool const upper = two_banks and addr >= size / 2;
       auto const n     = (upper ? addr - size / 2 : addr) / sector;
-      auto const cr =
-        ser | psize32 | n << snb_shift | (upper and bksel ? bank2 : 0U);
+      auto const cr    = ser | psize32 | n << snb_shift |
+                         (bksel and upper != swapped() ? bank2 : 0U);
       return upper and per_bank ? erase_in<1>(cr, flash_detail::erase_limit)
                                 : erase_in<0>(cr, flash_detail::erase_limit);
     });

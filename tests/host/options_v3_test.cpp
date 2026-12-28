@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace erworks::hal::detail {
@@ -63,8 +64,6 @@ void optr_tests() {
     using options = hal::options<G, kb>;
     static_assert(hal::option_bytes<options>);
     static_assert(options::write_unit == kb * 32);
-    static_assert(options::write_bit(options::write_unit) == 2 and
-                  options::write_bit(kb * 1024 - 1) == 1U << 31);
     static constexpr bool     dual = options::dual;
     static constexpr unsigned n    = options::unit_pages;
     static_assert(n * options::flash_type::page == kb * 32);
@@ -81,6 +80,7 @@ void optr_tests() {
     };
     static auto const chip = [](std::uint32_t v = free) {
       mock::reset();
+      hal::ip::flash_detail::swap_in_force<G>.reset();
       now<G, "optr">()   = v;
       now<G, "wrp1ar">() = now<G, "wrp1br">() = none;
       if constexpr (dual) {
@@ -95,6 +95,8 @@ void optr_tests() {
 
     "optr: read"_test = [] {
       chip();
+      expect(options::write_bit(options::write_unit) == 2U);
+      expect(options::write_bit(kb * 1024 - 1) == 1U << 31);
       expect(options::read() == hal::option_settings{});
       std::uint32_t const stop = family == "g0" ? 13 : 12;
       chip((free & ~(1U << 16U | 1U << stop | 1U << (stop + 1) | 0xFFU)) |
@@ -227,6 +229,191 @@ void optr_tests() {
       expect((now<G, "optr">() >> bit & 1U) == (family == "g0" ? 1U : 0U));
       expect((now<G, "optr">() | 1U << bit) == (free | 1U << bit));
     };
+  }
+}
+
+// A flash whose second bank has a program, but for what a test changes.
+alignas(4) std::array<std::uint32_t, 512 * 1024> chip2{};
+
+struct ram2 {
+  static auto base() -> std::uintptr_t {
+    return reinterpret_cast<std::uintptr_t>(chip2.data());
+  }
+};
+
+template <typename Options>
+void images(auto const &chip) {
+  static constexpr std::size_t half = Options::flash_type::size / 8;
+  chip();
+  chip2.fill(~0U);
+  chip2[half]     = 0x2000'8000;
+  chip2[half + 1] = 0x0800'01C1;
+}
+
+// One program after the other that must not be started.
+template <typename Options>
+void bad_images(auto const &chip, auto const &untouched) {
+  static constexpr std::size_t half = Options::flash_type::size / 8;
+  for (auto const &[stack, reset] : {
+         std::pair{         ~0U,                                                            ~0U},
+         std::pair{          0U,                                                   0x0800'01C1U},
+         std::pair{0x2000'8000U,                                                   0x0800'01C0U}, // not Thumb
+         std::pair{0x2000'8000U, // linked for the second bank
+ 0x0800'01C1U + Options::flash_type::size / 2                  }
+  }) {
+    images<Options>(chip);
+    chip2[half]     = stack;
+    chip2[half + 1] = reset;
+    expect(Options::swap_banks(0 * ms).error() == hal::Error::denied);
+    expect(untouched());
+  }
+}
+
+template <auto G>
+void optr_swap_tests() {
+  if constexpr (optr) {
+    static constexpr std::uint32_t kb = line == "l4r5"           ? 2048
+                                        : line.starts_with("l4") ? 1024
+                                        : d::has_reg<"flash", "wrp2ar", G> ? 512
+                                                                           : 64;
+    using options                     = hal::options<G, kb, ram2>;
+    static constexpr bool g0          = family == "g0";
+    static constexpr bool fb          = family == "g4" or family == "l4";
+    static_assert(options::flash_type::swaps ==
+                  (line == "g0b1" or line == "g474" or line == "l476" or
+                   line == "l496" or line == "l4r5" or line == "l552"));
+    if constexpr (options::flash_type::swaps) {
+      static constexpr std::uint32_t bit   = 1U << 20U;
+      static constexpr std::uint32_t bank1 = 0xFFEF'F8AAU | (g0 ? bit : 0U);
+      static constexpr std::uint32_t bank2 = bank1 ^ bit;
+      static auto const              start = [](std::uint32_t v, bool swapped) {
+        mock::reset();
+        hal::ip::flash_detail::swap_in_force<G>.reset(); // RAM after a reset
+        now<G, "optr">()                       = v;
+        now<G, options::cr>()                  = 3U << 30U;
+        mock::on_store[addr<G, options::sr>()] = [](std::uint32_t &x) {
+          x = 0;
+        };
+        if (fb) {
+          mock::regs[0x4001'0000] = swapped ? 0x100U : 0U; // SYSCFG MEMRMP
+        }
+      };
+
+      "optr: swap the banks, and back"_test = [] {
+        images<options>([] {
+          start(bank1, false);
+        });
+        expect(not options::flash_type::swapped());
+        expect(options::swap_banks(0 * ms).has_value());
+        expect(stores<G, "optr">() == values{bank2});
+        expect(stores<G, options::cr>() == values{1U << 17U, 3U << 30U});
+        // Not before the reset, and asked again it stays so.
+        expect(not options::flash_type::swapped());
+        expect(options::write_bit(0) == 1U);
+        expect(options::swap_banks(0 * ms).has_value());
+        expect(stores<G, "optr">() == values{bank2});
+
+        images<options>([] {
+          start(bank2, true);
+        });
+        expect(options::flash_type::swapped());
+        constexpr unsigned units = kb * 1024 / options::write_unit;
+        expect(options::write_bit(0) == 1U << units / 2);
+        expect(options::write_bit(kb * 512) == 1U);
+        expect(options::swap_banks(0 * ms).has_value());
+        expect(stores<G, "optr">() == values{bank1});
+      };
+
+      "optr: no swap"_test = [] {
+        auto const untouched = [] {
+          return stores<G, "optr">().empty();
+        };
+        bad_images<options>(
+          [] {
+            start(bank1, false);
+          },
+          untouched);
+        images<options>([] {
+          start((bank1 & ~0xFFU) | 0xCCU, false);
+        });
+        expect(options::swap_banks(0 * ms).error() == hal::Error::denied);
+        expect(untouched());
+        if (options::dual_bit != 0 and not g0) { // one bank
+          images<options>([] {
+            start(bank1 & ~options::dual_bit, false);
+          });
+          expect(options::swap_banks(0 * ms).error() == hal::Error::denied);
+          expect(untouched());
+        }
+      };
+    }
+  }
+}
+
+template <auto G>
+void pair_swap_tests() {
+  if constexpr (not optr and not pecr) {
+    static constexpr std::uint32_t kb = line == "h503"   ? 128
+                                        : line == "h723" ? 1024
+                                                         : 2048;
+    using options                     = hal::options<G, kb, ram2>;
+    static_assert(options::flash_type::swaps ==
+                  (h5 or line == "h743" or line == "h7a3"));
+    if constexpr (options::flash_type::swaps) {
+      static constexpr auto          cur   = options::template reg<"optsr_cur">;
+      static constexpr std::uint32_t free  = h5 ? 0x0030'EDD8U : 0x0006'AAD0U;
+      static constexpr std::uint32_t bit   = 1U << 31U;
+      static auto const              start = [](bool swapped) {
+        mock::reset();
+        now<G, cur>()                      = free | (swapped ? bit : 0U);
+        now<G, "optcr">()                  = (swapped ? bit : 0U) | 1U;
+        mock::on_store[addr<G, "optcr">()] = [](std::uint32_t &x) {
+          if ((x & 2U) != 0) {
+            now<G, cur>()  = now<G, "optsr_prg">();
+            x             &= ~2U;
+          }
+        };
+      };
+
+      "pair: swap the banks, and back"_test = [] {
+        images<options>([] {
+          start(false);
+        });
+        expect(options::swap_banks(0 * ms).has_value());
+        expect(now<G, cur>() == (free | bit));
+        expect(not options::flash_type::swapped()); // before the reset
+        auto const n = mock::log.size();
+        expect(options::swap_banks(0 * ms).has_value()); // stored already
+        for (auto i = n; i < mock::log.size(); ++i) {
+          expect(not mock::log[i].store);
+        }
+
+        images<options>([] {
+          start(true);
+        });
+        constexpr unsigned units = kb * 1024 / options::write_unit;
+        expect(options::write_bit(0) == (h5 ? 1U << units / 2 : 1U));
+        expect(options::swap_banks(0 * ms).has_value());
+        expect(now<G, cur>() == free);
+      };
+
+      "pair: no swap"_test = [] {
+        bad_images<options>(
+          [] {
+            start(false);
+          },
+          [] {
+            return stores<G, "optsr_prg">().empty();
+          });
+        images<options>([] {
+          start(false);
+        });
+        mock::on_store[addr<G, "optcr">()] = [](std::uint32_t &x) {
+          x &= ~2U; // H5 with the boot address locked: nothing, and no error
+        };
+        expect(options::swap_banks(0 * ms).error() == hal::Error::denied);
+      };
+    }
   }
 }
 
@@ -393,9 +580,10 @@ void pair_tests() {
              optcr == values{1U << 31U | 2U, 1U << 31U | 1U});
       // The first and the last sector (group) of the flash.
       if (options::write_unit == options::group) {
-        expect((now<G, w1>() & 1U) == 0);
+        // The banks are swapped here: H5's registers stay with them.
         auto const top = 1U << ((options::bank_groups - 1) % 32);
-        expect((now<G, wn>() & top) == 0);
+        expect((now<G, w1>() & (h5 ? top : 1U)) == 0);
+        expect((now<G, wn>() & (h5 ? 1U : top)) == 0);
       }
     };
 
@@ -460,7 +648,9 @@ void map_tests() {
 
 auto main() -> int {
   optr_tests<fl>();
+  optr_swap_tests<fl>();
   pecr_tests<fl>();
   pair_tests<fl>();
+  pair_swap_tests<fl>();
   map_tests<fl>();
 }

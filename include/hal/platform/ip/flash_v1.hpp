@@ -86,6 +86,30 @@ namespace flash_detail {
     return {};
   }
 
+  /// The ART caches (F2, F4, F7, G4, L4, WB) may hold what was there before
+  /// (RM0383 3.4.2, RM0351 3.3.7): off, reset, back as they were.
+  template <auto G>
+  void flush_caches() {
+    constexpr std::uint32_t en  = 3U << 9;  // ICEN, DCEN
+    constexpr std::uint32_t rst = 3U << 11; // ICRST, DCRST
+    auto const              acr = detail::get_reg<"flash", "acr">(G);
+    detail::set_reg<"flash", "acr">(G, acr & ~en);
+    detail::set_reg<"flash", "acr">(G, (acr & ~en) | rst);
+    detail::set_reg<"flash", "acr">(G, acr & ~rst);
+  }
+
+  /// Whether the program in the second bank can start at 0x08000000: its stack
+  /// is in RAM below ram_end, which the boot ROMs look at, and its reset
+  /// handler in the first bank.
+  template <typename Mem>
+  auto startable(std::uint32_t bank, std::uint32_t ram_end) -> bool {
+    std::array<std::uint32_t, 2> v{};
+    std::memcpy(v.data(), reinterpret_cast<void const *>(Mem::base() + bank),
+                sizeof(v));
+    return v[0] > 0x2000'0000U and v[0] <= ram_end and (v[1] & 1U) != 0 and
+           v[1] > 0x0800'0000U and v[1] < 0x0800'0000U + bank;
+  }
+
   template <typename Mem>
   auto read(std::uint32_t size, std::uint32_t addr, std::span<std::byte> out)
     -> result<> {
@@ -228,14 +252,12 @@ struct flash_sectors {
   static constexpr std::uint32_t size         = Kb * 1024U; ///< Bytes.
   static constexpr std::uint32_t program_size = 4;          ///< Words.
 
-  // SR, CR and ACR bits.
+  // SR and CR bits.
   static constexpr std::uint32_t operr = 1U << 1, wrperr = 1U << 4,
                                  pgaerr = 1U << 5, pgperr = 1U << 6,
                                  pgserr = 1U << 7, bsy = 1U << 16;
   static constexpr std::uint32_t pg = 1U << 0, ser = 1U << 1, psize32 = 2U << 8,
                                  strt = 1U << 16, lock = 1U << 31;
-  static constexpr std::uint32_t icen = 1U << 9, dcen = 1U << 10,
-                                 icrst = 1U << 11, dcrst = 1U << 12;
   // OPTCR bits.
   static constexpr std::uint32_t bfb2 = 1U << 4, ndboot = 1U << 28,
                                  ndbank = 1U << 29, db1m = 1U << 30;
@@ -324,7 +346,7 @@ struct flash_sectors {
       auto const r =
         flash_detail::wait<G, bsy, wrperr, bad>(flash_detail::erase_limit);
       detail::set_reg<"flash", "cr">(G, lock);
-      flush_caches();
+      flash_detail::flush_caches<G>();
       return r;
     });
   }
@@ -350,7 +372,7 @@ struct flash_sectors {
           flash_detail::wait<G, bsy, wrperr, bad>(flash_detail::program_limit);
       }
       detail::set_reg<"flash", "cr">(G, lock);
-      flush_caches();
+      flash_detail::flush_caches<G>();
       return r;
     });
   }
@@ -363,31 +385,11 @@ struct flash_sectors {
     });
   }
 
-  /// Whether a program is at from that can start at 0x08000000: its stack is in
-  /// SRAM, which the boot ROM looks at, and its reset handler in the first
-  /// bank.
-  static auto startable(std::uint32_t from, std::uint32_t bank) -> bool {
-    std::array<std::uint32_t, 2> v{};
-    std::memcpy(v.data(), reinterpret_cast<void const *>(Mem::base() + from),
-                sizeof(v));
-    return v[0] > 0x2000'0000U and v[0] <= 0x2008'0000U and (v[1] & 1U) != 0 and
-           v[1] > 0x0800'0000U and v[1] < 0x0800'0000U + bank;
-  }
-
   /// Booting from bank 2 is on (F4 BFB2, F7 nDBOOT 0), which may map bank 2
   /// first.
   static auto may_swap() -> bool {
     auto const v = detail::get_reg<"flash", "optcr">(G);
     return f7_banks ? (v & ndboot) == 0 : (v & bfb2) != 0;
-  }
-
-  /// The ART caches may hold what was there before (RM0383 3.4.2): off,
-  /// reset, back as they were.
-  static void flush_caches() {
-    auto const acr = detail::get_reg<"flash", "acr">(G);
-    detail::set_reg<"flash", "acr">(G, acr & ~(icen | dcen));
-    detail::set_reg<"flash", "acr">(G, (acr & ~(icen | dcen)) | icrst | dcrst);
-    detail::set_reg<"flash", "acr">(G, acr & ~(icrst | dcrst));
   }
 };
 
