@@ -395,6 +395,26 @@ card::read(0, buffer) | hal::timeout_after(500 * ms);
 With the Cortex-M7's data cache on (F7, H7), clean the span before `write` and invalidate it
 around `read`. On H7 SDMMC1 reaches only the AXI SRAM. Host test: `sd`.
 
+## QSPI flash
+
+`hal::qspi<G, C, Dma>` (`<hal/platform/qspi.hpp>`) is a `hal::qspi_bus` on QUADSPI or
+OCTOSPI: `transfer()` is polled and `map()` makes the flash readable as memory. With a `Dma`
+it also has `read(cmd, rx)` and `write(cmd, tx)`, senders that leave the CPU free; it is then
+a cib component with an `irq` for `hal::interrupts`.
+
+| Part | `Dma` |
+|---|---|
+| F4, F7 | `hal::dma<mcu::dma2, 7, 3>` |
+| G4 | `hal::dma<mcu::dma1, 1, 40>`, any channel |
+| L4 | `hal::dma<mcu::dma1, 5, 5>` or `hal::dma<mcu::dma2, 7, 3>` |
+| L4+, L5 | `hal::dma<mcu::dma1, 1, 40>`, `41` on L5, any channel |
+| H5 | `hal::dma<mcu::gpdma1, 0, 57>`, any channel |
+| H7 | `hal::dma<mcu::mdma, 0, 22>`, any channel; OCTOSPI2: `32` |
+
+On F412, F413, F446, F469 and F479 no other DMA2 stream may serve an APB2 peripheral at the
+same time (ES0305). With the Cortex-M7's data cache on, clean the span before `write` and
+invalidate it around `read`. Host tests: `qspi`, `qspi_dma`.
+
 ## LIN
 
 `hal::lin<G, C>` (`<hal/platform/lin.hpp>`) is a LIN 2.x commander on a USART with LIN mode,

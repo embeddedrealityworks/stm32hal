@@ -56,8 +56,13 @@ namespace octospi_detail {
 /// `mcu::hspi1`).
 /// @tparam C clock limit and flash size.
 /// @tparam Mem register access (mapped_words on the chip).
-template <auto G, qspi_config C = qspi_config{}, typename Mem = mapped_words>
-struct octospi_v1 {
+/// @tparam Dma no_dma, or a hal::dma for read() and write().
+template <auto        G,
+          qspi_config C = qspi_config{},
+          typename Mem  = mapped_words,
+          typename Dma  = no_dma>
+struct octospi_v1 :
+  qspi_detail::streams_for<octospi_v1<G, C, Mem, Dma>, G, Mem, Dma> {
   /// Register offsets.
   static constexpr std::uintptr_t cr = 0x000, dcr1 = 0x008, dcr2 = 0x00C,
                                   sr = 0x020, fcr = 0x024, dlr = 0x040,

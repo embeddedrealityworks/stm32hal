@@ -1,6 +1,7 @@
 // M25 probe, quad/octal SPI (built when PROBE_QSPI is set).
 #include "probe.hpp"
 
+#include <hal/platform/dma.hpp>
 #include <hal/platform/qspi.hpp>
 
 #include <array>
@@ -22,4 +23,15 @@ void probe_qspi() {
                  .data_lines    = L::quad})
            .has_value();
   sink = q::base() != nullptr;
+#ifdef PROBE_QSPI_DMA
+  using fast = hal::qspi<mcu::PROBE_QSPI, {}, PROBE_QSPI_DMA>;
+  static_assert(hal::qspi_stream_bus<fast> and sizeof(fast::irq) > 0);
+  start(fast::write({.instruction = 0x06}));
+  start(fast::read({.instruction   = 0x6B,
+                    .address_lines = L::single,
+                    .dummy_cycles  = 8,
+                    .data_lines    = L::quad},
+                   id));
+  fast::on_irq();
+#endif
 }

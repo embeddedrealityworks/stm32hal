@@ -73,7 +73,6 @@ if not meson.is_subproject()
     # The SVD lacks their clock enable bit.
     [['l162'], ['aes']],
     [['f767', 'f768', 'f769', 'f777', 'f778', 'f779'], ['mdios', 'dfsdm']],
-    [['l4p5', 'l4q5', 'l4r5', 'l4r7', 'l4r9', 'l4s5', 'l4s7', 'l4s9'], ['octospi1']],
     # The SVD has only their interrupt registers.
     [['h7r3', 'h7r7', 'h7s3', 'h7s7', 'wba50', 'wba52', 'wba54', 'wba55'], ['lptim1']],
     # No driver: SHA-1 only, HS PHY, another RNG or HSEM, FDCAN message RAM not
@@ -204,6 +203,7 @@ host_tests = {
   'usb_drd': ['usb', ['c0', 'g0', 'h5', 'u0', 'u3']],
   'sd': ['sdio|sdmmc1|sdmmc', []],
   'qspi': ['quadspi|octospi1|octospi|xspi1|hspi1', []],
+  'qspi_dma': ['quadspi|octospi1|octospi', ['f4', 'f7', 'g4', 'h5', 'h7', 'l4', 'l5']],
   'fmc': ['fmc|fsmc', ['!n6']],
   'eth': ['ethernet_mac|eth', ['!n6']],
   'flash_pecr': ['flash', ['l0', 'l1']],

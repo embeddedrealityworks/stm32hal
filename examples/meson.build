@@ -88,6 +88,17 @@ if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 
   probe_args += '-DPROBE_ADC_MORE'
 endif
 
+# QSPI with a DMA: its request by family.
+if part['mcu_family'] in ['f4', 'f7'] and 'dma2' in instances
+  probe_args += '-DPROBE_QSPI_DMA=hal::dma<mcu::dma2,7,3>'
+elif part['mcu_family'] in ['g4', 'l5'] or (part['mcu_family'] == 'l4' and 'dma1' in instances)
+  probe_args += '-DPROBE_QSPI_DMA=hal::dma<mcu::dma1,5,@0@>'.format({'g4': 40, 'l5': 41}.get(part['mcu_family'], 'quadspi' in instances ? 5 : 40))
+elif part['mcu_family'] == 'h5' and 'gpdma1' in instances
+  probe_args += '-DPROBE_QSPI_DMA=hal::dma<mcu::gpdma1,0,57>'
+elif part['mcu_family'] == 'h7' and 'mdma' in instances
+  probe_args += '-DPROBE_QSPI_DMA=hal::dma<mcu::mdma,0,22>'
+endif
+
 # The SD card with a DMA: its channel, or the SDMMC's own.
 sd_v2 = part['mcu_family'] in ['h5', 'h7', 'l5'] or part['mcu_line'].startswith('l4p') or part['mcu_line'].startswith('l4q') or part['mcu_line'].startswith('l4r') or part['mcu_line'].startswith('l4s')
 if sd_v2

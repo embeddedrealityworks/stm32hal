@@ -89,6 +89,7 @@ extern "C" __attribute__((weak)) void SPI5_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void SAI1_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void UART9_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void UART10_IRQHandler() { _default(); }
+extern "C" __attribute__((weak)) void QUADSPI_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void I2CFMP1event_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void I2CFMP1error_IRQHandler() { _default(); }
 extern "C" __attribute__((weak)) void lptim1_OR_it_eit_23_IRQHandler() { _default(); }
@@ -191,7 +192,7 @@ extern "C" const volatile std::uintptr_t device_vector_table[]
     reinterpret_cast<std::uintptr_t>(&UART10_IRQHandler), // 89: UART10
     0, // 90: Reserved
     0, // 91: Reserved
-    0, // 92: Reserved
+    reinterpret_cast<std::uintptr_t>(&QUADSPI_IRQHandler), // 92: QUADSPI
     0, // 93: Reserved
     0, // 94: Reserved
     reinterpret_cast<std::uintptr_t>(&I2CFMP1event_IRQHandler), // 95: I2CFMP1event

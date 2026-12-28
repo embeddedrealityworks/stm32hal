@@ -31,14 +31,14 @@ constexpr hal::qspi_config cfg{.max_speed = 20'000'000 * mp_units::si::hertz,
 template <typename>
 struct modelled;
 
-template <auto G, hal::qspi_config C, typename M>
-struct modelled<ip::quadspi_v1<G, C, M>> {
+template <auto G, hal::qspi_config C, typename M, typename D>
+struct modelled<ip::quadspi_v1<G, C, M, D>> {
   using type                 = ip::quadspi_v1<G, C, model>;
   static constexpr bool octo = false;
 };
 
-template <auto G, hal::qspi_config C, typename M>
-struct modelled<ip::octospi_v1<G, C, M>> {
+template <auto G, hal::qspi_config C, typename M, typename D>
+struct modelled<ip::octospi_v1<G, C, M, D>> {
   using type                 = ip::octospi_v1<G, C, model>;
   static constexpr bool octo = true;
 };

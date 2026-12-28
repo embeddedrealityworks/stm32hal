@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 
 namespace erworks::hal::ip {
 /// @addtogroup mdma_v1
@@ -68,19 +69,28 @@ struct mdma_v1 {
     detail::set_reg<"mdma", cr>(G, en);
   }
 
+  /// How the block ended, and the channel is off; nullopt while it runs.
+  /// @return nothing, or Error::bus (TEIF).
+  static auto finished() -> std::optional<result<>> {
+    auto const s = detail::get_reg<"mdma", isr>(G);
+    if ((s & teif) != 0) {
+      return stop(Error::bus);
+    }
+    if ((s & ctcif) != 0) {
+      stop();
+      return result<>{};
+    }
+    return std::nullopt;
+  }
+
   /// Until the block has moved; then the channel is off.
   /// @return nothing, Error::bus (TEIF), Error::timeout (the channel is
   /// stopped).
   static auto wait(milliseconds timeout) -> result<> {
     auto const expired = clock{}.deadline(timeout);
     while (true) {
-      auto const s = detail::get_reg<"mdma", isr>(G);
-      if ((s & teif) != 0) {
-        return stop(Error::bus);
-      }
-      if ((s & ctcif) != 0) {
-        stop();
-        return {};
+      if (auto const r = finished()) {
+        return *r;
       }
       if (expired()) {
         return stop(Error::timeout);

@@ -34,7 +34,7 @@
 #include <hal/block.hpp>
 #include <hal/platform/detail/finish_on.hpp>
 #include <hal/platform/detail/regs.hpp>
-#include <hal/platform/interrupt.hpp>
+#include <hal/platform/detail/with_irq.hpp>
 #include <hal/platform/ip/dma_v1.hpp> // no_dma
 #include <hal/platform/ip/mapped_words.hpp>
 #include <hal/platform/rcc.hpp>
@@ -45,8 +45,6 @@
 #include <async/concepts.hpp>
 #include <async/just_result_of.hpp>
 #include <async/sequence.hpp>
-#include <cib/cib.hpp>
-#include <flow/flow.hpp>
 #include <stdx/ct_string.hpp>
 
 #include <algorithm>
@@ -128,40 +126,6 @@ namespace sd_detail {
     return v2 ? 1U << 17 | 1U << 14 | v2_div(k, hz)
               : 1U << 8 | 1U << 11 | v1_div(k, hz);
   }
-
-  // The ISR step, out of the class: instantiated once the card type is
-  // complete.
-  template <typename Sd>
-  void on_irq_of() {
-    Sd::on_irq();
-  }
-
-  struct no_irq {};
-
-  // The interrupt, its flow and cib config, with a Dma.
-  template <typename Sd, auto G>
-  struct with_irq {
-    static constexpr auto name = decltype(G)::name;
-
-    struct irq_flow :
-      flow::service<stdx::ct_string{"hal_"} + name, flow::log_policies::none> {
-    };
-
-    static constexpr std::size_t irq_priority = 8; // Mid-range of 0 to 15.
-    using irq = interrupt::irq<name,
-                               device_irq<name>,
-                               irq_priority,
-                               interrupt::no_field_t,
-                               interrupt::policies<>,
-                               irq_flow>;
-    static constexpr auto irq_step =
-      flow::action<stdx::ct_string{"hal_"} + name + stdx::ct_string{"_step"}>(
-        [] {
-          on_irq_of<Sd>();
-        });
-    constexpr static auto config =
-      cib::config(cib::exports<irq_flow>, cib::extend<irq_flow>(*irq_step));
-  };
 } // namespace sd_detail
 
 /// @endcond
@@ -177,8 +141,8 @@ template <auto G,
           typename Dma           = no_dma>
 struct sdio_v1 :
   std::conditional_t<std::is_same_v<Dma, no_dma>,
-                     sd_detail::no_irq,
-                     sd_detail::with_irq<sdio_v1<G, Mem, KernelHz, Dma>, G>> {
+                     detail::no_irq,
+                     detail::with_irq<sdio_v1<G, Mem, KernelHz, Dma>, G>> {
   static constexpr std::uintptr_t base = sd_detail::base<G>(); ///< POWER.
   static constexpr bool v2 = not sd_detail::v1<G>; ///< SDMMC v2 encoding.
   static constexpr bool with_dma =

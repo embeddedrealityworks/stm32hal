@@ -93,6 +93,15 @@ namespace detail {
   /// number (G4's LPUART1 is "lpuart"). "i2c1_ev" matches F3's "i2c1_ev_exti23"
   /// but never a combined "i2c1".
   constexpr auto find_irq(std::string_view n) -> irq_entry const * {
+    // Where an SVD spells it another way: F412, and H7A3/B0/B3's OCTOSPI1.
+    if (n == "quadspi" or n == "octospi1") {
+      std::string_view const other = n == "quadspi" ? "quad_sp" : "quadspi";
+      if (std::ranges::any_of(device_irqs, [&](auto const &e) {
+            return e.name == other;
+          })) {
+        n = other;
+      }
+    }
     std::string_view suffix{};
     if (n.ends_with("_ev") or n.ends_with("_er")) {
       suffix = n.substr(n.size() - 3);
