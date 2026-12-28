@@ -307,13 +307,15 @@ Most parts with two banks can update themselves by swapping them:
 |---|---|
 | F42x, F43x, F469, F479, F76x, F77x | 2 MB |
 | G0B1, G0C1, L5 | 256, 512 KB |
-| G47x, G48x | 512 KB |
+| G47x, G48x | all |
 | L47x to L4Ax | 1 MB |
 | L4P to L4S, H5 | all |
-| H742, H743, H753, H7A3, H7B3 | 2 MB |
+| H742, H743, H753, H7A3, H7B3 | 1, 2 MB |
 
 Both images are linked at 0x08000000; the running one is always at address 0, the other
-one at half the flash:
+one at half the flash. Addresses here have no gap, though the chip has one before bank 2
+on H7 with 1 MB (0x08100000) and on G47x and G48x with 256 KB or less (0x08040000); there
+a program can only be as large as bank 1:
 
 ```cpp
 using flash   = hal::flash<mcu::flash, 2048>;

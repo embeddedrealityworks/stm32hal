@@ -190,6 +190,41 @@ auto main() -> int {
     }
   };
 
+  "G474 with 256 KB: bank 2 at 0x40000, addresses without the gap"_test = [] {
+    if constexpr (std::string_view{part.line} == "g474") {
+      alignas(8) static std::array<std::byte, 512 * 1024> chip{};
+
+      struct mem {
+        static auto base() -> std::uintptr_t {
+          return reinterpret_cast<std::uintptr_t>(chip.data());
+        }
+      };
+      using small = hal::flash<fl, 256, mem>;
+      expect(small::dual_bank and small::gap == 0x20000U);
+      expect(hal::flash<fl, 128, mem>::gap == 0x30000U);
+      expect(dw::gap == 0);
+      fresh();
+      chip.fill(std::byte{0xFF});
+      std::array<std::byte, 16> in{}, out{};
+      in.fill(std::byte{0x11});
+      in[8] = std::byte{0x22};
+      expect(wait_for(small::program(0x1FFF8, in), 100 * ms).has_value());
+      expect(chip[0x1FFF8] == std::byte{0x11} and
+             chip[0x40000] == std::byte{0x22} and
+             chip[0x40007] == std::byte{0x11} and
+             chip[0x20000] == std::byte{0xFF});
+      expect(wait_for(small::read(0x1FFF8, out), 0 * ms).has_value() and
+             out == in);
+      out = {};
+      expect(wait_for(small::read(0x20000, std::span{out}.first(8)), 0 * ms)
+               .has_value() and
+             out[0] == std::byte{0x22});
+      fresh();
+      expect(wait_for(small::erase(0x20800), 100 * ms).has_value());
+      expect(stores(addr<dw::cr>()).at(0) == (dw::per | 1U << 3 | 1U << 11));
+    }
+  };
+
   "a leftover PGSERR is cleared before the operation"_test = [] {
     fresh(1U << 7);
     expect(wait_for(flash::erase(0), 100 * ms).has_value());

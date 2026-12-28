@@ -98,25 +98,42 @@ namespace flash_detail {
     detail::set_reg<"flash", "acr">(G, acr & ~rst);
   }
 
+  /// Where a flash address is mapped, from Mem::base(): bank 2 may not follow
+  /// right behind a bank 1 that is smaller than the line's largest.
+  /// @tparam Size the flash size.
+  /// @tparam Gap the bytes between the banks.
+  template <std::uint32_t Size, std::uint32_t Gap>
+  constexpr auto mapped(std::uint32_t addr) -> std::uint32_t {
+    return addr >= Size / 2 ? addr + Gap : addr;
+  }
+
   /// Whether the program in the second bank can start at 0x08000000: its stack
   /// is in RAM below ram_end, which the boot ROMs look at, and its reset
   /// handler in the first bank.
-  template <typename Mem>
+  template <typename Mem, std::uint32_t Gap = 0>
   auto startable(std::uint32_t bank, std::uint32_t ram_end) -> bool {
     std::array<std::uint32_t, 2> v{};
-    std::memcpy(v.data(), reinterpret_cast<void const *>(Mem::base() + bank),
+    std::memcpy(v.data(),
+                reinterpret_cast<void const *>(Mem::base() + bank + Gap),
                 sizeof(v));
     return v[0] > 0x2000'0000U and v[0] <= ram_end and (v[1] & 1U) != 0 and
            v[1] > 0x0800'0000U and v[1] < 0x0800'0000U + bank;
   }
 
-  template <typename Mem>
+  template <typename Mem, std::uint32_t Gap = 0>
   auto read(std::uint32_t size, std::uint32_t addr, std::span<std::byte> out)
     -> result<> {
     if (addr > size or out.size() > size - addr) {
       return std::unexpected(Error::denied);
     }
-    std::memcpy(out.data(), reinterpret_cast<void const *>(Mem::base() + addr),
+    if (auto const half = size / 2;
+        Gap != 0 and addr < half and out.size() > half - addr) {
+      (void) read<Mem>(size, addr, out.first(half - addr));
+      out  = out.subspan(half - addr);
+      addr = half;
+    }
+    auto const at = Gap != 0 and addr >= size / 2 ? addr + Gap : addr;
+    std::memcpy(out.data(), reinterpret_cast<void const *>(Mem::base() + at),
                 out.size());
     return {};
   }

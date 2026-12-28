@@ -246,11 +246,12 @@ struct option_bytes_v3 : options_base<option_bytes_v3<G, Kb, Mem>> {
   /// 2, or when the flash refuses; Error::bus; Error::timeout.
   static auto swap_banks(milliseconds timeout) -> result<> {
     static_assert(flash_type::swaps,
-                  "hal: banks can be swapped on G47x, G48x (512 KB), L47x to "
+                  "hal: banks can be swapped on G47x, G48x, L47x to "
                   "L4Ax (1 MB), L4+, L5, G0B1 and G0C1 with two banks");
     auto const old = detail::get_reg<"flash", "optr">(G);
     if ((dual_bit != 0 and (old & dual_bit) == 0 and not(g0 and Kb == 512)) or
-        not flash_detail::startable<Mem>(Kb * 512U, 0x2020'0000U)) {
+        not flash_detail::startable<Mem, flash_type::gap>(Kb * 512U,
+                                                          0x2020'0000U)) {
       return std::unexpected(Error::denied);
     }
     bool const now = flash_type::swapped();
@@ -665,9 +666,10 @@ struct option_bytes_v5 : options_base<option_bytes_v5<G, Kb, Mem>> {
   /// locked); Error::timeout.
   static auto swap_banks(milliseconds timeout) -> result<> {
     static_assert(flash_type::swaps,
-                  "hal: banks can be swapped on H5, and on H742, H743, H753, "
-                  "H7A3 and H7B3 with 2 MB");
-    if (not flash_detail::startable<Mem>(Kb * 512U, 0x3FFF'FFFFU)) {
+                  "hal: banks can be swapped on H5, H742, H743, H753, H7A3 "
+                  "and H7B3 with two banks");
+    if (not flash_detail::startable<Mem, flash_type::gap>(Kb * 512U,
+                                                          0x3FFF'FFFFU)) {
       return std::unexpected(Error::denied);
     }
     auto const stored = [] {

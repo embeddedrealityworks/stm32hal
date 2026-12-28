@@ -17,12 +17,15 @@
 /// RM0481 7.3). The bit positions come from the parts' register data.
 ///
 /// The banks can be swapped (hal::options::swap_banks()) on H5, and on H742,
-/// H743, H753, H7A3 and H7B3 with 2 MB. H7's register sets change places with
+/// H743, H753, H7A3 and H7B3. H7's register sets change places with
 /// the banks (RM0433 table 20), so the second one is always for the upper half;
 /// H5's BKSEL goes by the bank (RM0481 7.3.11), so erase() looks at which is
 /// first.
 ///
-/// shortcut: bank 2 is the upper half. H7's PSIZE is x32 (any supply voltage).
+/// Addresses count without a gap, but bank 2 of H7 is always mapped at
+/// 0x08100000 (RM0433 table 16, RM0455 table 15), behind a gap with 1 MB.
+///
+/// shortcut: H7's PSIZE is x32 (any supply voltage).
 #include <hal/platform/ip/flash_v1.hpp> // mapped_flash, flash_detail
 
 #include <array>
@@ -94,11 +97,14 @@ struct flash_words {
   /// H5 always; H750 and H7B0 (128 KB) have bank 1 only.
   static constexpr bool          two_banks = bksel or (per_bank and Kb > 128);
 
+  /// Bytes between the banks.
+  static constexpr std::uint32_t gap =
+    two_banks and per_bank ? 0x10'0000U - size / 2 : 0U;
   /// Its banks can be swapped: not on H745, H747, H755 and H757, where bank 2
   /// has the other core's program.
   static constexpr bool swaps = [] {
     constexpr std::string_view l = mcu::config::mcu_line;
-    return bksel or (per_bank and Kb == 2048 and
+    return bksel or (per_bank and two_banks and
                      (l == "h742" or l == "h743" or l == "h753" or
                       l == "h7a3" or l == "h7b3"));
   }();
@@ -172,7 +178,7 @@ struct flash_words {
   static auto read(std::uint32_t addr, std::span<std::byte> out)
     -> async::sender auto {
     return result_of([addr, out]() -> result<> {
-      return flash_detail::read<Mem>(size, addr, out);
+      return flash_detail::read<Mem, gap>(size, addr, out);
     });
   }
 
@@ -199,8 +205,8 @@ private:
     detail::set_reg<"flash", name<"cr", B>>(G, pg | psize32);
     std::array<std::uint32_t, program_size / 4> v{};
     std::memcpy(v.data(), in, program_size);
-    auto *const p =
-      reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr);
+    auto *const p = reinterpret_cast<std::uint32_t volatile *>(
+      Mem::base() + flash_detail::mapped<size, gap>(addr));
     for (std::size_t k = 0; k < v.size(); ++k) {
       p[k] = v[k]; // the word's last write starts programming
     }

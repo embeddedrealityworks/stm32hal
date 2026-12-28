@@ -153,6 +153,33 @@ auto main() -> int {
              .error() == hal::Error::denied);
   };
 
+  "H7 with 1 MB: bank 2 at 0x100000, addresses without the gap"_test = [] {
+    if constexpr (line == "h743" or line == "h7a3" or line == "h745") {
+      constexpr auto n = fw::program_size;
+      alignas(32) static std::array<std::byte, 2048 * 1024> chip{};
+
+      struct mem {
+        static auto base() -> std::uintptr_t {
+          return reinterpret_cast<std::uintptr_t>(chip.data());
+        }
+      };
+      using small = hal::flash<fl, 1024, mem>;
+      expect(small::gap == 0x80000U and fw::gap == 0);
+      fresh();
+      chip.fill(std::byte{0xFF});
+      std::array<std::byte, 2 * n> in{}, out{};
+      in.fill(std::byte{0x11});
+      in[n] = std::byte{0x22};
+      expect(wait_for(small::program(0x80000 - n, in), 100 * ms).has_value());
+      expect(chip[0x80000 - n] == std::byte{0x11} and
+             chip[0x10'0000] == std::byte{0x22} and
+             chip[0x80000] == std::byte{0xFF});
+      expect(stores(addr<"cr", 1>()).size() == 2U); // bank 2's registers
+      expect(wait_for(small::read(0x80000 - n, out), 0 * ms).has_value() and
+             out == in);
+    }
+  };
+
   "write protection: denied; PGSERR: bus; cleared through CCR"_test = [] {
     fresh();
     mock::regs[addr<"sr">()]      = fw::wrperr;

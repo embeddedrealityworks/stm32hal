@@ -16,9 +16,12 @@
 /// option bytes are assumed (G4 cat. 3: dual bank, 2 KB pages); a part set
 /// single-bank needs Page = 4096 and no bank split.
 ///
-/// The banks can be swapped (hal::options::swap_banks()) on G47x, G48x (512
-/// KB), L47x to L4Ax (1 MB), L4+, L5, G0B1 and G0C1. BKER goes by the bank, not
-/// by where it is mapped, so erase() looks at which is first.
+/// Addresses count without a gap, but bank 2 of G47x and G48x is always mapped
+/// at 0x08040000 (RM0440 table 7), behind a gap with 256 KB or less.
+///
+/// The banks can be swapped (hal::options::swap_banks()) on G47x, G48x, L47x to
+/// L4Ax (1 MB), L4+, L5, G0B1 and G0C1. BKER goes by the bank, not by where it
+/// is mapped, so erase() looks at which is first.
 #include <hal/platform/ip/flash_v1.hpp> // mapped_flash, flash_detail
 
 #include <stm32/mcu.hpp>
@@ -72,7 +75,11 @@ struct flash_dwords {
   static constexpr bool dual_bank =
     (detail::has_field<"flash", cr, "bker", G> or
      detail::has_field<"flash", cr, "nsbker", G> or line == "g0c1") and
-    not(line.starts_with("l4") and line[2] <= '6') and Kb > 128;
+    not(line.starts_with("l4") and line[2] <= '6') and
+    (Kb > 128 or line.starts_with("g4"));
+  /// Bytes between the banks.
+  static constexpr std::uint32_t gap =
+    dual_bank and line.starts_with("g4") ? 0x40000U - size / 2 : 0U;
   static constexpr bool g0_banks =
     dual_bank and detail::has_field<"flash", sr, "cfgbsy", G>;
   /// SYSCFG's FB_MODE tells which bank is first (G4, L4).
@@ -81,11 +88,11 @@ struct flash_dwords {
   /// OPTR does: SWAP_BANK, or nSWAP_BANK (G0).
   static constexpr bool swap_bit = g0_banks or line.starts_with("l5");
   /// Its banks can be swapped. shortcut: not on L47x to L4Ax with 512 KB or
-  /// less and G4 with 256 KB or less, where the manuals say that the other bank
-  /// is not at the middle of the flash then.
+  /// less, where the manual says that the other bank is not at the middle of
+  /// the flash then.
   static constexpr bool swaps =
-    dual_bank and (swap_bit or l4_plus or
-                   (fb_mode and Kb == (line.starts_with("g4") ? 512 : 1024)));
+    dual_bank and
+    (swap_bit or l4_plus or line.starts_with("g4") or (fb_mode and Kb == 1024));
   /// BFB2, SWAP_BANK or nSWAP_BANK in OPTR.
   static constexpr std::uint32_t swap = 1U << 20;
 
@@ -174,8 +181,9 @@ struct flash_dwords {
       for (std::size_t i = 0; i < in.size() and r; i += program_size) {
         std::array<std::uint32_t, program_size / 4> v{};
         std::memcpy(v.data(), in.data() + i, program_size);
-        auto *const p =
-          reinterpret_cast<std::uint32_t volatile *>(Mem::base() + addr + i);
+        auto *const p = reinterpret_cast<std::uint32_t volatile *>(
+          Mem::base() + flash_detail::mapped<size, gap>(
+                          addr + static_cast<std::uint32_t>(i)));
         for (std::size_t k = 0; k < v.size(); ++k) {
           p[k] = v[k]; // in address order; the last write starts programming
         }
@@ -194,7 +202,7 @@ struct flash_dwords {
   static auto read(std::uint32_t addr, std::span<std::byte> out)
     -> async::sender auto {
     return result_of([addr, out]() -> result<> {
-      return flash_detail::read<Mem>(size, addr, out);
+      return flash_detail::read<Mem, gap>(size, addr, out);
     });
   }
 

@@ -397,6 +397,20 @@ void pair_swap_tests() {
         expect(now<G, cur>() == free);
       };
 
+      "pair: the other bank of 1 MB is behind the gap"_test = [] {
+        if constexpr (not h5) {
+          using small = hal::options<G, 1024, ram2>;
+          images<options>([] {
+            start(false);
+          }); // at 0x100000
+          expect(small::swap_banks(0 * ms).has_value());
+          images<small>([] {
+            start(false);
+          }); // at 0x80000
+          expect(small::swap_banks(0 * ms).error() == hal::Error::denied);
+        }
+      };
+
       "pair: no swap"_test = [] {
         bad_images<options>(
           [] {

@@ -8,6 +8,12 @@ endforeach
 ld_config.set('stack_size', meson.get_external_property('stm32_stack_size', 1024))
 flash_origin = '@0@'.format(meson.get_external_property('stm32_flash_origin'))
 flash_kb     = meson.get_external_property('stm32_flash_kb')
+# Bank 2 is mapped behind a gap on these, so a program has bank 1 only.
+if part['mcu_line'] in ['g471', 'g473', 'g474', 'g483', 'g484'] and flash_kb <= 256
+    flash_kb = flash_kb / 2
+elif part['mcu_line'] in ['h742', 'h743', 'h745', 'h747', 'h753', 'h755', 'h757', 'h7a3', 'h7b3'] and flash_kb == 1024
+    flash_kb = 512
+endif
 app_offset_kb = meson.get_external_property('stm32_app_offset_kb', 0)
 
 app_config = configuration_data()
