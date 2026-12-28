@@ -16,12 +16,12 @@ namespace erworks::hal {
 /// @{
 
 /// An image at addr looks bootable: its initial stack pointer is in SRAM
-/// (0x20000000) and its reset vector in flash (0x08000000). Erased flash
-/// (0xFFFFFFFF) is not.
+/// (0x20000000, H7: also 0x24000000) and its reset vector in flash
+/// (0x08000000). Erased flash (0xFFFFFFFF) is not.
 /// @param addr the image's vector table (its first byte in flash).
 inline auto app_present(std::uintptr_t addr) -> bool {
   auto const *v = reinterpret_cast<std::uint32_t const volatile *>(addr);
-  return (v[0] & 0xFF00'0000U) == 0x2000'0000U and
+  return (v[0] & 0xFB00'0000U) == 0x2000'0000U and
          (v[1] & 0xFF00'0000U) == 0x0800'0000U;
 }
 

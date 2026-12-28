@@ -27,10 +27,9 @@ from pathlib import Path
 
 TABLE = Path(__file__).with_name("stm32-mcus.csv")
 
-# shortcut: one flash and one RAM region at the usual addresses; parts with split
-# SRAM (H7: 128 KB DTCM at 0x20000000) need ram_kb edited by hand.
+# shortcut: one RAM region, the part's largest; other RAMs (CCM, H7's DTCM) need
+# their own linker script.
 FLASH_ORIGIN = "0x08000000"
-RAM_ORIGIN = "0x20000000"
 
 # property -> RCC keys, first present wins (names differ between families)
 CLOCK_KEYS = {
@@ -147,7 +146,7 @@ def properties(raw: dict[str, str]) -> dict[str, object]:
 
     props["flash_origin"] = FLASH_ORIGIN
     props["flash_kb"] = int(row["flash_kb"])
-    props["ram_origin"] = RAM_ORIGIN
+    props["ram_origin"] = row["ram_origin"]
     props["ram_kb"] = int(row["ram_kb"])
     if stack := raw.get("ProjectManager.StackSize"):
         props["stack_size"] = int(secure_value(stack), 0)

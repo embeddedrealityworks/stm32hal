@@ -36,8 +36,25 @@ assert f303 == {
 }, f303
 
 # Table key: the suffix after the temperature letter changes the RAM.
-assert ioc2cross.mcu_row('STM32G491RETx')['ram_kb'] == '128'
-assert ioc2cross.mcu_row('STM32G491RETxZ')['ram_kb'] == '112'
+assert ioc2cross.mcu_row('STM32L151RDTx')['ram_kb'] == '48'
+assert ioc2cross.mcu_row('STM32L151RDYxX')['ram_kb'] == '80'
+
+# The largest RAM without a hole, from ST's headers and linker scripts.
+def ram(part):
+    props = ioc2cross.properties({'Mcu.UserName': part})
+    return props['ram_origin'], props['ram_kb']
+
+
+for part, want in {
+    'STM32H743ZITx': ('0x24000000', 512), 'STM32H742VGTx': ('0x24000000', 384),
+    'STM32H723ZGTx': ('0x24000000', 320), 'STM32H7A3ZITx': ('0x24000000', 1024),
+    'STM32L476RGTx': ('0x20000000', 96), 'STM32L496ZGTx': ('0x20000000', 320),
+    'STM32L452RETx': ('0x20000000', 160), 'STM32F767ZITx': ('0x20000000', 512),
+    'STM32F722ZETx': ('0x20000000', 256), 'STM32F746ZGTx': ('0x20000000', 320),
+    'STM32G474RETx': ('0x20000000', 128), 'STM32G491RETx': ('0x20000000', 112),
+    'STM32F429ZITx': ('0x20000000', 192), 'STM32H563ZITx': ('0x20000000', 640),
+}.items():
+    assert ram(part) == want, (part, ram(part))
 
 assert ioc2cross.cpu_args('cortex-m3', 'STM32F103RBTx') == ['-mcpu=cortex-m3', '-mfloat-abi=soft']
 assert ioc2cross.cpu_args('cortex-m4', 'STM32WLE5JCIx')[-1] == '-mfloat-abi=soft'

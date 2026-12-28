@@ -3,9 +3,11 @@
 #include <__verbose_abort>
 #endif
 #include <cstdint>
+#include <string_view>
 
 #include <fmt/base.h>
 #include <hal/platform/boot.hpp>
+#include <stm32/mcu.hpp>
 
 // Linker-provided symbols
 
@@ -67,6 +69,17 @@ extern "C" void _reset() {
   // ARMv6-M parts without VTOR ignore the write.
   *reinterpret_cast<std::uint32_t volatile *>(0xE000'ED08U) =
     static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&_sisr_vector));
+  // H742 to H757 before revision V (DBGMCU_IDCODE): reads from AXI SRAM can
+  // return wrong data unless it gets one at a time (AXI_TARG7_FN_MOD, as in
+  // ST's SystemInit).
+  if constexpr (constexpr std::string_view line =
+                  erworks::stm32::config::mcu_line;
+                line.starts_with("h74") or line.starts_with("h75")) {
+    if (*reinterpret_cast<std::uint32_t volatile *>(0x5C00'1000U) <
+        0x2000'0000U) {
+      *reinterpret_cast<std::uint32_t volatile *>(0x5100'8108U) = 1;
+    }
+  }
   std::copy(&__data_start_flash, &__data_start_flash + (&_edata - &_sdata),
             &_sdata);
   std::fill(&_sbss, &_ebss, 0u);

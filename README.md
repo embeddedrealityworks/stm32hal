@@ -72,6 +72,11 @@ Generate the board file from a STM32CubeMX project:
 python3 scripts/ioc2cross.py board.ioc board.ini
 ```
 
+The linker script has one RAM region: the part's largest without a hole, which on H7 is
+the AXI SRAM at 0x24000000 (DTCM would be faster for the stack, but DMA1 and DMA2 do not
+reach it) and on L47x and L48x SRAM1. For another one, change `stm32_ram_origin` and
+`stm32_ram_kb`.
+
 Core, flash and RAM come from `scripts/stm32-mcus.csv`; regenerate it after a
 CubeMX update with `python3 scripts/cubemx2table.py <CubeMX>/db/mcu > scripts/stm32-mcus.csv`.
 Self-check: `python3 tests/ioc2cross_test.py`.
