@@ -7,7 +7,9 @@
 /// clocks TAMP (RTCAPBEN) and lifts the backup domain's write protection
 /// (PWR DBP: CR1 or CR bit 8, DBPCR or DBPR bit 0).
 ///
-/// shortcut: no tamper detection, monotonic counter or secure/privileged
+/// Tamper pins: ip::tamper_tamp.
+///
+/// shortcut: no monotonic counter or secure/privileged
 /// split; reading needs no init() but the clock. Add them with the first app.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/backup_domain.hpp>

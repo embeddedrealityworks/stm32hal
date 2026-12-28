@@ -38,6 +38,7 @@ probe_classes = {
   'RNG': 'rng',
   'CRS': 'crs',
   'TAMP': 'tamp',
+  'TAMPER': part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5'] and part['mcu_line'] not in ['l412', 'l422', 'l4p5', 'l4q5', 'h7r3', 'h7r7', 'h7s3', 'h7s7'] ? 'tamp|bkp|rtc' : '',
   'LCD': 'lcd',
   'DTS': 'dts',
   'MATH': 'cordic',

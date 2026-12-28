@@ -121,29 +121,30 @@ namespace detail {
   struct rtc_line_numbers {
     unsigned alarm;
     unsigned wakeup;
+    unsigned tamper; // RTC_EXTI_LINE_TAMPER_TIMESTAMP_EVENT; 0: not known
   };
 
   constexpr rtc_line_numbers rtc_line_of = [] -> rtc_line_numbers {
     constexpr std::string_view f = mcu::config::mcu_family;
     constexpr std::string_view l = mcu::config::mcu_line;
     if (f == "l4") {
-      return {18, 20};
+      return {18, 20, 19};
     }
     if (f == "g0" or f == "c0" or f == "u0") {
-      return {19, 19};
+      return {19, 19, 21};
     }
     // H7R/S, U3, N6: not in ST's HAL, so unchecked.
     if (l.starts_with("h7r") or l.starts_with("h7s") or f == "h5" or
         f == "l5" or f == "u5" or f == "u3" or f == "wba" or f == "n6") {
-      return {17, 17};
+      return {17, 17, f == "h7" ? 0U : 19U}; // H7R/S: tamper's not known
     }
     if (f == "h7" or f == "wb") {
-      return {17, 19};
+      return {17, 19, 18};
     }
     if (f == "f2" or f == "f4" or f == "f7") {
-      return {17, 22};
+      return {17, 22, 21};
     }
-    return {17, 20};
+    return {17, 20, 19};
   }();
   constexpr std::uint32_t rtc_alarm_line  = 1U << rtc_line_of.alarm,
                           rtc_wakeup_line = 1U << rtc_line_of.wakeup;

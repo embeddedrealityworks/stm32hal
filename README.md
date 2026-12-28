@@ -342,6 +342,31 @@ cib::extend<hal::supply_low>([] { save(); });
 
 Host tests: `rtc`, `pvd`.
 
+## Tamper pins
+
+`hal::tamper<G, N, C>` (`<hal/platform/tamp.hpp>`) watches a pin (F1 to L4: PC13 is number
+1) for a case being opened, also while only the backup battery runs. Tampering erases the
+backup registers. `G` is `mcu::tamp` on G0, G4, H5, H7A3 and L5, `mcu::bkp` on F1, and
+`mcu::rtc` on the others.
+
+```cpp
+// a case switch to ground that opens
+using lid = hal::tamper<mcu::rtc, 1, {.active_high = true, .samples = 8}>;
+rtc::init(2000 * ms);                                   // first (not on F1)
+lid::enable();
+if (lid::take()) { report(); }                          // opened while the device was off
+cib::extend<hal::tamper_detected<1>>([] { report(); }); // a component; lid::irq in hal::interrupts
+```
+
+- `.samples` 2, 4 or 8 wants the level held for that many 1/128 s, through the pin's own
+  pull-up, and reports it again for as long as it lasts. 0 (F1, F2: always) takes one edge
+  and has no pull-up: fit a resistor. All filtered pins share one setting.
+- `.keep_backups` leaves the backup registers alone (F7, G, H, L0, L4, L5).
+- On F1, call `enable()` again after `take()` before writing backup registers.
+- L412, L422, L4P5, L4Q5 (no TAMP in the part data) and H7R/S aren't supported.
+
+Host test: `tamper`.
+
 ## Backup SRAM
 
 `hal::backup_sram<mcu::pwr>` (`<hal/platform/power.hpp>`) is the RAM that a backup

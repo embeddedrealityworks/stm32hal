@@ -139,6 +139,9 @@ void run() {
 #ifdef PROBE_TAMP
   probe_tamp();
 #endif
+#ifdef PROBE_TAMPER
+  probe_tamper();
+#endif
 #ifdef PROBE_LCD
   probe_lcd();
 #endif

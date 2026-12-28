@@ -74,6 +74,7 @@ void probe_hrtim();
 void probe_rng();
 void probe_crs();
 void probe_tamp();
+void probe_tamper();
 void probe_lcd();
 void probe_dts();
 void probe_math();
