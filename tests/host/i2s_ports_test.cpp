@@ -170,6 +170,11 @@ auto divider() -> std::uint32_t {
     return hal::kernel_hz<port> / 800'000U;
   } else if constexpr (d::has_reg<"rcc", "plli2scfgr", mcu::rcc>) {
     return in::clock.div * 2 + (in::clock.odd ? 1U : 0U); // i2s_test has it
+  } else if constexpr (d::has_field<"rcc", "dckcfgr", "i2ssrc", mcu::rcc>) {
+    // F410: the PLL's R.
+    return d::clk::source_hz<mcu::config::clocks, d::rcc_t>(
+             d::clk::source::pll1_r) /
+           800'000U;
   } else {
     return mcu::config::clocks::sysclk_hz / 800'000U;
   }
@@ -209,6 +214,9 @@ auto main() -> int {
     configured<port>(3, divider());
     data_register<port>(true);
     expect(sink::calls == 0 and in::running());
+    if constexpr (d::has_field<"rcc", "dckcfgr", "i2ssrc", mcu::rcc>) {
+      expect((mock::regs[0x4002'3800 + 0x8C] >> 25U & 3U) == 0U); // PLLR
+    }
   };
 
   "in: each finished half, samples in memory order"_test = [] {

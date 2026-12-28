@@ -136,9 +136,7 @@ if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 
   endif
 endif
 
-# I2S: the SPIs that have it, which the SVDs do not tell (hal::detail::has_i2s).
-i2s_spi = part['mcu_family'] == 'g0' ? 'spi1' : 'spi2'
-if part['mcu_family'] in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1'] and i2s_spi in instances and part['mcu_line'] not in ['f0x0', 'f410']
+if i2s_spi in instances
   probe_args += '-DPROBE_I2S=' + i2s_spi
   probe_srcs += 'probe_i2s.cpp'
 endif

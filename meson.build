@@ -55,6 +55,12 @@ endif
 
 # host_tests names it in a subproject too.
 sysclk = meson.get_external_property('stm32_sysclk_source', 'reset')
+# The SPI to test I2S on, which the SVDs do not tell (hal::detail::has_i2s);
+# none on F04x, and F101 and F103 have it from 256 KB on.
+i2s_spi = part['mcu_family'] == 'g0' ? 'spi1' : 'spi2'
+if part['mcu_family'] not in ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1'] or part['mcu_line'] in ['f0x0', 'f100', 'f102'] or part['mcu_name'].startswith('STM32F04') or (part['mcu_line'] in ['f101', 'f103'] and part['mcu_name'].substring(10, 11) not in ['C', 'D', 'E', 'F', 'G'])
+  i2s_spi = ''
+endif
 
 if not meson.is_subproject()
   test('ioc2cross', find_program('python3'), args: files('tests/ioc2cross_test.py'))
@@ -134,8 +140,8 @@ host_tests = {
   'families': ['rcc', ['g4', 'h7', 'n6', 'wb', 'wl']],
   'i2c': ['i2c1', ['f1', 'f2', 'f4', 'l1']],
   'i2c_v2': ['i2c1', ['f0', 'f3']],
-  'i2s_ports': [sysclk == 'pll' or part['mcu_family'] not in ['f2', 'f4', 'f7'] ? 'spi2|spi1' : '', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', '!f0x0', '!f410', '!l031', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
-  'i2s': [sysclk == 'pll' ? 'spi2' : '', ['f2', 'f4', 'f7']],
+  'i2s_ports': [sysclk == 'pll' or part['mcu_family'] not in ['f2', 'f4', 'f7'] ? i2s_spi : '', ['!l031', '!h7r3', '!h7r7', '!h7s3', '!h7s7']],
+  'i2s': [sysclk == 'pll' ? 'spi2' : '', ['f2', 'f4', 'f7', '!f410']], # PLLI2S
   'i3c': ['i3c1|i3c', ['h5', 'u3', 'n6']],
   'mdios': ['mdios', []],
   'comp': ['comp|comp1|syscfg_comp_opamp|syscfg_comp', []],

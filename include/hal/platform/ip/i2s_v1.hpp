@@ -22,17 +22,16 @@
 /// prescaler (I2SDIV, ODD) at compile time, or only the prescaler when the
 /// board file sets PLLI2S (stm32_pll2_*). Ports that run together share
 /// PLLI2S: give them one rate, or set it in the board file. The others divide
-/// SYSCLK (F37x: the APB clock; G0, G4: what stm32_kernel_clocks gives i2s1,
-/// i2s2 or i2s3). A rate not made within 0.1% is an error that says the nearest
-/// one; ask for that: 72 MHz makes 47872 Hz, not 48000.
+/// SYSCLK (F37x: the APB clock; F410: the PLL's R, stm32_pll_r; G0, G4: what
+/// stm32_kernel_clocks gives i2s1, i2s2 or i2s3). A rate not made within 0.1%
+/// is an error that says the nearest one; ask for that: 72 MHz makes 47872 Hz,
+/// not 48000.
 ///
 /// Both directions at once take two ports on one set of clock wires: a
 /// controller, and a target (audio_role::target), either a second SPI or, on F3
 /// and F4, the port's other half (`mcu::i2s2ext`, `mcu::i2s3ext`). Start the
 /// target first: it finds the frame's start only when it is on before the
 /// clocks run.
-///
-/// shortcut: F410 has no PLLI2S and is refused; add its clock with a board.
 #include <hal/audio.hpp>
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/interrupt.hpp>
@@ -163,16 +162,24 @@ namespace detail {
   }();
 
   /// G has I2S: ST's headers say which (IS_I2S_ALL_INSTANCE), as the SVDs give
-  /// every SPI the registers. F0: SPI2 of F04x, and F1: SPI2 and 3 below 256
-  /// KB, are not told from the others.
+  /// every SPI the registers. F0: not SPI2 of F04x; F1: not F100 and F102, nor
+  /// F101 and F103 below 256 KB (F103RB).
   template <auto G>
   constexpr bool has_i2s = [] {
     constexpr std::string_view f = mcu::config::mcu_family;
     constexpr std::string_view l = mcu::config::mcu_line;
+    // "STM32F103RBTx": the letter at 10 is the flash size.
+    constexpr std::string_view n = mcu::config::mcu_name;
+    constexpr bool             f1 =
+      n[8] == '5' or n[8] == '7' or
+      ((n[8] == '1' or n[8] == '3') and n[10] >= 'C' and n[10] <= 'G');
     constexpr std::string_view have =
-      f == "f0"   ? (l == "f0x0" ? "" : "12")
+      f == "f0"   ? (l == "f0x0"   ? ""
+                     : n[7] == '4' ? "1"
+                                   : "12")
+      : f == "f1" ? (f1 ? "23" : "")
       : f == "f3" ? (l.starts_with("f37") ? "123" : "23")
-      : f == "f1" or f == "f2" or f == "g4" or f == "l1"     ? "23"
+      : f == "f2" or f == "g4" or f == "l1"                  ? "23"
       : l == "f410"                                          ? "125"
       : l.starts_with("f41") and l[3] <= '3' and l[3] >= '1' ? "12345"
       : l == "f423"                                          ? "12345"
@@ -192,7 +199,7 @@ namespace detail {
   constexpr std::uint32_t i2s_source_hz = [] {
     using clocks     = mcu::config::clocks;
     constexpr auto k = clk::kernel_of<clocks, rcc_t, i2s_name<G, "i2s">>;
-    if constexpr (k.has_mux) { // G0, G4
+    if constexpr (k.has_mux) { // F410, G0, G4
       return k.hz;
     } else if constexpr (std::string_view{mcu::config::mcu_line}.starts_with(
                            "f37")) {
@@ -232,8 +239,8 @@ namespace ip {
                   "hal: I2SxEXT is a target: .role = audio_role::target");
     static constexpr bool plli2s =
       detail::has_reg<"rcc", "plli2scfgr", mcu::rcc>;
-    static_assert(std::string_view{mcu::config::mcu_line} != "f410",
-                  "hal: F410's I2S clock not implemented yet");
+    static_assert(not controller or plli2s or detail::i2s_source_hz<G> != 0,
+                  "hal: F410's I2S runs on the PLL's R: set stm32_pll_r");
 
     /// The DR takes and gives a 32-bit sample MSB halfword first.
     static constexpr bool halfwords = true;

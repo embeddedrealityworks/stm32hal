@@ -225,7 +225,8 @@ out::start();   // after the pins (AF5 on the F411's PB10, PB12, PB15)
 that one (47872 Hz from 72 MHz). F2, F4 and F7 pick PLLI2S, and SYSCLK must come
 from the PLL, whose input it shares; ports that run together need one rate, or
 `stm32_pll2_*`. H5 and H7 use the SPI's kernel clock, G0 and G4 the one
-`stm32_kernel_clocks` gives `i2s1`, `i2s2` or `i2s3` (else SYSCLK), the others SYSCLK.
+`stm32_kernel_clocks` gives `i2s1`, `i2s2` or `i2s3` (else SYSCLK), F410 the PLL's R
+(`stm32_pll_r`), the others SYSCLK. F103 has I2S from 256 KB of flash on: not the F103RB.
 
 In and out at once take two ports on one set of clock wires, the second with
 `.role = hal::audio_role::target`: another SPI, or on F3 and F4 the port's other half:
