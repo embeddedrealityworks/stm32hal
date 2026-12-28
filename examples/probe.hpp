@@ -52,6 +52,7 @@ void probe_flash();
 void probe_pwr();
 void probe_can();
 void probe_usb();
+void probe_usb_hs();
 void probe_usb_host();
 void probe_sd();
 void probe_qspi();

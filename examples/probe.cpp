@@ -64,6 +64,9 @@ void run() {
 #ifdef PROBE_USB
   probe_usb();
 #endif
+#ifdef PROBE_USB_HS
+  probe_usb_hs();
+#endif
 #ifdef PROBE_USB_HOST
   probe_usb_host();
 #endif

@@ -197,8 +197,9 @@ host_tests = {
   'lin': ['usart1', ['f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'h5', 'h7', 'l0', 'l1', 'l4', 'l5']],
   'spi_async': ['spi1|spi2', ['c0', 'f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'l0', 'l1', 'l4', 'l5', 'u0', 'wb', 'wl']], # spi_v1 families
   'targets': ['spi1|spi2', ['c0', 'f0', 'f1', 'f2', 'f3', 'f4', 'f7', 'g0', 'g4', 'l0', 'l1', 'l4', 'l5', 'u0', 'wb', 'wl']], # and i2c1; spi_v1 families
-  'otg_fs': ['otg_fs_global|otg_fs|usb_otg_global|otg1_hs_global|otg_hs_global', ['!h7r3', '!h7r7', '!h7s3', '!h7s7', '!f723', '!f730', '!f733']],
-  'otg_host': ['otg_fs_global|otg_fs|usb_otg_global|otg1_hs_global|otg_hs_global', ['!h7r3', '!h7r7', '!h7s3', '!h7s7', '!f723', '!f730', '!f733']],
+  'otg_fs': ['otg_fs_global|otg_fs|usb_otg_global|otg1_hs_global|otg_hs_global', ['!h7r3', '!h7r7', '!h7s3', '!h7s7']],
+  'otg_hs': ['otg_hs_global', ['f723', 'f730', 'f733']], # needs HSE
+  'otg_host': ['otg_fs_global|otg_fs|usb_otg_global|otg1_hs_global|otg_hs_global', ['!h7r3', '!h7r7', '!h7s3', '!h7s7']],
   'usb_drd_host': ['usb', ['c0', 'g0', 'h5', 'u3']],
   'usb_fs': ['usb|usb_fs|usb_fs_device', ['f0', 'f1', 'f3', 'g4', 'gb', 'l0', 'l1', 'l4', 'l5']],
   'usb_drd': ['usb', ['c0', 'g0', 'h5', 'u0', 'u3']],

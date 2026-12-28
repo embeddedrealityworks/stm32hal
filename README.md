@@ -103,6 +103,21 @@ MODER) and RCC names. DMA v1 (CCRx channels, F1/F3) and v2 (SxCR
 streams, F4) likewise. A family with another IP fails to compile with
 `hal: ... not implemented yet`.
 
+## High-speed USB device
+
+F723, F730 and F733 have a 480 Mbit/s PHY inside, on `mcu::otg_hs_global` (PB14, PB15; no
+pin setup). `hal::usb<mcu::otg_hs_global>` runs it, and falls back to full speed on a
+full-speed port. The clock must come from HSE, at 12, 12.5, 16, 24, 25 or 32 MHz. The
+middleware's classes need larger buffers for it:
+
+```cpp
+using ctrl = hal::usb<mcu::otg_hs_global>;
+usb::cdc_serial<ctrl, hal::clock> port;                       // picks them itself
+usb::device<ctrl, usb::midi<1, usb::bulk_size<ctrl>>> synth;  // or a class alone
+```
+
+Not as a host yet, and packets go through the CPU, without DMA. Host test: `otg_hs`.
+
 ## USB host
 
 `hal::usb_host<G>` is a `hal::usb_host_controller` for one low- or full-speed

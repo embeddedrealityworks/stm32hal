@@ -22,7 +22,9 @@ namespace erworks::hal::ip {
 /// @tparam Mem word access (mapped_words on the chip).
 template <auto G, typename Mem = mapped_words>
 struct otg_host_v1 : usb_host_transfers<otg_host_v1<G, Mem>> {
-  using otg                                 = otg_fs_v1<G, Mem>; ///< The core.
+  using otg = otg_fs_v1<G, Mem>; ///< The core.
+  static_assert(not otg::high_speed,
+                "hal: no USB host on the integrated high-speed PHY yet");
   /// Register offsets, of channel 0 for hc*.
   static constexpr std::uintptr_t hnptxfsiz = 0x028, hptxfsiz = 0x100,
                                   hcfg = 0x400, hfir = 0x404, hfnum = 0x408,

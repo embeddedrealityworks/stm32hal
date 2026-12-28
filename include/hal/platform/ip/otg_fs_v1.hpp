@@ -3,27 +3,30 @@
 /// @defgroup otg_fs_v1 otg_fs_v1
 /// @ingroup ip
 /// USB OTG core (OTG FS on F2, F4, F7, L4, H5, U5; OTG HS on F2, F4, F7,
-/// H7 through its embedded full-speed PHY) as a full-speed device: a polled
-/// hal::usb_controller. Pins PA11/PA12 (OTG HS on F2/F4/F7: PB14/PB15)
-/// alternate function 10 or 12; no VBUS sensing (PA9 free). Its registers
-/// sit at fixed offsets from the global block, reached through Mem (the
-/// chip's memory, or a model in tests).
+/// H7 through its embedded full-speed PHY) as a full-speed device, and the
+/// OTG HS of F723, F730 and F733 as a high-speed one: a polled
+/// hal::usb_controller, there also a hal::usb_high_speed. Pins PA11/PA12 (OTG
+/// HS on F2/F4/F7: PB14/PB15) alternate function 10 or 12; no VBUS sensing (PA9
+/// free). Its registers sit at fixed offsets from the global block, reached
+/// through Mem (the chip's memory, or a model in tests).
 ///
-/// The application provides the 48 MHz clock and, where the chip has one,
-/// the USB supply (L4/U5 PWR USV, H7 PWR USB33DEN).
+/// The application provides the 48 MHz clock (at high speed: HSE) and, where
+/// the chip has one, the USB supply (L4/U5 PWR USV, H7 PWR USB33DEN).
 ///
 /// Received packets come through one shared RX FIFO that must be emptied
 /// as they arrive: poll() copies each into its endpoint's buffer and reports
 /// it; read() hands it over and re-arms the endpoint, which NAKs until then.
 ///
 /// FIFO RAM (320 words: the smallest core's): RX 128, EP0 TX 16, EP1-3 TX 48
-/// each. shortcut: 4 endpoints of up to 64 bytes, one packet per write(); no
-/// isochronous, no OTG roles (SRP/HNP), no low-power clock gating. The
-/// integrated HS PHYs (F723/F730/F733 and U59x/U5Ax OTG HS; H5 OTG HS, H7R/S,
-/// N6) are refused: they need PHY setup, not done. F722/F732 OTG HS is taken to
-/// have the FS PHY.
+/// each; at high speed, of 1024 words: RX 512, EP0 TX 16, EP1-3 TX 128 each.
+/// shortcut: 4 endpoints of up to 64 bytes (high speed 512), one packet per
+/// write(); no isochronous, no OTG roles (SRP/HNP), no low-power clock gating,
+/// no DMA, no test modes. The other integrated HS PHYs (U59x/U5Ax and H5 OTG
+/// HS, H7R/S, N6) are refused: they need PHY setup, not done. F722/F732 OTG HS
+/// is taken to have the FS PHY.
 #include <hal/platform/detail/regs.hpp>
 #include <hal/platform/ip/mapped_words.hpp>
+#include <hal/platform/ip/usbphyc_v1.hpp>
 #include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 #include <hal/usb.hpp>
@@ -72,6 +75,18 @@ namespace otg_detail {
                              detail::has_field<"otg", "otg_gccfg", F, G> or
                              detail::has_field<"otg", "gccfg", F, G>;
 
+  /// The HS instances whose integrated PHY usbphyc_v1 runs.
+  constexpr auto has_usbphyc(std::string_view line, std::string_view name)
+    -> bool {
+    return name.find("hs") != std::string_view::npos and
+           (line == "f723" or line == "f730" or line == "f733");
+  }
+
+  /// HSE's frequency, 0 when it doesn't run.
+  template <typename Clocks>
+  constexpr std::uint32_t hse =
+    detail::clk::source_hz<Clocks, detail::rcc_t>(detail::clk::source::hse);
+
   /// The HS instances wired only to an integrated HS PHY.
   constexpr auto hs_phy_only(std::string_view family,
                              std::string_view line,
@@ -92,21 +107,26 @@ struct otg_fs_v1 {
   static constexpr std::uintptr_t core =
     otg_detail::core<G>(); ///< GOTGCTL, the registers' base.
   static_assert(core != 0, "hal: not an OTG global block");
-  static_assert(otg_detail::gccfg_has<"pwrdwn", G> and
-                  not otg_detail::hs_phy_only(mcu::config::mcu_family,
-                                              mcu::config::mcu_line,
-                                              std::string_view{
-                                                decltype(G)::name}),
+  /// A high-speed device, through USBPHYC.
+  static constexpr bool high_speed = otg_detail::has_usbphyc(
+    mcu::config::mcu_line, std::string_view{decltype(G)::name});
+  static_assert(high_speed or
+                  (otg_detail::gccfg_has<"pwrdwn", G> and
+                   not otg_detail::hs_phy_only(mcu::config::mcu_family,
+                                               mcu::config::mcu_line,
+                                               std::string_view{
+                                                 decltype(G)::name})),
                 "hal: OTG with an integrated HS PHY: PHY setup not done");
   /// Newer cores: GCCFG.VBDEN turns VBUS sensing on; B-valid is overridden
   /// instead.
-  static constexpr bool           vbden   = otg_detail::gccfg_has<"vbden", G>;
+  static constexpr bool vbden = high_speed or otg_detail::gccfg_has<"vbden", G>;
   /// Register offsets.
   static constexpr std::uintptr_t gusbcfg = 0x00C, grstctl = 0x010,
                                   gintsts = 0x014, grxstsp = 0x020,
                                   grxfsiz = 0x024, dieptxf0 = 0x028,
                                   gccfg = 0x038, dieptxf1 = 0x104, dcfg = 0x800,
-                                  dctl = 0x804, daint = 0x818, pcgcctl = 0xE00;
+                                  dctl = 0x804, dsts = 0x808, daint = 0x818,
+                                  pcgcctl = 0xE00;
 
   static constexpr auto diepctl(unsigned n) -> std::uintptr_t {
     return 0x900 + 0x20 * n;
@@ -149,21 +169,39 @@ struct otg_fs_v1 {
   static constexpr std::uint32_t epena = 1U << 31, epdis = 1U << 30,
                                  sd0pid = 1U << 28, snak = 1U << 27,
                                  cnak = 1U << 26, stall_bit = 1U << 21,
-                                 usbaep    = 1U << 15;
-  static constexpr unsigned      endpoints = 4, max_packet = 64;
+                                 usbaep = 1U << 15;
+  static constexpr unsigned endpoints = 4, max_packet = high_speed ? 512 : 64;
+  /// The FIFOs, in words.
+  static constexpr std::uint32_t rx_words  = high_speed ? 512 : 128,
+                                 tx0_words = 16,
+                                 tx_words  = high_speed ? 128 : 48;
 
   /// Clock, core reset, a forced mode, no VBUS sensing; the host (otg_host_v1)
   /// begins with it too.
   /// @param mode GUSBCFG's FDMOD or FHMOD.
   static void start(std::uint32_t mode) {
     enable_clock<G>();
+    if constexpr (high_speed) {
+      usbphyc_v1<Mem>::enable_clocks();
+    }
     wait_clear(grstctl, 0, 1U << 31); // AHBIDL
-    wr(grstctl, 1U);                  // CSRST
+    if constexpr (high_speed) {
+      wr(gccfg, 1U << 23); // PHYHSEN; PWRDWN on (the FS transceiver off)
+      usbphyc_v1<Mem>::template start<otg_detail::hse<mcu::config::clocks>>();
+      wr(gusbcfg, mode | 9U << 10); // UTMI, chosen before the reset
+    }
+    wr(grstctl, 1U); // CSRST
     wait_clear(grstctl, 1U, 0);
-    wr(gusbcfg, mode | 6U << 10 | 1U << 6); // TRDT 6 (AHB over 32 MHz), PHYSEL
+    if constexpr (high_speed) {
+      wr(gusbcfg, mode | 9U << 10); // TRDT 9
+    } else {
+      wr(gusbcfg, mode | 6U << 10 | 1U << 6); // TRDT 6 (AHB > 32 MHz), PHYSEL
+    }
     clock{}.delay(
       25 * mp_units::si::milli<mp_units::si::second>); // force mode takes 25 ms
-    if constexpr (vbden) {
+    if constexpr (high_speed) {
+      wr(gccfg, 1U << 23); // PHYHSEN, VBDEN off
+    } else if constexpr (vbden) {
       wr(gccfg, 1U << 16); // PWRDWN off (transceiver on), VBDEN off
     } else {
       wr(gccfg, 1U << 16 | 1U << 21); // PWRDWN off, NOVBUSSENS
@@ -177,12 +215,13 @@ struct otg_fs_v1 {
     if constexpr (vbden) {
       wr(0, rd(0) | 1U << 6 | 1U << 7); // GOTGCTL BVALOEN, BVALOVAL
     }
-    wr(dcfg, 3U);      // full speed
-    wr(dctl, 1U << 1); // SDIS: disconnected
-    wr(grxfsiz, 128);
-    wr(dieptxf0, 16U << 16 | 128U);
+    wr(dcfg, high_speed ? 0U : 3U); // DSPD
+    wr(dctl, 1U << 1);              // SDIS: disconnected
+    wr(grxfsiz, rx_words);
+    wr(dieptxf0, tx0_words << 16 | rx_words);
     for (unsigned n = 1; n < endpoints; ++n) {
-      wr(dieptxf1 + 4 * (n - 1), 48U << 16 | (144U + 48U * (n - 1)));
+      wr(dieptxf1 + 4 * (n - 1),
+         tx_words << 16 | (rx_words + tx0_words + tx_words * (n - 1)));
     }
     flush();
     wr(gintsts, ~0U);
@@ -198,13 +237,20 @@ struct otg_fs_v1 {
     wr(dcfg, (rd(dcfg) & ~0x7F0U) | (std::uint32_t{a} & 0x7FU) << 4);
   }
 
+  /// What the host settled on (DSTS.ENUMSPD); valid from the first SETUP on.
+  static auto speed() -> usb_speed
+  requires high_speed
+  {
+    return (rd(dsts) >> 1 & 3U) == 0U ? usb_speed::high : usb_speed::full;
+  }
+
   /// Opens one direction of ep (both for EP0, opened again on each reset).
   static void open(std::uint8_t ep, usb_ep_type type, std::uint16_t max) {
     auto const n = ep & 0x7FU;
     if (n >= endpoints) {
       return;
     }
-    mps[n] = std::min<std::uint16_t>(max, max_packet);
+    mps[n] = std::min<std::uint16_t>(max, n == 0 ? 64 : max_packet);
     if (n == 0) {
       wr(diepctl(0), 0); // MPSIZ 0: 64 bytes
       arm_out(0);
@@ -280,6 +326,13 @@ struct otg_fs_v1 {
       flush();
       set_address(0);
       return {usb_event::reset, 0};
+    }
+    if constexpr (high_speed) {
+      if ((s & enumdne) != 0) { // the speed is known: its turnaround time
+        wr(gintsts, enumdne);
+        wr(gusbcfg, (rd(gusbcfg) & ~(0xFU << 10)) |
+                      (speed() == usb_speed::high ? 9U : 6U) << 10);
+      }
     }
     if ((s & rxflvl) != 0) {
       auto const st     = rd(grxstsp);

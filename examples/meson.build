@@ -17,6 +17,8 @@ probe_classes = {
   'PWR': 'pwr|pwrc',
   'CAN': 'fdcan1|can1|can',
   'USB': 'usb_otg_global|usb|usb_fs|usb_fs_device|otg_fs_global|otg_fs|otg1_hs_global|otg_hs_global',
+  # The high-speed PHY inside, from HSE.
+  'USB_HS': part['mcu_line'] in ['f723', 'f730', 'f733'] and oscillator == 'hse' ? 'otg_hs_global' : '',
   'USB_HOST': 'otg_fs_global|otg_fs|usb_otg_global|otg1_hs_global|otg_hs_global',
   'SD': 'sdio|sdmmc1',
   'QSPI': 'quadspi|octospi1|octospi|xspi1|hspi1',
