@@ -131,7 +131,34 @@ void banks(std::vector<place> const &places) {
   }
 }
 
-// Booting from bank 2 is on: nothing is erased, as the banks may be swapped.
+// SYSCFG MEMRMP bit 8 (FB_MODE, SWP_FB): bank 2 is first, and SNB still
+// counts from bank 1 (RM0090 9.3.1, RM0410 7.2.1).
+template <std::uint32_t Kb>
+void renumbered(std::uint32_t optcr) {
+  using chip = hal::flash<fl, Kb, ram>;
+
+  struct at {
+    std::uint32_t addr, memrmp, snb;
+  };
+
+  for (auto const &p : {
+         at{0x00'0000,     0,  0},
+         at{0x10'0000,     0, 16},
+         at{0x00'0000, 0x100, 16},
+         at{0x0F'FFFF, 0x100, 27},
+         at{0x10'0000, 0x100,  0},
+         at{0x1F'FFFF, 0x100, 11},
+  }) {
+    locked();
+    mock::regs[addr<"optcr">()] = optcr;
+    mock::regs[0x4001'3800]     = p.memrmp;
+    expect(wait_for(chip::erase(p.addr), 100 * ms).has_value());
+    expect(stores<"cr">().at(1) == (0x10202U | p.snb << 3U)) << p.addr;
+  }
+}
+
+// Booting from bank 2 is on: a 1 MB part erases nothing, as its banks may be
+// swapped.
 template <std::uint32_t Kb>
 void swapped(std::uint32_t optcr, bool refused) {
   locked();
@@ -167,7 +194,7 @@ void dual_bank() {
         {two, 0x09'0000, 20, {0x09'0000, 0x10000}},
         {two, 0x0F'FFFF, 23, {0x0E'0000, 0x20000}},
       });
-      swapped<2048>(one | 0x10U, true); // BFB2
+      renumbered<2048>(one | 0x10U); // BFB2
       swapped<1024>(two | 0x10U, true);
       swapped<1024>(one | 0x10U, false); // one bank: means nothing
     }
@@ -188,7 +215,8 @@ void dual_bank() {
         {two, 0x08'0000, 16,  {0x08'0000, 0x4000}},
         {two, 0x0F'FFFF, 23, {0x0E'0000, 0x20000}},
       });
-      swapped<2048>(two & ~(1U << 28U), true); // nDBOOT
+      renumbered<2048>(two & ~(1U << 28U)); // nDBOOT
+      swapped<1024>(two & ~(1U << 28U), true);
       swapped<2048>(one & ~(1U << 28U), false);
     }
     if constexpr (line == "f413" or line == "f423") { // RM0430 table 5

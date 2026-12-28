@@ -230,9 +230,11 @@ namespace ip {
 
   /// Option bytes in OPTCR (F2, F4, F7), which the flash stores when told to.
   /// @tparam G the instance (`mcu::flash`).
-  /// @tparam Kb the flash size in KB; only F76x and F77x in two banks need it.
-  template <auto G, std::uint32_t Kb = 0>
-  struct option_bytes_v2 : options_base<option_bytes_v2<G, Kb>> {
+  /// @tparam Kb the flash size in KB; only F76x and F77x in two banks and
+  /// swap_banks() need it.
+  /// @tparam Mem where the flash is mapped.
+  template <auto G, std::uint32_t Kb = 0, typename Mem = mapped_flash>
+  struct option_bytes_v2 : options_base<option_bytes_v2<G, Kb, Mem>> {
     /// @cond INTERNAL
     static constexpr std::uint32_t level0 = 0xAA, level1 = 0x55, level2 = 0xCC;
     static constexpr std::uint32_t optlock = 1U << 0, optstrt = 1U << 1,
@@ -241,7 +243,7 @@ namespace ip {
     static constexpr std::string_view line = mcu::config::mcu_line;
     static constexpr bool             f7   = line.starts_with("f7");
     /// F76x, F77x: 12 sectors, or 24 smaller ones with nDBANK 0.
-    using sectors = flash_sectors<G, Kb == 0 ? 1024 : Kb>;
+    using sectors = flash_sectors<G, Kb == 0 ? 1024 : Kb, Mem>;
     static constexpr bool          f7_big = sectors::f7_banks;
     static constexpr std::uint32_t ndbank = f7_big ? 1U << 29U : 0U;
     /// F7 has IWDG_STOP there.
@@ -268,11 +270,12 @@ namespace ip {
     /// this looks at its option bytes, so not at compile time.
     static constexpr auto write_bit(std::uint32_t addr) -> std::uint32_t {
       if constexpr (sectors::f4_banks) {
-        auto const n = sectors::sector(addr, sectors::current());
+        auto const l = sectors::current();
+        auto const n = sectors::sector(sectors::unswapped(addr, l), l);
         return 1U << ((n & 0xFU) + (n >= 0x10U ? 12U : 0U));
       } else if constexpr (f7_big) {
         auto const l = sectors::current();
-        auto const n = sectors::sector(addr, l);
+        auto const n = sectors::sector(sectors::unswapped(addr, l), l);
         return 1U << (l.small == sectors::small
                         ? n
                         : (n & 0xFU) / 2 + (n >= 0x10U ? 6U : 0U));
@@ -330,23 +333,45 @@ namespace ip {
         (s.reset_in_standby ? 0U : nrst_stdby) |
         (~(s.write_protected << 16U) & nwrp);
 
-      if (auto r = wait(timeout); not r) {
-        return r;
+      return store<sectors::f4_banks ? nwrp1 : 0U>(
+        next, ~(s.write_protected << 4U), timeout);
+    }
+
+    /// Makes the other bank the first one from the next reset on (see apply()),
+    /// and the bank after that one, and so on: a program writes its successor
+    /// to `flash::current().bank` and up, checks it, and calls this. Does
+    /// nothing when that is stored already. The boot ROM does the swap, before
+    /// the program starts: on F4 with BOOT0 low; on F7 from BOOT_ADD0 (nDBOOT
+    /// is cleared too).
+    ///
+    /// F4 starts bank 1 when bank 2's stack pointer is not in SRAM. F7 stays in
+    /// the ROM's loader when the bank asked for has none.
+    /// @param timeout for the whole.
+    /// @return nothing; Error::denied with one bank only, no program in the
+    /// other one that can start at 0x08000000, or at read-out protection level
+    /// 2, or when the flash refuses; Error::bus; Error::timeout.
+    static auto swap_banks(milliseconds timeout) -> result<> {
+      static_assert(sectors::swaps,
+                    "hal: banks can be swapped on F42x, F43x, F469, F479, F76x "
+                    "and F77x with 2 MB: hal::options<mcu::flash, 2048>");
+      auto const old  = detail::get_reg<"flash", "optcr">(G);
+      auto const bank = sectors::current().bank;
+      if ((old & rdp) >> 8U == level2 or bank >= sectors::size or
+          not sectors::startable(bank, bank)) {
+        return std::unexpected(Error::denied);
       }
-      if ((old & optlock) != 0) {
-        detail::set_reg<"flash", "optkeyr">(G, 0x0819'2A3BU);
-        detail::set_reg<"flash", "optkeyr">(G, 0x4C5D'6E7FU);
+      bool const second = not sectors::swapped();
+      auto const next =
+        f7 ? old & ~sectors::ndboot
+           : (old & ~sectors::bfb2) | (second ? sectors::bfb2 : 0U);
+      // F7: BOOT_ADD0, in 16 KB from address 0: 0x08000000, or a bank further.
+      constexpr std::uint32_t add0 = f7 ? 0xFFFFU : 0U;
+      std::uint32_t const     at   = 0x2000U + (second ? bank / 0x4000U : 0U);
+      if (next == old and
+          ((detail::get_reg<"flash", "optcr1">(G) ^ at) & add0) == 0) {
+        return {};
       }
-      if constexpr (sectors::f4_banks) {
-        detail::set_reg<"flash", "optcr1">(
-          G, (detail::get_reg<"flash", "optcr1">(G) & ~nwrp1) |
-               (~(s.write_protected << 4U) & nwrp1));
-      }
-      detail::set_reg<"flash", "optcr">(G, next);
-      detail::set_reg<"flash", "optcr">(G, next | optstrt);
-      auto const r = wait(timeout);
-      detail::set_reg<"flash", "optcr">(G, next | optlock);
-      return r;
+      return store<add0>(next & ~(optstrt | optlock), at, timeout);
     }
 
     /// Resets the chip, which puts what is stored into force, but for the
@@ -356,6 +381,30 @@ namespace ip {
     }
 
   private:
+    /// Programs OPTCR, and the bits Mask1 of OPTCR1.
+    template <std::uint32_t Mask1>
+    static auto store(std::uint32_t next,
+                      std::uint32_t next1,
+                      milliseconds  timeout) -> result<> {
+      if (auto r = wait(timeout); not r) {
+        return r;
+      }
+      if ((detail::get_reg<"flash", "optcr">(G) & optlock) != 0) {
+        detail::set_reg<"flash", "optkeyr">(G, 0x0819'2A3BU);
+        detail::set_reg<"flash", "optkeyr">(G, 0x4C5D'6E7FU);
+      }
+      if constexpr (Mask1 != 0) {
+        detail::set_reg<"flash", "optcr1">(
+          G,
+          (detail::get_reg<"flash", "optcr1">(G) & ~Mask1) | (next1 & Mask1));
+      }
+      detail::set_reg<"flash", "optcr">(G, next);
+      detail::set_reg<"flash", "optcr">(G, next | optstrt);
+      auto const r = wait(timeout);
+      detail::set_reg<"flash", "optcr">(G, next | optlock);
+      return r;
+    }
+
     static auto wait(milliseconds timeout) -> result<> {
       return flash_detail::wait<G, sectors::bsy, sectors::wrperr, sectors::bad>(
         timeout);

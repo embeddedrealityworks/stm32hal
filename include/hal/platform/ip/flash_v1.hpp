@@ -8,11 +8,13 @@
 /// each erase and program; nothing else needs doing for that.
 #include <hal/flash.hpp>
 #include <hal/platform/detail/regs.hpp>
+#include <hal/platform/rcc.hpp>
 #include <hal/platform/time.hpp>
 #include <hal/sender.hpp>
 
 #include <stm32/mcu.hpp>
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <span>
@@ -185,6 +187,12 @@ struct flash_pages {
 /// 1 MB and the option bit DB1M set; F76x and F77x with nDBANK cleared, which
 /// also makes their sectors the smaller ones. Both option bits are looked at
 /// when erasing.
+///
+/// The 2 MB parts can swap their banks (hal::options::swap_banks()): the
+/// running program's is then always the first, and its addresses stay. The
+/// sectors' numbers belong to the banks, so erase() looks at which is first.
+/// shortcut: not on 1 MB parts, where the manuals don't say where the other
+/// bank is after a swap; erase() is refused there when a swap may be on.
 /// @tparam G the instance (`mcu::flash`).
 /// @tparam Kb the flash size (the cross file's stm32_flash_kb): the chip's
 /// whole, as F7's bank 2 starts in the middle.
@@ -206,6 +214,8 @@ struct flash_sectors {
     constexpr std::string_view l = mcu::config::mcu_line;
     return l.starts_with("f76") or l.starts_with("f77");
   }();
+  /// Its banks can be swapped.
+  static constexpr bool swaps = (f4_banks or f7_banks) and Kb == 2048;
   static_assert(
     Kb <=
       [] {
@@ -278,20 +288,37 @@ struct flash_sectors {
                                              : 4U + at / (8 * l.small));
   }
 
+  /// Bank 2 is mapped first: SYSCFG's FB_MODE, which the boot ROM sets.
+  static auto swapped() -> bool {
+    if constexpr (f4_banks or f7_banks) {
+      enable_clock<mcu::exticr>();
+      return [](auto syscfg) {
+        return detail::get<"syscfg", "memrm", "fb_mode">(syscfg) != 0;
+      }(mcu::exticr);
+    } else {
+      return false;
+    }
+  }
+
+  /// Where addr is when the banks are not swapped, as sector() wants it.
+  static auto unswapped(std::uint32_t addr, layout l) -> std::uint32_t {
+    return l.bank != ~0U and swapped() ? addr ^ l.bank : addr;
+  }
+
   /// Erases the sector holding addr (up to 2 s for 128 KB).
   /// @return a sender; fails with Error::denied (write-protected, past the
-  /// end, or two banks that may be swapped), Error::bus, Error::timeout.
+  /// end, or a 1 MB part's banks may be swapped), Error::bus, Error::timeout.
   static auto erase(std::uint32_t addr) -> async::sender auto {
     return result_of([addr]() -> result<> {
       if (addr >= size) {
         return std::unexpected(Error::denied);
       }
       auto const l = current();
-      if (l.bank < size and may_swap()) {
+      if (not swaps and l.bank < size and may_swap()) {
         return std::unexpected(Error::denied);
       }
       flash_detail::unlock<G, lock>();
-      auto const cr = ser | (sector(addr, l) << 3U) | psize32;
+      auto const cr = ser | (sector(unswapped(addr, l), l) << 3U) | psize32;
       detail::set_reg<"flash", "cr">(G, cr);
       detail::set_reg<"flash", "cr">(G, cr | strt);
       auto const r =
@@ -336,10 +363,19 @@ struct flash_sectors {
     });
   }
 
-  /// Booting from bank 2 is on (F4 BFB2, F7 nDBOOT 0), which maps bank 2 first
-  /// while SNB counts from bank 1: the sector could be the running program's.
-  /// shortcut: refuses to erase then; tell by SYSCFG MEMRMP which bank is
-  /// first when a board updates itself by swapping banks.
+  /// Whether a program is at from that can start at 0x08000000: its stack is in
+  /// SRAM, which the boot ROM looks at, and its reset handler in the first
+  /// bank.
+  static auto startable(std::uint32_t from, std::uint32_t bank) -> bool {
+    std::array<std::uint32_t, 2> v{};
+    std::memcpy(v.data(), reinterpret_cast<void const *>(Mem::base() + from),
+                sizeof(v));
+    return v[0] > 0x2000'0000U and v[0] <= 0x2008'0000U and (v[1] & 1U) != 0 and
+           v[1] > 0x0800'0000U and v[1] < 0x0800'0000U + bank;
+  }
+
+  /// Booting from bank 2 is on (F4 BFB2, F7 nDBOOT 0), which may map bank 2
+  /// first.
   static auto may_swap() -> bool {
     auto const v = detail::get_reg<"flash", "optcr">(G);
     return f7_banks ? (v & ndboot) == 0 : (v & bfb2) != 0;

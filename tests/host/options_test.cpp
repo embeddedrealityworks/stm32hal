@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace erworks::hal::detail {
@@ -292,11 +293,103 @@ void register_tests() {
     };
   }
 }
+
+// Swapping the banks of a 2 MB part.
+alignas(4) std::array<std::uint32_t, 512 * 1024> chip2{};
+
+struct ram2 {
+  static auto base() -> std::uintptr_t {
+    return reinterpret_cast<std::uintptr_t>(chip2.data());
+  }
+};
+
+template <auto G>
+void swap_tests() {
+  if constexpr (requires {
+                  requires hal::options<G>::sectors::f4_banks or
+                             hal::options<G>::sectors::f7_banks;
+                }) {
+    using options                     = hal::ip::option_bytes_v2<G, 2048, ram2>;
+    static constexpr bool          f7 = family == "f7";
+    // OPTCR and OPTCR1 before and after; F7: nDBANK 0, BOOT_ADD0 at the ITCM.
+    static constexpr std::uint32_t bank1 = f7 ? 0xDFFF'AAFDU : 0x0FFF'AAEDU,
+                                   bank2 = f7 ? 0xCFFF'AAFDU : 0x0FFF'AAFDU;
+    static constexpr std::uint32_t first = f7 ? 0x0040'0080U : 0x0FFF'0000U;
+    static auto const chip = [](std::uint32_t optcr, std::uint32_t optcr1,
+                                bool swapped) {
+      mock::reset();
+      mock::regs[addr<"optcr">()]  = optcr;
+      mock::regs[addr<"optcr1">()] = optcr1;
+      mock::regs[0x4001'3800]      = swapped ? 0x100U : 0U; // SYSCFG MEMRMP
+      chip2.fill(~0U);
+      chip2[0x40000] = 0x2003'0000; // 1 MB up: stack, reset handler
+      chip2[0x40001] = 0x0800'01C1;
+    };
+    static auto const swap = [] {
+      return options::swap_banks(0 * ms);
+    };
+
+    "swap_banks: bank 2, and back"_test = [] {
+      chip(bank1, first, false);
+      expect(swap().has_value());
+      expect(stores<"optcr">() == std::vector<std::uint32_t>{
+                                    bank2 & ~1U, (bank2 & ~1U) | 2U, bank2});
+      expect(stores<"optcr1">() == (f7
+                                      ? std::vector<std::uint32_t>{0x0040'2040U}
+                                      : std::vector<std::uint32_t>{}));
+      expect(swap().has_value()); // stored already
+      expect(stores<"optcr">().size() == 3);
+
+      chip(bank2, f7 ? 0x0040'2040U : first, true);
+      expect(swap().has_value());
+      if (f7) { // the boot ROM goes by the address
+        expect(stores<"optcr">().back() == bank2);
+        expect(stores<"optcr1">() == std::vector<std::uint32_t>{0x0040'2000U});
+      } else {
+        expect(stores<"optcr">().back() == bank1);
+      }
+    };
+
+    "swap_banks: refused"_test = [] {
+      auto const refused = [] {
+        expect(swap().error() == hal::Error::denied);
+        expect(stores<"optcr">().empty() and stores<"optcr1">().empty());
+      };
+      chip((bank1 & ~0xFF00U) | 0xCC00U, first, false); // level 2
+      refused();
+      if (f7) { // one bank
+        chip(bank1 | 1U << 29U, first, false);
+        refused();
+      }
+      for (auto const &[stack, reset] : {
+             std::pair{         ~0U,          ~0U},
+             std::pair{          0U, 0x0800'01C1U},
+             std::pair{0x1001'0000U, 0x0800'01C1U}, // F4: CCM RAM
+             std::pair{0x2003'0000U, 0x0800'01C0U}, // not Thumb
+             std::pair{0x2003'0000U, 0x0810'01C1U}
+      }) { // linked for bank 2
+        chip(bank1, first, false);
+        chip2[0x40000] = stack;
+        chip2[0x40001] = reset;
+        refused();
+      }
+    };
+
+    "write_bit: goes with the bank, also without the size on F4"_test = [] {
+      chip(bank2, first, true);
+      constexpr unsigned second = f7 ? 6 : 12;
+      expect(options::write_bit(0) == 1U << second);
+      expect(options::write_bit(0x10'0000) == 1U);
+      expect(f7 or hal::options<G>::write_bit(0) == 1U << 12U);
+    };
+  }
+}
 } // namespace
 
 auto main() -> int {
   memory_tests<fl>();
   register_tests<fl>();
+  swap_tests<fl>();
 
   "boot: the pin decides"_test = [] {
     using options = hal::options<fl>;

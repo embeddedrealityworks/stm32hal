@@ -115,7 +115,7 @@ namespace detail {
 /// erases the whole flash.
 /// @tparam G the instance (`mcu::flash`).
 /// @tparam Kb the flash size in KB; not needed on F, but for F76x and F77x in
-/// two banks.
+/// two banks, and for swap_banks() (F4 and F7 with two banks of 1 MB).
 template <auto G, std::uint32_t Kb = 0>
 struct options : decltype(detail::select_options<G, Kb>()) {};
 

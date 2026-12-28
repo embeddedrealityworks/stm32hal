@@ -298,15 +298,32 @@ H7 keep them out of the DTCM RAM. Host tests: `spi_async`, `spi_v2`, `targets`.
 `hal::flash<mcu::flash, kb>` erases and programs in units that `block_at(addr)` gives.
 On F42x, F43x, F469, F479, F76x and F77x the option bytes (DB1M, nDBANK) can cut the
 flash into two banks with other sectors: the driver looks at them, so one program
-fits both. Give the chip's whole size as `kb`. With booting from bank 2 on (BFB2,
-nDBOOT) and two banks, `erase` is refused: the banks may be swapped. The CPU can run
-code in one bank while the other is erased, but `erase` itself waits.
+fits both. Give the chip's whole size as `kb`. The CPU can run code in one bank while
+the other is erased, but `erase` itself waits.
+
+The 2 MB parts can update themselves by swapping the banks. Both images are linked at
+0x08000000; the running one is always at address 0, the other bank at 1 MB:
+
+```cpp
+using flash   = hal::flash<mcu::flash, 2048>;
+using options = hal::options<mcu::flash, 2048>;
+// erase and program from flash::current().bank on, check the image, then:
+if (options::swap_banks(1000 * ms)) options::apply();  // resets into the other bank
+```
+
+`swap_banks` is refused when the other bank's first two words are not a stack in RAM and
+a reset handler in flash; whether the image is whole and yours is for you to check. The
+next call swaps back. The chip's boot ROM does the swap, by BFB2 on F4 (BOOT0 low) and
+nDBOOT and BOOT_ADD0 on F7 (first clear nDBANK with a programmer, which moves the
+sectors). There is no way back by itself from an image that starts but doesn't work.
+Write protection stays with the bank, not the address. On the 1 MB parts `erase` is
+refused once booting from bank 2 is on.
 Host tests: `flash`, `flash_v2`, `flash_words`, `flash_pecr`.
 
 ## Option bytes
 
 `hal::options<mcu::flash, kb>` (`<hal/platform/flash.hpp>`: every F, G, H and L
-family but H7R and H7S; F needs no `kb`) reads and stores the read-out
+family but H7R and H7S; F needs no `kb`, but to swap banks) reads and stores the read-out
 protection, write protection, hardware watchdog and resets in stop and standby;
 the other option bytes keep their values.
 
